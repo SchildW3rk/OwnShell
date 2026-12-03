@@ -31,6 +31,7 @@ import {
   type PaletteEntry,
 } from './main-screen/CommandPalette';
 import type { QuickAccessFavorite } from '../../electron/preload/quick-access';
+import { parseQuickAddHost, type QuickAddHost } from '../lib/command-palette';
 
 const MainDialogs = React.lazy(() =>
   import('./main-screen/MainDialogs').then((module) => ({ default: module.MainDialogs }))
@@ -83,6 +84,7 @@ export const MainScreen: React.FC = () => {
   // Edit states
   const [editingHost, setEditingHost] = useState<HostsTable | undefined>();
   const [defaultConnectionType, setDefaultConnectionType] = useState<'ssh' | 'sftp_only'>('ssh');
+  const [hostPrefill, setHostPrefill] = useState<QuickAddHost | undefined>();
   const [editingS3Connection, setEditingS3Connection] = useState<
     EditingS3Connection | undefined
   >();
@@ -293,6 +295,7 @@ export const MainScreen: React.FC = () => {
   const handleHostFormClose = () => {
     setIsHostFormOpen(false);
     setEditingHost(undefined);
+    setHostPrefill(undefined);
   };
 
   const handleS3ModalClose = () => {
@@ -376,8 +379,9 @@ export const MainScreen: React.FC = () => {
     setEditingDBConnection(null);
   };
 
-  const handleAddHost = (connectionType: 'ssh' | 'sftp_only') => {
+  const handleAddHost = (connectionType: 'ssh' | 'sftp_only', prefill?: QuickAddHost) => {
     setEditingHost(undefined);
+    setHostPrefill(prefill);
     setDefaultConnectionType(connectionType);
     setIsHostFormOpen(true);
   };
@@ -615,6 +619,7 @@ export const MainScreen: React.FC = () => {
             isHostFormOpen={isHostFormOpen}
             editingHost={editingHost}
             defaultConnectionType={defaultConnectionType}
+            hostPrefill={hostPrefill}
             onHostFormClose={handleHostFormClose}
             isS3ModalOpen={isS3ModalOpen}
             editingS3Connection={editingS3Connection}
@@ -658,7 +663,27 @@ export const MainScreen: React.FC = () => {
       )}
 
       {isPaletteOpen && !hasOpenDialog && (
-        <CommandPalette entries={buildPaletteEntries()} onClose={() => setIsPaletteOpen(false)} />
+        <CommandPalette
+          entries={buildPaletteEntries()}
+          entryForQuery={(query) => {
+            const host = parseQuickAddHost(query);
+            if (!host) return null;
+            const target = `${host.username ? `${host.username}@` : ''}${host.hostname}:${host.port}`;
+            return {
+              id: 'quick-add-host',
+              kind: 'action',
+              title: t(
+                host.connectionType === 'sftp_only'
+                  ? 'commandPalette.actions.quickAddSftp'
+                  : 'commandPalette.actions.quickAddSsh',
+                { target }
+              ),
+              detail: host.label,
+              run: () => handleAddHost(host.connectionType, host),
+            };
+          }}
+          onClose={() => setIsPaletteOpen(false)}
+        />
       )}
 
       <UpdateNotification suppress={showSettings || showVault} />

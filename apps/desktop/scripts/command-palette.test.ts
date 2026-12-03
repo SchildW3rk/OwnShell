@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   isCommandPaletteShortcut,
+  parseQuickAddHost,
   rankPaletteItems,
   type PaletteItem,
 } from '../src/lib/command-palette';
@@ -63,4 +64,26 @@ test('keywords (localized kind) narrow results but rank below title matches', ()
     { ...item('sftp', 'acme-prod-1', undefined, 'sftp'), keywords: 'SFTP' },
   ];
   assert.deepEqual(ids(rankPaletteItems(items, 'acme sftp')), ['sftp']);
+});
+
+test('quick-add parses user@host[:port] with optional keyword and label', () => {
+  assert.deepEqual(parseQuickAddHost('deploy@10.0.0.12:2222 web 1'), {
+    connectionType: 'ssh', username: 'deploy', hostname: '10.0.0.12', port: '2222', label: 'web 1',
+  });
+  assert.deepEqual(parseQuickAddHost('sftp backup@nas.local'), {
+    connectionType: 'sftp_only', username: 'backup', hostname: 'nas.local', port: '22', label: 'nas.local',
+  });
+  assert.deepEqual(parseQuickAddHost('ssh example.com'), {
+    connectionType: 'ssh', username: '', hostname: 'example.com', port: '22', label: 'example.com',
+  });
+  assert.deepEqual(parseQuickAddHost('ssh://root@[2001:db8::1]:22'), {
+    connectionType: 'ssh', username: 'root', hostname: '2001:db8::1', port: '22', label: '2001:db8::1',
+  });
+  assert.equal(parseQuickAddHost('sftp://nas.local')?.connectionType, 'sftp_only');
+});
+
+test('quick-add ignores ordinary searches and invalid targets', () => {
+  for (const query of ['prod', 'acme sftp', 'web-1', 'ssh', '', 'a@b:70000', 'user@-bad', 'ssh prod', 'ssh web 1']) {
+    assert.equal(parseQuickAddHost(query), null, query);
+  }
 });

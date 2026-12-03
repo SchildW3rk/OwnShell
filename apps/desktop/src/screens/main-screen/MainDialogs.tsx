@@ -17,6 +17,7 @@ interface MainDialogsProps {
   isHostFormOpen: boolean;
   editingHost?: HostsTable;
   defaultConnectionType: 'ssh' | 'sftp_only';
+  hostPrefill?: React.ComponentProps<typeof HostForm>['prefill'];
   onHostFormClose: () => void;
   isS3ModalOpen: boolean;
   editingS3Connection?: EditingS3Connection;
@@ -57,6 +58,7 @@ export const MainDialogs: React.FC<MainDialogsProps> = ({
   isHostFormOpen,
   editingHost,
   defaultConnectionType,
+  hostPrefill,
   onHostFormClose,
   isS3ModalOpen,
   editingS3Connection,
@@ -101,6 +103,7 @@ export const MainDialogs: React.FC<MainDialogsProps> = ({
         onClose={onHostFormClose}
         host={editingHost}
         defaultConnectionType={defaultConnectionType}
+        prefill={hostPrefill}
       />
 
       <S3ConnectionModal

@@ -24,6 +24,8 @@ interface HostFormProps {
   onClose: () => void;
   host?: HostsTable; // If provided, edit mode; otherwise, create mode
   defaultConnectionType?: 'ssh' | 'sftp_only'; // Pre-select connection type (v1.16.0)
+  /** Create mode only: values from the command palette quick-add; the user still saves. */
+  prefill?: { label: string; hostname: string; port: string; username: string };
 }
 
 interface FormData {
@@ -45,6 +47,7 @@ export const HostForm: React.FC<HostFormProps> = ({
   onClose,
   host,
   defaultConnectionType,
+  prefill,
 }) => {
   const { t } = useTranslation();
   const { createHost, updateHost, loadHosts, isLoading, hosts } = useHostStore();
@@ -174,10 +177,10 @@ export const HostForm: React.FC<HostFormProps> = ({
       // Only reset when modal is actually opening, not on every render
       console.log('[HostForm] Creating new host with connection_type:', defaultConnectionType);
       setFormData({
-        label: '',
-        hostname: '',
-        port: '22',
-        username: '',
+        label: prefill?.label ?? '',
+        hostname: prefill?.hostname ?? '',
+        port: prefill?.port ?? '22',
+        username: prefill?.username ?? '',
         auth_type: 'password',
         password: '',
         connection_type: defaultConnectionType || 'ssh',
@@ -187,7 +190,7 @@ export const HostForm: React.FC<HostFormProps> = ({
     }
     setErrors({});
     setJumpHostError('');
-  }, [host, isOpen, defaultConnectionType]);
+  }, [host, isOpen, defaultConnectionType, prefill]);
 
   const validateForm = (): boolean => {
     const newErrors: FormErrors = {};

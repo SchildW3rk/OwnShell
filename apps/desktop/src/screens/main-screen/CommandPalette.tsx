@@ -53,24 +53,26 @@ export function useCommandPaletteShortcut(enabled: boolean, open: () => void) {
 
 interface CommandPaletteProps {
   entries: PaletteEntry[];
+  /** Extra first entry derived from the raw query (quick-add). */
+  entryForQuery?: (query: string) => PaletteEntry | null;
   onClose: () => void;
 }
 
-export const CommandPalette: React.FC<CommandPaletteProps> = ({ entries, onClose }) => {
+export const CommandPalette: React.FC<CommandPaletteProps> = ({ entries, entryForQuery, onClose }) => {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
   const returnFocusRef = useRef<Element | null>(document.activeElement);
 
-  const results = useMemo(
-    () =>
-      rankPaletteItems(
-        entries.map((entry) => ({ ...entry, keywords: t(`commandPalette.kinds.${entry.kind}`) })),
-        query
-      ),
-    [entries, query, t]
-  );
+  const results = useMemo(() => {
+    const ranked = rankPaletteItems(
+      entries.map((entry) => ({ ...entry, keywords: t(`commandPalette.kinds.${entry.kind}`) })),
+      query
+    );
+    const extra = entryForQuery?.(query);
+    return extra ? [extra, ...ranked] : ranked;
+  }, [entries, entryForQuery, query, t]);
   const active = results[Math.min(activeIndex, results.length - 1)];
 
   useEffect(() => setActiveIndex(0), [query]);

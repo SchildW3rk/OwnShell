@@ -1852,7 +1852,9 @@
       "newApiRequest": "Neuer API-Request",
       "settings": "Einstellungen öffnen",
       "vault": "Vault öffnen",
-      "goTo": "Gehe zu {{name}}"
+      "goTo": "Gehe zu {{name}}",
+      "quickAddSsh": "Neuer SSH-Host {{target}}",
+      "quickAddSftp": "Neuer SFTP-Host {{target}}"
     }
   }
 }

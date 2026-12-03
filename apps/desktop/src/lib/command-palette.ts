@@ -79,3 +79,47 @@ export function isCommandPaletteShortcut(event: KeyboardEvent): boolean {
     event.key.toLowerCase() === 'k'
   );
 }
+
+export interface QuickAddHost {
+  connectionType: 'ssh' | 'sftp_only';
+  username: string;
+  hostname: string;
+  port: string;
+  label: string;
+}
+
+const HOST_TARGET =
+  /^(?:(?:ssh|sftp):\/\/)?(?:([^@\s/]+)@)?(\[[0-9a-f:.]+\]|[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)(?::(\d{1,5}))?\/?$/i;
+
+/**
+ * Quick-add grammar: `[ssh|sftp] [user@]host[:port] [label …]`, or an `ssh://`/`sftp://` URL.
+ * Without a user the host must look like an address (dot, IPv6 or localhost): `ssh prod` stays a search.
+ * Only prefills the host form; nothing is saved or connected.
+ */
+export function parseQuickAddHost(query: string): QuickAddHost | null {
+  const tokens = query.trim().split(/\s+/).filter(Boolean);
+  const keyword = tokens[0]?.toLowerCase();
+  const hasKeyword = keyword === 'ssh' || keyword === 'sftp';
+  const target = hasKeyword ? tokens[1] : tokens[0];
+  if (!target) return null;
+
+  const match = HOST_TARGET.exec(target);
+  if (!match) return null;
+  const [, username = '', rawHost, port = '22'] = match;
+  const isUrl = /^(ssh|sftp):\/\//i.test(target);
+  if (!hasKeyword && !isUrl && !username) return null;
+  if (!username && !/[.:]/.test(rawHost) && rawHost.toLowerCase() !== 'localhost') return null;
+  const portNumber = Number(port);
+  if (portNumber < 1 || portNumber > 65535) return null;
+
+  const hostname = rawHost.replace(/^\[(.*)\]$/, '$1');
+  const sftp = keyword === 'sftp' || /^sftp:\/\//i.test(target);
+  const label = tokens.slice(hasKeyword ? 2 : 1).join(' ') || hostname;
+  return {
+    connectionType: sftp ? 'sftp_only' : 'ssh',
+    username,
+    hostname,
+    port: String(portNumber),
+    label,
+  };
+}
