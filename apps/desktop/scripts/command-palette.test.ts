@@ -80,6 +80,8 @@ test('quick-add parses user@host[:port] with optional keyword and label', () => 
     connectionType: 'ssh', username: 'root', hostname: '2001:db8::1', port: '22', label: '2001:db8::1',
   });
   assert.equal(parseQuickAddHost('sftp://nas.local')?.connectionType, 'sftp_only');
+  // Absolute DNS name with the root dot.
+  assert.equal(parseQuickAddHost('ssh deploy@example.com.')?.hostname, 'example.com.');
 });
 
 test('quick-add ignores ordinary searches and invalid targets', () => {

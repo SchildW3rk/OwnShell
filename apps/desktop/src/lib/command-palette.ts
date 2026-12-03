@@ -89,7 +89,7 @@ export interface QuickAddHost {
 }
 
 const HOST_TARGET =
-  /^(?:(?:ssh|sftp):\/\/)?(?:([^@\s/]+)@)?(\[[0-9a-f:.]+\]|[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)(?::(\d{1,5}))?\/?$/i;
+  /^(?:(?:ssh|sftp):\/\/)?(?:([^@\s/]+)@)?(\[[0-9a-f:.]+\]|[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.?)(?::(\d{1,5}))?\/?$/i;
 
 /**
  * Quick-add grammar: `[ssh|sftp] [user@]host[:port] [label …]`, or an `ssh://`/`sftp://` URL.
