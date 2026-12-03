@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
@@ -30,13 +30,14 @@ import {
   useCommandPaletteShortcut,
   type PaletteEntry,
 } from './main-screen/CommandPalette';
+import type { QuickAccessFavorite } from '../../electron/preload/quick-access';
 
 const MainDialogs = React.lazy(() =>
   import('./main-screen/MainDialogs').then((module) => ({ default: module.MainDialogs }))
 );
 
 export const MainScreen: React.FC = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
 
   const { hosts, loadHosts, deleteHost, isLoading: isLoadingHosts } = useHostStore();
@@ -403,6 +404,58 @@ export const MainScreen: React.FC = () => {
     setIsPaletteOpen(true);
   }, []);
   useCommandPaletteShortcut(!hasOpenDialog && !isPaletteOpen, openPalette);
+
+  // Global shortcut (⌥Space) and menu bar: main shows the window, we open what was asked for.
+  const quickAccessRef = useRef({
+    openPalette: () => {},
+    openItem: (_favorite: QuickAccessFavorite) => {},
+  });
+  quickAccessRef.current = {
+    openPalette: () => {
+      if (!hasOpenDialog) openPalette();
+    },
+    openItem: (favorite) => {
+      if (favorite.kind === 'ssh') handleHostSelect(favorite.id);
+      else if (favorite.kind === 'sftp') handleSFTPHostSelect(favorite.id);
+      else handleDBConnectionSelect(favorite.id);
+    },
+  };
+  useEffect(() => {
+    const quickAccess = window.electronAPI.quickAccess;
+    const offPalette = quickAccess.onOpenPalette(() => quickAccessRef.current.openPalette());
+    const offItem = quickAccess.onOpenItem((favorite) => quickAccessRef.current.openItem(favorite));
+    return () => {
+      offPalette();
+      offItem();
+      // Unmounted means locked or logged out: the menu bar must not list anything then.
+      void quickAccess.setFavorites([]).catch(() => {});
+    };
+  }, []);
+
+  const menuBarFavorites = useMemo<QuickAccessFavorite[]>(
+    () => [
+      ...hosts
+        .filter((host) => host.favorite === 1)
+        .map((host) => ({
+          kind: host.connection_type === 'sftp_only' ? ('sftp' as const) : ('ssh' as const),
+          id: host.id,
+          label: host.label || host.hostname,
+        })),
+      ...dbConnections
+        .filter((connection: DBConnectionsTable) => connection.favorite === 1)
+        .map((connection: DBConnectionsTable) => ({
+          kind: 'database' as const,
+          id: connection.id,
+          label: connection.name,
+        })),
+    ],
+    [hosts, dbConnections]
+  );
+  useEffect(() => {
+    // Re-sent on language change too, so the menu bar picks up the new labels.
+    // The menu bar shows at most 15; sending more would only risk the IPC size limit.
+    void window.electronAPI.quickAccess.setFavorites(menuBarFavorites.slice(0, 15)).catch(() => {});
+  }, [menuBarFavorites, i18n.language]);
 
   const buildPaletteEntries = (): PaletteEntry[] => {
     const action = (id: string, title: string, run: () => void): PaletteEntry => ({

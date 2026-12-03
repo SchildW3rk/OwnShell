@@ -411,7 +411,18 @@
     "backupIncludesVault": "Vault credentials and environments",
     "backupIncludesDatabases": "Database connections",
     "backupIncludesProjects": "Projects",
-    "backupIncludesApi": "API collections and requests"
+    "backupIncludesApi": "API collections and requests",
+    "quickAccess": {
+      "tab": "Quick access",
+      "title": "Quick access",
+      "description": "Reach OwnShell from any app.",
+      "shortcut": "Global shortcut ⌥Space",
+      "shortcutDescription": "Brings OwnShell to the front and opens the command palette.",
+      "shortcutTaken": "⌥Space is already used by another app (for example Alfred or Raycast). Free it there and toggle this setting again.",
+      "menuBar": "Menu bar icon",
+      "menuBarDescription": "Shows your favorite hosts and databases in the menu bar while OwnShell is unlocked.",
+      "saveFailed": "Could not save the setting"
+    }
   },
   "common": {
     "cancel": "Cancel",

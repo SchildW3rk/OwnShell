@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Command,
   AlertCircle,
   Bug,
   CheckCircle,
@@ -19,6 +20,7 @@ import { Button, Input, Select, Tabs, cn } from '@ownshell/ui';
 import { useTranslation } from 'react-i18next';
 
 import { useAppearanceStore } from '../../stores/useAppearanceStore';
+import { QuickAccessSection } from './QuickAccessSection';
 import { LANGUAGES, changeLanguage } from '../../i18n/config';
 import {
   EDITOR_FONT_PRESETS,
@@ -53,7 +55,14 @@ interface GeneralTabProps {
   onSave: () => void;
 }
 
-type GeneralSection = 'language' | 'design' | 'fonts' | 'security' | 'updates' | 'support';
+type GeneralSection =
+  | 'language'
+  | 'design'
+  | 'fonts'
+  | 'security'
+  | 'quickAccess'
+  | 'updates'
+  | 'support';
 
 export const GeneralTab: React.FC<GeneralTabProps> = ({
   currentLang,
@@ -119,6 +128,7 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
     { id: 'design', label: t('settings.designTab'), icon: <Palette className="h-4 w-4" /> },
     { id: 'fonts', label: t('settings.fontsTab'), icon: <Type className="h-4 w-4" /> },
     { id: 'security', label: t('settings.securityTab'), icon: <Shield className="h-4 w-4" /> },
+    { id: 'quickAccess', label: t('settings.quickAccess.tab'), icon: <Command className="h-4 w-4" /> },
     { id: 'updates', label: t('settings.updates'), icon: <RefreshCw className="h-4 w-4" /> },
     { id: 'support', label: t('settings.supportTab'), icon: <Bug className="h-4 w-4" /> },
   ];
@@ -399,6 +409,8 @@ export const GeneralTab: React.FC<GeneralTabProps> = ({
           <p className="text-xs text-muted-foreground">{t('settings.supportPrivacyNote')}</p>
         </section>
       )}
+
+      {activeSection === 'quickAccess' && <QuickAccessSection />}
 
       {activeSection === 'updates' && (
         <section className="space-y-5 rounded border border-border bg-secondary p-5">

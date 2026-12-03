@@ -16,6 +16,7 @@ import {
 import fs from 'fs';
 import path from 'path';
 import { logger } from './logger';
+import { setupQuickAccess } from './quick-access';
 import { initDatabase, runMigrations, closeDatabase } from './db/init';
 import { cryptoManager } from './security/crypto';
 import { setupDatabaseHandlers } from './ipc/database';
@@ -548,6 +549,9 @@ function setupIPC(window: BrowserWindow) {
 
   // Release notes handlers (What's New)
   setupReleasesHandlers();
+
+  // Global shortcut and menu bar icon
+  setupQuickAccess(() => mainWindow, db, process.env.OWNSHELL_BENCHMARK !== '1');
 
   // App version handler - always available (used by What's New feature)
   safeHandle('updater:version', noPayloadSchema, () => app.getVersion());

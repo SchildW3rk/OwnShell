@@ -19,6 +19,7 @@ import { createVaultApi } from './preload/vault';
 import { createApiClientApi } from './preload/api-client';
 import { createReleasesApi, createUpdaterApi } from './preload/updates';
 import { createProjectsApi } from './preload/projects';
+import { createQuickAccessApi } from './preload/quick-access';
 
 const api = {
   localPty: createLocalPtyApi(ipcRenderer),
@@ -48,6 +49,7 @@ const api = {
   releases: createReleasesApi(ipcRenderer),
   updater: createUpdaterApi(ipcRenderer),
   projects: createProjectsApi(ipcRenderer),
+  quickAccess: createQuickAccessApi(ipcRenderer),
 };
 
 contextBridge.exposeInMainWorld('electronAPI', api);

@@ -411,7 +411,18 @@
     "backupIncludesVault": "Vault-Zugangsdaten und Umgebungen",
     "backupIncludesDatabases": "Datenbankverbindungen",
     "backupIncludesProjects": "Projekte",
-    "backupIncludesApi": "API-Collections und Anfragen"
+    "backupIncludesApi": "API-Collections und Anfragen",
+    "quickAccess": {
+      "tab": "Schnellzugriff",
+      "title": "Schnellzugriff",
+      "description": "OwnShell aus jeder App erreichen.",
+      "shortcut": "Globaler Kurzbefehl ⌥Leertaste",
+      "shortcutDescription": "Holt OwnShell nach vorne und öffnet die Befehlspalette.",
+      "shortcutTaken": "⌥Leertaste ist schon von einer anderen App belegt (z. B. Alfred oder Raycast). Dort freigeben und diese Einstellung neu einschalten.",
+      "menuBar": "Symbol in der Menüleiste",
+      "menuBarDescription": "Zeigt deine Favoriten-Hosts und -Datenbanken in der Menüleiste, solange OwnShell entsperrt ist.",
+      "saveFailed": "Einstellung konnte nicht gespeichert werden"
+    }
   },
   "common": {
     "cancel": "Abbrechen",

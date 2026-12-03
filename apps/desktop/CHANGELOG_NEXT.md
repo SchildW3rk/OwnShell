@@ -4,3 +4,7 @@
 - Press `⌘K` anywhere, even in a terminal, to find and open SSH hosts, SFTP, databases, storage, projects and API requests, or to run common actions such as "New SSH host" or "Open settings".
 - Type several words to narrow results, including the type (for example `prod sftp`).
 - Snippets are copied to the clipboard from the palette; nothing is run without you.
+
+### Quick access
+- Menu bar icon: open OwnShell, the command palette or a favorite host or database straight from the menu bar. Favorites are only listed while OwnShell is unlocked.
+- Optional global shortcut `⌥Space` brings OwnShell to the front with the command palette. Turn it on in Settings → General → Quick access.
