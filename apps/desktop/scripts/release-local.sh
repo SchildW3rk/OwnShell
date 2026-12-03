@@ -150,13 +150,14 @@ preflight_notarization() {
   fi
 
   if [ -n "${APPLE_KEYCHAIN:-}" ] || [ -n "${APPLE_KEYCHAIN_PROFILE:-}" ]; then
-    if [ -z "${APPLE_KEYCHAIN:-}" ] || [ -z "${APPLE_KEYCHAIN_PROFILE:-}" ]; then
-      fail "Set APPLE_KEYCHAIN and APPLE_KEYCHAIN_PROFILE for keychain notarization"
+    if [ -z "${APPLE_KEYCHAIN_PROFILE:-}" ]; then
+      fail "Set APPLE_KEYCHAIN_PROFILE (APPLE_KEYCHAIN is optional) for keychain notarization"
     fi
 
+    # APPLE_KEYCHAIN is optional: `notarytool store-credentials` profiles are found without it.
     run_notary_preflight "keychain profile" \
       xcrun notarytool history \
-      --keychain "$APPLE_KEYCHAIN" \
+      ${APPLE_KEYCHAIN:+--keychain "$APPLE_KEYCHAIN"} \
       --keychain-profile "$APPLE_KEYCHAIN_PROFILE"
     return 0
   fi

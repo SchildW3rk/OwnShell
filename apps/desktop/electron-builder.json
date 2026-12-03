@@ -80,6 +80,7 @@
     ],
     "category": "public.app-category.developer-tools",
     "hardenedRuntime": true,
+    "sign": "./scripts/mac-sign.cjs",
     "gatekeeperAssess": false,
     "entitlements": "build/entitlements.mac.plist",
     "entitlementsInherit": "build/entitlements.mac.plist",
