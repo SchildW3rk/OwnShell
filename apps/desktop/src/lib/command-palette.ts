@@ -6,7 +6,8 @@ export type PaletteKind =
   | 'database'
   | 'storage'
   | 'api'
-  | 'snippet';
+  | 'snippet'
+  | 'note';
 
 export interface PaletteItem {
   id: string;

@@ -9,3 +9,8 @@
 ### Quick access
 - Menu bar icon: open OwnShell, the command palette or a favorite host or database straight from the menu bar. Favorites are only listed while OwnShell is unlocked.
 - Optional global shortcut `⌥Space` brings OwnShell to the front with the command palette. Turn it on in Settings → General → Quick access.
+
+### Operational notes
+- One Markdown note per host and per project for runbooks, quirks and contacts. Open it from the host's menu, the project header or `⌘K`.
+- Notes are encrypted with your master password and hidden while OwnShell is locked. They are included in backups.
+- Deleting a host or project keeps its note. Find it under Vault → Orphaned notes, then assign it to another host or project or delete it.

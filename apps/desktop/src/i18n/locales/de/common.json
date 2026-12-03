@@ -297,7 +297,7 @@
     "continue": "Weiter",
     "resetTitle": "Passwort zurücksetzen",
     "resetDescription": "Gib deinen Wiederherstellungsschlüssel ein und wähle ein neues Passwort",
-    "dataLossWarning": "Achtung: Das Zurücksetzen des Passworts löscht alle gespeicherten Passwörter und SSH-Schlüssel. Host-Konfigurationen bleiben erhalten, aber du musst die Zugangsdaten neu eingeben.",
+    "dataLossWarning": "Achtung: Das Zurücksetzen des Passworts löscht alle gespeicherten Passwörter, SSH-Schlüssel und Betriebsnotizen. Host-Konfigurationen bleiben erhalten, aber du musst die Zugangsdaten neu eingeben.",
     "enterKey": "Wiederherstellungsschlüssel",
     "newPassword": "Neues Master-Passwort",
     "resetButton": "Passwort zurücksetzen",
@@ -305,7 +305,7 @@
     "completeFailed": "Wiederherstellung konnte nicht abgeschlossen werden",
     "resetSuccess": "Passwort erfolgreich zurückgesetzt",
     "newKeyDescription": "Ein neuer Wiederherstellungsschlüssel wurde generiert. Sichere ihn jetzt!",
-    "dataCleared": "Deine verschlüsselten Daten (Passwörter, SSH-Schlüssel, S3-Zugangsdaten) wurden gelöscht. Du musst sie neu eingeben."
+    "dataCleared": "Deine verschlüsselten Daten (Passwörter, SSH-Schlüssel, S3-Zugangsdaten, Betriebsnotizen) wurden gelöscht. Du musst sie neu eingeben."
   },
   "settings": {
     "title": "Einstellungen",
@@ -1842,7 +1842,8 @@
       "database": "Datenbank",
       "storage": "Speicher",
       "api": "API",
-      "snippet": "Snippet"
+      "snippet": "Snippet",
+      "note": "Notiz"
     },
     "actions": {
       "localTerminal": "Lokales Terminal öffnen",
@@ -1855,6 +1856,38 @@
       "goTo": "Gehe zu {{name}}",
       "quickAddSsh": "Neuer SSH-Host {{target}}",
       "quickAddSftp": "Neuer SFTP-Host {{target}}"
+    }
+  },
+  "notes": {
+    "open": "Betriebsnotiz",
+    "short": "Notizen",
+    "dialogTitle": "Betriebsnotiz: {{name}}",
+    "encryptedHint": "Mit deinem Master-Passwort verschlüsselt. Unsichtbar, solange OwnShell gesperrt ist.",
+    "markdownHint": "Markdown · ⌘S speichert",
+    "unsaved": "Nicht gespeichert",
+    "save": "Speichern",
+    "saved": "Notiz gespeichert",
+    "saveFailed": "Notiz konnte nicht gespeichert werden",
+    "loadFailed": "Notiz konnte nicht geöffnet werden",
+    "discardChanges": "Ungespeicherte Änderungen an dieser Notiz verwerfen?",
+    "orphans": {
+      "tab": "Verwaiste Notizen",
+      "description": "Betriebsnotizen landen hier, wenn ihr Host oder Projekt gelöscht wird. Ordne sie neu zu oder lösche sie.",
+      "empty": "Keine verwaisten Notizen",
+      "emptyNote": "(leere Notiz)",
+      "show": "Anzeigen",
+      "hide": "Ausblenden",
+      "reassignTo": "Zuordnen zu …",
+      "reassign": "Zuordnen",
+      "reassigned": "Notiz zugeordnet",
+      "reassignFailed": "Notiz konnte nicht zugeordnet werden",
+      "deleteFailed": "Notiz konnte nicht gelöscht werden",
+      "deleteTitle": "Notiz löschen?",
+      "deleteMessage": "Diese Notiz wird endgültig gelöscht.",
+      "kind": {
+        "host": "Ehemaliger Host",
+        "project": "Ehemaliges Projekt"
+      }
     }
   }
 }

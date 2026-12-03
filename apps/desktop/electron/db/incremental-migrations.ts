@@ -642,4 +642,26 @@ export function runIncrementalMigrations(sqlite: Database.Database): void {
   } catch (error) {
     logger.warn('Migration 021 skipped or failed', error);
   }
+
+  try {
+    // Operational notes: one encrypted Markdown note per host or project. SET NULL (not
+    // CASCADE) keeps the note as an orphan when its owner is deleted.
+    sqlite.exec(`
+      CREATE TABLE IF NOT EXISTS operational_notes (
+        id TEXT PRIMARY KEY NOT NULL,
+        owner_kind TEXT NOT NULL CHECK (owner_kind IN ('host', 'project')),
+        host_id TEXT UNIQUE REFERENCES hosts(id) ON DELETE SET NULL,
+        project_id TEXT UNIQUE REFERENCES projects(id) ON DELETE SET NULL,
+        payload_encrypted TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        CHECK (
+          (owner_kind = 'host' AND project_id IS NULL) OR
+          (owner_kind = 'project' AND host_id IS NULL)
+        )
+      );
+    `);
+  } catch (error) {
+    logger.warn('Migration 022 skipped or failed', error);
+  }
 }

@@ -13,6 +13,7 @@ import {
   LayoutDashboard,
   Loader2,
   RefreshCw,
+  NotebookPen,
 } from 'lucide-react';
 import { Button, ConfirmDialog, EmptyState, cn } from '@ownshell/ui';
 import { useTranslation } from 'react-i18next';
@@ -40,6 +41,7 @@ import { RepositoryHistory } from './ProjectHistoryTab';
 import { RepositoryChanges } from './ProjectChangesTab';
 import { RepositoryBranches } from './ProjectBranchesTab';
 import { formatAbsoluteDate } from './gitFormat';
+import { useNoteStore } from '../operational-notes/useNoteStore';
 
 interface ProjectViewProps {
   projectId: string;
@@ -239,6 +241,16 @@ export const ProjectView: React.FC<ProjectViewProps> = ({ projectId }) => {
                   })}
           </span>
         )}
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-7 shrink-0 gap-1.5 px-2"
+          title={t('notes.open')}
+          onClick={() => useNoteStore.getState().open({ kind: 'project', id: projectId, name: project.name })}
+        >
+          <NotebookPen aria-hidden className="h-4 w-4" />
+          <span className="text-xs">{t('notes.short')}</span>
+        </Button>
         <Button
           variant="ghost"
           size="sm"

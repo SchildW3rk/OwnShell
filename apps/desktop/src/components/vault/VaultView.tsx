@@ -8,14 +8,15 @@
  */
 
 import React, { useState } from 'react';
-import { Key, Settings2, KeyRound } from 'lucide-react';
+import { Key, Settings2, KeyRound, NotebookPen } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Tabs } from '@ownshell/ui';
 import { CredentialsTab } from './CredentialsTab';
 import { EnvironmentsTab } from './EnvironmentsTab';
 import { SSHKeysTab } from './SSHKeysTab';
+import { OrphanNotesTab } from './OrphanNotesTab';
 
-type VaultTab = 'credentials' | 'environments' | 'ssh-keys';
+type VaultTab = 'credentials' | 'environments' | 'ssh-keys' | 'orphan-notes';
 
 export const VaultView: React.FC = () => {
   const { t } = useTranslation();
@@ -42,6 +43,11 @@ export const VaultView: React.FC = () => {
               label: t('settings.sshKeys', 'SSH Keys'),
               icon: <KeyRound className="h-4 w-4" />,
             },
+            {
+              id: 'orphan-notes',
+              label: t('notes.orphans.tab'),
+              icon: <NotebookPen className="h-4 w-4" />,
+            },
           ]}
           activeTab={activeTab}
           onChange={(tabId) => setActiveTab(tabId as VaultTab)}
@@ -53,6 +59,7 @@ export const VaultView: React.FC = () => {
         {activeTab === 'credentials' && <CredentialsTab />}
         {activeTab === 'environments' && <EnvironmentsTab />}
         {activeTab === 'ssh-keys' && <SSHKeysTab />}
+        {activeTab === 'orphan-notes' && <OrphanNotesTab />}
       </div>
     </div>
   );

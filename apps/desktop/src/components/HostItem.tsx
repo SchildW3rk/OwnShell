@@ -23,6 +23,8 @@ export interface HostItemProps {
   onClick?: () => void;
   onEdit?: () => void;
   onDelete?: () => void;
+  /** Opens the encrypted operational note of this host. */
+  onOpenNote?: () => void;
   isFavorite?: boolean;
   onToggleFavorite?: () => void;
   folderMenuItems?: DropdownMenuItem[];
@@ -37,12 +39,15 @@ export const HostItem: React.FC<HostItemProps> = ({
   onClick,
   onEdit,
   onDelete,
+  onOpenNote,
   isFavorite,
   onToggleFavorite,
   folderMenuItems,
   isSlim,
 }) => {
-  const hasActions = Boolean(onToggleFavorite || folderMenuItems?.length || onEdit || onDelete);
+  const hasActions = Boolean(
+    onToggleFavorite || folderMenuItems?.length || onEdit || onDelete || onOpenNote
+  );
   const actionContextMenu = useSidebarItemContextMenu(hasActions);
 
   // Find jump host label if this host uses one (for tooltip)
@@ -144,6 +149,7 @@ export const HostItem: React.FC<HostItemProps> = ({
           onToggleFavorite={onToggleFavorite}
           folderMenuItems={folderMenuItems}
           onEdit={onEdit}
+          onOpenNote={onOpenNote}
           onDelete={onDelete}
           contextMenuPosition={actionContextMenu.contextMenuPosition}
           onCloseContextMenu={actionContextMenu.closeContextMenu}

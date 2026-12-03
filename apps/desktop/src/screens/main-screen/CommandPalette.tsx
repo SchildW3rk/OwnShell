@@ -6,6 +6,7 @@ import {
   Database,
   FolderGit2,
   FolderSync,
+  NotebookPen,
   Search,
   Send,
   Terminal,
@@ -34,6 +35,7 @@ const KIND_ICONS: Record<PaletteKind, LucideIcon> = {
   storage: Cloud,
   api: Send,
   snippet: Code2,
+  note: NotebookPen,
 };
 
 /** Opens on Cmd+K in the capture phase, so the terminal never sees the key. */

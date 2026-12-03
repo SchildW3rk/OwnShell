@@ -39,6 +39,7 @@ import {
 } from '../http/api-variables';
 import { revealAuthSecrets, storedAuthConfig } from '../http/oauth';
 import { cryptoManager } from '../security/crypto';
+import { decodePayload, encodePayload, type NoteCrypto } from '../ipc/operational-notes';
 import { caCertificateFingerprint } from '../db-explorer/connection/tls-options';
 import { logger } from '../logger';
 import {
@@ -51,6 +52,12 @@ import {
   VAULT_VERSION,
   vaultDataSchema,
 } from './types';
+
+const noteCrypto: NoteCrypto = {
+  isUnlocked: () => cryptoManager.isUnlocked(),
+  encrypt: (plaintext) => cryptoManager.encryptData(plaintext),
+  decrypt: (ciphertext) => cryptoManager.decryptData(ciphertext),
+};
 
 type SecretCodec = (value: string) => string;
 
@@ -288,6 +295,13 @@ export class BackupManager {
       // nested API collections) and the transaction still fails on dangling references.
       await sql`PRAGMA defer_foreign_keys = ON`.execute(trx);
 
+      // Deleting hosts/projects below unlinks their notes (ON DELETE SET NULL). Remember the
+      // links so notes of restored owners get them back when the backup carries no notes.
+      const noteLinks = await trx
+        .selectFrom('operational_notes')
+        .select(['id', 'host_id', 'project_id'])
+        .execute();
+
       // Clear all data tables (NOT app_settings!)
       logger.info('Clearing existing data');
       await trx.deleteFrom('host_tunnels').execute();
@@ -498,6 +512,44 @@ export class BackupManager {
           .execute();
       }
 
+      const { operationalNotes } = vaultData;
+      const hostIds = new Set(
+        (await trx.selectFrom('hosts').select('id').execute()).map((row) => row.id)
+      );
+      const projectIds = new Set(
+        (await trx.selectFrom('projects').select('id').execute()).map((row) => row.id)
+      );
+      if (operationalNotes) {
+        await trx.deleteFrom('operational_notes').execute();
+        for (const { markdown, owner_name, ...note } of operationalNotes) {
+          await trx
+            .insertInto('operational_notes')
+            .values({
+              ...note,
+              // Owners missing from this backup make the note an orphan instead of failing.
+              host_id: note.owner_kind === 'host' && note.host_id && hostIds.has(note.host_id) ? note.host_id : null,
+              project_id:
+                note.owner_kind === 'project' && note.project_id && projectIds.has(note.project_id)
+                  ? note.project_id
+                  : null,
+              payload_encrypted: encodePayload(noteCrypto, markdown, owner_name),
+            })
+            .execute();
+        }
+      } else {
+        for (const link of noteLinks) {
+          if (link.host_id && hostIds.has(link.host_id)) {
+            await trx.updateTable('operational_notes').set({ host_id: link.host_id }).where('id', '=', link.id).execute();
+          } else if (link.project_id && projectIds.has(link.project_id)) {
+            await trx
+              .updateTable('operational_notes')
+              .set({ project_id: link.project_id })
+              .where('id', '=', link.id)
+              .execute();
+          }
+        }
+      }
+
       logger.info('Vault restore complete');
     });
   }
@@ -618,6 +670,12 @@ export class BackupManager {
         ...request,
         auth_config: revealAuthSecrets(request.auth_config, request.auth_config, decrypt),
       })),
+      operationalNotes: (await this.db.selectFrom('operational_notes').selectAll().execute()).map(
+        ({ payload_encrypted, ...note }) => {
+          const payload = decodePayload(noteCrypto, payload_encrypted);
+          return { ...note, owner_name: payload.ownerName, markdown: payload.markdown };
+        }
+      ),
       apiGlobalVariables: decryptVariables(
         (
           await this.db

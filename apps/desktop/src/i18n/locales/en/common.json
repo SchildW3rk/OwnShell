@@ -297,7 +297,7 @@
     "continue": "Continue",
     "resetTitle": "Reset Password",
     "resetDescription": "Enter your recovery key and choose a new password",
-    "dataLossWarning": "Warning: Resetting your password will delete all saved passwords and SSH keys. Host configurations will be preserved, but you'll need to re-enter credentials.",
+    "dataLossWarning": "Warning: Resetting your password will delete all saved passwords, SSH keys and operational notes. Host configurations will be preserved, but you'll need to re-enter credentials.",
     "enterKey": "Recovery Key",
     "newPassword": "New Master Password",
     "resetButton": "Reset Password",
@@ -305,7 +305,7 @@
     "completeFailed": "Failed to complete recovery",
     "resetSuccess": "Password Reset Successful",
     "newKeyDescription": "A new recovery key has been generated. Save it now!",
-    "dataCleared": "Your encrypted data (passwords, SSH keys, S3 credentials) has been cleared. You'll need to re-enter them."
+    "dataCleared": "Your encrypted data (passwords, SSH keys, S3 credentials, operational notes) has been cleared. You'll need to re-enter them."
   },
   "settings": {
     "title": "Settings",
@@ -1842,7 +1842,8 @@
       "database": "Database",
       "storage": "Storage",
       "api": "API",
-      "snippet": "Snippet"
+      "snippet": "Snippet",
+      "note": "Note"
     },
     "actions": {
       "localTerminal": "Open local terminal",
@@ -1855,6 +1856,38 @@
       "goTo": "Go to {{name}}",
       "quickAddSsh": "New SSH host {{target}}",
       "quickAddSftp": "New SFTP host {{target}}"
+    }
+  },
+  "notes": {
+    "open": "Operational note",
+    "short": "Notes",
+    "dialogTitle": "Operational note: {{name}}",
+    "encryptedHint": "Encrypted with your master password. Hidden while OwnShell is locked.",
+    "markdownHint": "Markdown · ⌘S saves",
+    "unsaved": "Unsaved changes",
+    "save": "Save",
+    "saved": "Note saved",
+    "saveFailed": "Could not save the note",
+    "loadFailed": "Could not open the note",
+    "discardChanges": "Discard unsaved changes to this note?",
+    "orphans": {
+      "tab": "Orphaned notes",
+      "description": "Operational notes stay here when their host or project is deleted. Give them a new owner or delete them.",
+      "empty": "No orphaned notes",
+      "emptyNote": "(empty note)",
+      "show": "Show",
+      "hide": "Hide",
+      "reassignTo": "Assign to …",
+      "reassign": "Assign",
+      "reassigned": "Note assigned",
+      "reassignFailed": "Could not assign the note",
+      "deleteFailed": "Could not delete the note",
+      "deleteTitle": "Delete note?",
+      "deleteMessage": "This note is deleted for good.",
+      "kind": {
+        "host": "Former host",
+        "project": "Former project"
+      }
     }
   }
 }

@@ -350,6 +350,9 @@ export async function clearEncryptedData(
   await db.deleteFrom('api_oauth_tokens').execute();
   await db.deleteFrom('api_cookies').execute();
 
+  // Operational notes are encrypted as a whole; without the old key they are unreadable.
+  await db.deleteFrom('operational_notes').execute();
+
   logger.info('Cleared all encrypted data from database');
 }
 

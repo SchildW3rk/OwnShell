@@ -32,6 +32,8 @@ import {
 } from './main-screen/CommandPalette';
 import type { QuickAccessFavorite } from '../../electron/preload/quick-access';
 import { parseQuickAddHost, type QuickAddHost } from '../lib/command-palette';
+import { NoteDialogHost } from '../features/operational-notes/NoteDialog';
+import { useNoteStore } from '../features/operational-notes/useNoteStore';
 
 const MainDialogs = React.lazy(() =>
   import('./main-screen/MainDialogs').then((module) => ({ default: module.MainDialogs }))
@@ -403,11 +405,15 @@ export const MainScreen: React.FC = () => {
     !!apiActions.editingApiCollection ||
     !!apiActions.editingApiRequest;
 
+  const [noteOwners, setNoteOwners] = useState<Array<{ kind: 'host' | 'project'; id: string }>>([]);
   const openPalette = useCallback(() => {
     void useSnippetStore.getState().loadSnippets();
+    // Ids only: the palette never sees note contents.
+    void window.electronAPI.notes.listOwners().then(setNoteOwners, () => setNoteOwners([]));
     setIsPaletteOpen(true);
   }, []);
-  useCommandPaletteShortcut(!hasOpenDialog && !isPaletteOpen, openPalette);
+  const noteOpen = useNoteStore((state) => state.target !== null);
+  useCommandPaletteShortcut(!hasOpenDialog && !isPaletteOpen && !noteOpen, openPalette);
 
   // Global shortcut (⌥Space) and menu bar: main shows the window, we open what was asked for.
   const quickAccessRef = useRef({
@@ -528,6 +534,21 @@ export const MainScreen: React.FC = () => {
         detail: request.method,
         run: () => apiActions.handleSelectApiRequest(request.id),
       })),
+      ...noteOwners.flatMap((owner) => {
+        const name =
+          owner.kind === 'host'
+            ? hosts.find((host) => host.id === owner.id)?.label
+            : projects.find((project) => project.id === owner.id)?.name;
+        if (!name) return [];
+        return [
+          {
+            id: `${owner.kind}-${owner.id}`,
+            kind: 'note' as const,
+            title: name,
+            run: () => useNoteStore.getState().open({ kind: owner.kind, id: owner.id, name }),
+          },
+        ];
+      }),
       // Snippets are only copied, never run: the palette has no target terminal to confirm.
       ...snippets.map((snippet) => ({
         id: snippet.id,
@@ -685,6 +706,8 @@ export const MainScreen: React.FC = () => {
           onClose={() => setIsPaletteOpen(false)}
         />
       )}
+
+      <NoteDialogHost />
 
       <UpdateNotification suppress={showSettings || showVault} />
     </div>

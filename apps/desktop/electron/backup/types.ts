@@ -187,6 +187,19 @@ const vaultProjectSchema = z.object({
   updated_at: timestamp,
 });
 
+// Operational notes with the Markdown decrypted (re-encrypted on restore). Added in migration 022.
+// Both owner ids null = orphan (its host/project was deleted).
+const vaultOperationalNoteSchema = z.object({
+  id,
+  owner_kind: z.enum(['host', 'project']),
+  host_id: nullableId,
+  project_id: nullableId,
+  owner_name: z.string(),
+  markdown: z.string(),
+  created_at: timestamp,
+  updated_at: timestamp,
+});
+
 // API variables with secret values decrypted (re-encrypted on restore). Added in migration 017.
 const vaultApiVariableSchema = z.object({
   id: z.string().optional(),
@@ -272,6 +285,7 @@ export const vaultDataSchema = z.object({
   // Missing in older backups: the current global API variables are kept. The request
   // history is never part of a backup.
   apiGlobalVariables: z.array(vaultApiVariableSchema).optional(),
+  operationalNotes: z.array(vaultOperationalNoteSchema).optional(),
 });
 
 export type VaultData = z.infer<typeof vaultDataSchema>;
@@ -313,6 +327,7 @@ export interface VaultCounts {
   projects: number;
   apiCollections: number;
   apiRequests: number;
+  operationalNotes: number;
 }
 
 export function countVaultItems(data: VaultData): VaultCounts {
@@ -328,5 +343,6 @@ export function countVaultItems(data: VaultData): VaultCounts {
     projects: data.projects?.length ?? 0,
     apiCollections: data.apiCollections?.length ?? 0,
     apiRequests: data.apiRequests?.length ?? 0,
+    operationalNotes: data.operationalNotes?.length ?? 0,
   };
 }

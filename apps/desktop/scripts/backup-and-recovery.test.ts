@@ -11,6 +11,7 @@ import { runIncrementalMigrations } from '../electron/db/incremental-migrations'
 import { BackupManager, parseVaultJson } from '../electron/backup/backup-manager';
 import { cryptoManager } from '../electron/security/crypto';
 import { VAULT_MAGIC } from '../electron/backup/types';
+import { getNote, saveNote, type NoteCrypto } from '../electron/ipc/operational-notes';
 
 // better-sqlite3 is built for Electron's ABI, so the tests run Kysely on node:sqlite.
 function createTestDb(): Kysely<Database> {
@@ -45,6 +46,11 @@ function createTestDb(): Kysely<Database> {
 const db = createTestDb();
 cryptoManager.init(db);
 const enc = (value: string) => cryptoManager.encryptData(value);
+const noteCrypto: NoteCrypto = {
+  isUnlocked: () => cryptoManager.isUnlocked(),
+  encrypt: enc,
+  decrypt: (value) => cryptoManager.decryptData(value),
+};
 const t = 1_700_000_000_000;
 let recoveryKey = '';
 
@@ -83,6 +89,8 @@ async function seed() {
     id: 'proj-1', name: 'Shop', host_id: 'host-a', repository_path: '/srv/shop',
     compose_project: 'shop', created_at: t, updated_at: t,
   }).execute();
+  await saveNote(db, noteCrypto, 'project', 'proj-1', '# Shop runbook');
+  await saveNote(db, noteCrypto, 'host', 'host-a', 'App host notes');
   await db.insertInto('api_collections').values([
     { id: 'col-root', parent_id: null, name: 'Root', description: null, sort_order: 0, created_at: t, updated_at: t },
     { id: 'col-child', parent_id: 'col-root', name: 'Child', description: null, sort_order: 1, created_at: t, updated_at: t },
@@ -128,6 +136,10 @@ Xiw0z70Xgspbr8miFLtqvrxegVhsO/JhzXeAWAIhAK9nHsj4oLdLRv2vsUTaMLmT
   assert.equal(exported.vaultCredentials?.[0]?.password, 'gh-pass');
   assert.equal(exported.projects?.length, 1);
   assert.equal(exported.apiRequests?.length, 1);
+  assert.deepEqual(
+    exported.operationalNotes?.map((note) => [note.owner_kind, note.owner_name, note.markdown]).sort(),
+    [['host', 'App', 'App host notes'], ['project', 'Shop', '# Shop runbook']]
+  );
 
   // Mutate, then restore: everything must come back exactly.
   await db.deleteFrom('vault_credentials').execute();
@@ -145,6 +157,12 @@ Xiw0z70Xgspbr8miFLtqvrxegVhsO/JhzXeAWAIhAK9nHsj4oLdLRv2vsUTaMLmT
   assert.deepEqual(withoutTimestamp(reExported), withoutTimestamp(exported));
 
   await assert.rejects(manager.decryptVault(vault, 'wrong'), /Wrong password/);
+
+  // A backup without notes (older app) restores projects but must not orphan their notes.
+  const { operationalNotes: _notes, ...withoutNotes } = exported;
+  await manager.restoreVault(parseVaultJson(JSON.stringify(withoutNotes)));
+  assert.equal((await getNote(db, noteCrypto, 'project', 'proj-1'))?.markdown, '# Shop runbook');
+  assert.equal((await getNote(db, noteCrypto, 'host', 'host-a'))?.markdown, 'App host notes');
 });
 
 test('old backups without the new sections leave those tables untouched', async () => {
@@ -239,6 +257,8 @@ test('recovery-key reset clears every secret in one go and keeps metadata', asyn
   const variables = JSON.parse(env.variables) as Array<{ key: string; value_encrypted: string }>;
   assert.equal(variables[0]?.key, 'API_KEY');
   assert.equal(cryptoManager.decryptData(variables[0]!.value_encrypted), '');
+
+  assert.equal((await db.selectFrom('operational_notes').selectAll().execute()).length, 0);
 
   // Old recovery key is single-use.
   assert.equal((await cryptoManager.resetWithRecoveryKey(recoveryKey, 'x')).success, false);

@@ -1,6 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { FolderInput, MoreHorizontal, Pencil, Star, Trash2 } from 'lucide-react';
+import { FolderInput, MoreHorizontal, NotebookPen, Pencil, Star, Trash2 } from 'lucide-react';
 import { DropdownMenu, cn } from '@ownshell/ui';
 import type { DropdownMenuItem } from '@ownshell/ui';
 
@@ -9,6 +9,7 @@ interface SidebarItemActionsMenuProps {
   onToggleFavorite?: () => void;
   folderMenuItems?: DropdownMenuItem[];
   onEdit?: () => void;
+  onOpenNote?: () => void;
   onDelete?: () => void;
   contextMenuPosition?: { x: number; y: number } | null;
   onCloseContextMenu?: () => void;
@@ -48,6 +49,7 @@ export const SidebarItemActionsMenu: React.FC<SidebarItemActionsMenuProps> = ({
   onToggleFavorite,
   folderMenuItems,
   onEdit,
+  onOpenNote,
   onDelete,
   contextMenuPosition,
   onCloseContextMenu,
@@ -91,6 +93,15 @@ export const SidebarItemActionsMenu: React.FC<SidebarItemActionsMenuProps> = ({
       label: t('common.edit', 'Edit'),
       icon: <Pencil className="h-4 w-4" />,
       onClick: onEdit,
+    });
+  }
+
+  if (onOpenNote) {
+    items.push({
+      id: 'note',
+      label: t('notes.open'),
+      icon: <NotebookPen className="h-4 w-4" />,
+      onClick: onOpenNote,
     });
   }
 

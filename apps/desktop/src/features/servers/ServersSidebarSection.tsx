@@ -2,6 +2,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { HostItem } from '../../components/HostItem';
+import { useNoteStore } from '../operational-notes/useNoteStore';
 import { OrganizedSidebarSection } from '../../components/sidebar/OrganizedSidebarSection';
 import type { HostsTable, TerminalSession, WorkspacePane } from '../../screens/main-screen/types';
 
@@ -69,6 +70,7 @@ export const ServersSidebarSection: React.FC<ServersSidebarSectionProps> = ({
           onClick={() => onHostSelect(host.id)}
           onEdit={() => onEditHost(host)}
           onDelete={() => onDeleteHost(host)}
+          onOpenNote={() => useNoteStore.getState().open({ kind: 'host', id: host.id, name: host.label })}
           isSlim={isSlim}
           {...organizationActions}
         />
