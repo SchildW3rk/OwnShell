@@ -1816,5 +1816,32 @@
     "empty": "Keine Bereiche im Workspace. Wähle einen Host oder eine Ressource in der Seitenleiste.",
     "featureSessionPreparing": "SSH-Sitzung wird vorbereitet…",
     "featureSessionFailed": "SSH-Sitzung fehlgeschlagen"
+  },
+  "commandPalette": {
+    "title": "Befehlspalette",
+    "placeholder": "Hosts, Datenbanken, Projekte, Requests, Snippets oder Aktionen suchen …",
+    "empty": "Keine Treffer",
+    "snippetCopied": "Snippet in die Zwischenablage kopiert",
+    "copyFailed": "Kopieren in die Zwischenablage fehlgeschlagen",
+    "kinds": {
+      "action": "Aktion",
+      "project": "Projekt",
+      "ssh": "SSH",
+      "sftp": "SFTP",
+      "database": "Datenbank",
+      "storage": "Speicher",
+      "api": "API",
+      "snippet": "Snippet"
+    },
+    "actions": {
+      "localTerminal": "Lokales Terminal öffnen",
+      "newHost": "Neuer SSH-Host",
+      "newDatabase": "Neue Datenbankverbindung",
+      "newStorage": "Neue Speicherverbindung",
+      "newApiRequest": "Neuer API-Request",
+      "settings": "Einstellungen öffnen",
+      "vault": "Vault öffnen",
+      "goTo": "Gehe zu {{name}}"
+    }
   }
 }

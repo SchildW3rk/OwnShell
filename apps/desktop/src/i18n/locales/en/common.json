@@ -1816,5 +1816,32 @@
     "empty": "No panes in workspace. Select a host or resource from the sidebar.",
     "featureSessionPreparing": "Preparing SSH session…",
     "featureSessionFailed": "SSH session failed"
+  },
+  "commandPalette": {
+    "title": "Command palette",
+    "placeholder": "Search hosts, databases, projects, requests, snippets or actions …",
+    "empty": "No matches",
+    "snippetCopied": "Snippet copied to the clipboard",
+    "copyFailed": "Could not copy to the clipboard",
+    "kinds": {
+      "action": "Action",
+      "project": "Project",
+      "ssh": "SSH",
+      "sftp": "SFTP",
+      "database": "Database",
+      "storage": "Storage",
+      "api": "API",
+      "snippet": "Snippet"
+    },
+    "actions": {
+      "localTerminal": "Open local terminal",
+      "newHost": "New SSH host",
+      "newDatabase": "New database connection",
+      "newStorage": "New storage connection",
+      "newApiRequest": "New API request",
+      "settings": "Open settings",
+      "vault": "Open vault",
+      "goTo": "Go to {{name}}"
+    }
   }
 }

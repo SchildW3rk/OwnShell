@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
@@ -23,6 +23,13 @@ import { useMainWorkspaceActions } from './main-screen/useMainWorkspaceActions';
 import { queryKeys } from '../lib/queryClient';
 import { UpdateNotification } from '../components/UpdateNotification';
 import { useProjects } from '../features/projects/useProjectQueries';
+import { useApiRequests } from '../hooks/api/useApiQueries';
+import { useSnippetStore } from '../stores/useSnippetStore';
+import {
+  CommandPalette,
+  useCommandPaletteShortcut,
+  type PaletteEntry,
+} from './main-screen/CommandPalette';
 
 const MainDialogs = React.lazy(() =>
   import('./main-screen/MainDialogs').then((module) => ({ default: module.MainDialogs }))
@@ -60,6 +67,9 @@ export const MainScreen: React.FC = () => {
   const deleteDBConnectionMutation = useDeleteDBConnection();
 
   const { data: projects = [], isLoading: isLoadingProjects } = useProjects();
+  const { data: apiRequests = [] } = useApiRequests();
+  const snippets = useSnippetStore((state) => state.snippets);
+  const [isPaletteOpen, setIsPaletteOpen] = useState(false);
 
   const [isHostFormOpen, setIsHostFormOpen] = useState(false);
   const [isS3ModalOpen, setIsS3ModalOpen] = useState(false);
@@ -388,6 +398,95 @@ export const MainScreen: React.FC = () => {
     !!apiActions.editingApiCollection ||
     !!apiActions.editingApiRequest;
 
+  const openPalette = useCallback(() => {
+    void useSnippetStore.getState().loadSnippets();
+    setIsPaletteOpen(true);
+  }, []);
+  useCommandPaletteShortcut(!hasOpenDialog && !isPaletteOpen, openPalette);
+
+  const buildPaletteEntries = (): PaletteEntry[] => {
+    const action = (id: string, title: string, run: () => void): PaletteEntry => ({
+      id,
+      kind: 'action',
+      title,
+      run,
+    });
+    return [
+      action('local-terminal', t('commandPalette.actions.localTerminal'), handleLocalTerminalOpen),
+      action('new-host', t('commandPalette.actions.newHost'), () => handleAddHost('ssh')),
+      action('new-database', t('commandPalette.actions.newDatabase'), () => setIsDBModalOpen(true)),
+      action('new-storage', t('commandPalette.actions.newStorage'), () => setIsS3ModalOpen(true)),
+      action('new-api-request', t('commandPalette.actions.newApiRequest'), () =>
+        apiActions.handleCreateApiRequest()
+      ),
+      action('settings', t('commandPalette.actions.settings'), () => {
+        setShowVault(false);
+        setShowSettings(true);
+      }),
+      action('vault', t('commandPalette.actions.vault'), handleOpenVault),
+      ...navItems
+        .filter((item) => !item.disabled)
+        .map((item) =>
+          action(`section-${item.id}`, t('commandPalette.actions.goTo', { name: item.label }), () =>
+            handleSectionChange(item.id)
+          )
+        ),
+      ...projects.map((project) => ({
+        id: project.id,
+        kind: 'project' as const,
+        title: project.name,
+        run: () => handleProjectSelect(project),
+      })),
+      ...sshHosts.map((host) => ({
+        id: host.id,
+        kind: 'ssh' as const,
+        title: host.label || host.hostname,
+        detail: `${host.username}@${host.hostname}`,
+        run: () => handleHostSelect(host.id),
+      })),
+      ...sftpTransferHosts.map((host) => ({
+        id: host.id,
+        kind: 'sftp' as const,
+        title: host.label || host.hostname,
+        detail: `${host.username}@${host.hostname}`,
+        run: () => handleSFTPHostSelect(host.id),
+      })),
+      ...dbConnections.map((connection: DBConnectionsTable) => ({
+        id: connection.id,
+        kind: 'database' as const,
+        title: connection.name,
+        detail: connection.type,
+        run: () => handleDBConnectionSelect(connection.id),
+      })),
+      ...s3Connections.map((connection) => ({
+        id: connection.id,
+        kind: 'storage' as const,
+        title: connection.label,
+        run: () => handleS3ConnectionSelect(connection.id),
+      })),
+      ...apiRequests.map((request) => ({
+        id: request.id,
+        kind: 'api' as const,
+        title: request.name,
+        detail: request.method,
+        run: () => apiActions.handleSelectApiRequest(request.id),
+      })),
+      // Snippets are only copied, never run: the palette has no target terminal to confirm.
+      ...snippets.map((snippet) => ({
+        id: snippet.id,
+        kind: 'snippet' as const,
+        title: snippet.label,
+        detail: snippet.category ?? undefined,
+        run: () => {
+          void navigator.clipboard.writeText(snippet.command).then(
+            () => toast.success(t('commandPalette.snippetCopied')),
+            () => toast.error(t('commandPalette.copyFailed'))
+          );
+        },
+      })),
+    ];
+  };
+
   return (
     <div className="flex flex-col h-screen bg-background">
       <AppHeader
@@ -503,6 +602,10 @@ export const MainScreen: React.FC = () => {
             isSavingApiRequest={apiActions.isSavingApiRequest}
           />
         </React.Suspense>
+      )}
+
+      {isPaletteOpen && !hasOpenDialog && (
+        <CommandPalette entries={buildPaletteEntries()} onClose={() => setIsPaletteOpen(false)} />
       )}
 
       <UpdateNotification suppress={showSettings || showVault} />
