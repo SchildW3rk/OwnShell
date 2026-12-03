@@ -6,6 +6,8 @@ OwnShell läuft unter macOS; ⌘ ist die Command-Taste.
 
 | Kürzel | Aktion |
 | --- | --- |
+| ⌘K | [Befehlspalette](/de/features/quick-access) öffnen, auch im Terminal |
+| ⌥Leertaste | OwnShell mit Befehlspalette aus jeder App nach vorne holen (optional) |
 | ⌘B | Schmale Seitenleiste umschalten |
 | ⌘⇧B | Seitenleiste ein- oder ausklappen |
 | ⌘W | Aktives Terminal-Panel und seine Sitzung schließen |
@@ -23,6 +25,13 @@ OwnShell läuft unter macOS; ⌘ ist die Command-Taste.
 | --- | --- |
 | ⌘S | Datei im Editor speichern |
 | Esc | Editor schließen |
+
+## Betriebsnotizen
+
+| Kürzel | Aktion |
+| --- | --- |
+| ⌘S | Notiz speichern |
+| Esc | Notiz schließen (fragt bei ungespeicherten Änderungen) |
 
 ## Datenbanken
 

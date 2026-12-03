@@ -9,6 +9,7 @@ Backups findest du unter **Einstellungen → Daten & Speicher**. Ein Backup ist 
 - S3-Verbindungen und Datenbankverbindungen
 - Vault-Zugangsdaten und Umgebungen
 - Projekte
+- Betriebsnotizen, auch verwaiste
 - API-Collections, Requests und globale API-Variablen
 - Ordner der Seitenleiste
 

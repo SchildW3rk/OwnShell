@@ -23,7 +23,7 @@ Next, OwnShell shows a **recovery key** once, in the form `XXXX-XXXX-XXXX-XXXX-X
 ::: warning There is no other way back in
 If you forget the master password, the recovery key is the only way to set a new one. Without it, nobody (including us) can unlock your data.
 
-A reset with the recovery key keeps your hosts and connection settings but **deletes all stored secrets**: passwords, private keys, passphrases, API tokens and cookies. You then enter them again.
+A reset with the recovery key keeps your hosts and connection settings but **deletes all stored secrets**: passwords, private keys, passphrases, API tokens, cookies and operational notes. You then enter them again.
 :::
 
 There is currently no "change master password" function. To use a new password, keep a [backup](/advanced/backup-restore) and reset via the recovery key.

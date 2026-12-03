@@ -72,3 +72,9 @@ Der Tab **Tunnel** erstellt **lokale Portweiterleitungen** (wie `ssh -L`): Ein P
 - **Gefundene Dienste** listet lauschende Ports auf dem Server (über `ss`, oder `netstat` als Fallback) und Ports von Docker-Containern, mit einem Klick weiterleitbar.
 
 Remote- (`-R`) und dynamische/SOCKS-Weiterleitung (`-D`) werden nicht unterstützt.
+
+::: tip Kein VPN
+Ein Tunnel ist kein VPN wie Tailscale oder WireGuard. Er verbindet deinen Mac mit keinem Netzwerk, sondern macht einen einzelnen entfernten Port auf deinem Mac erreichbar, nur solange der Tunnel läuft, über die SSH-Verbindung, die du ohnehin hast. Auf dem Server braucht es nur SSH.
+
+Beispiel: Deine Produktions-PostgreSQL lauscht nur auf `localhost:5432` des Servers. Leg einen Tunnel mit lokalem Port `15432`, Remote-Host `localhost` und Remote-Port `5432` an und verbinde dein Datenbank-Tool mit `127.0.0.1:15432`. Nach außen wird nichts geöffnet.
+:::

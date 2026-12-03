@@ -9,6 +9,7 @@ Backups are in **Settings → Data & Storage**. A backup is a single encrypted f
 - S3 connections and database connections
 - Vault credentials and environments
 - Projects
+- Operational notes, including orphaned ones
 - API collections, requests and global API variables
 - Sidebar folders
 

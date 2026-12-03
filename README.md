@@ -68,6 +68,12 @@ Everything is stored locally in an encrypted database. No account, no cloud sync
 - Browse a repository on a server: code with syntax highlighting, diffs, history search, branches
 - Compose project status next to the repository
 
+**Workflow**
+- `⌘K` command palette to find and open hosts, databases, projects, requests and actions, even from a terminal
+- Quick-add a host by typing `user@host:port`
+- Menu bar icon with your favorites and an optional global shortcut (`⌥Space`)
+- One encrypted Markdown note per host and project for runbooks and quirks
+
 **Backups**
 - Encrypted export/import of your whole workspace
 

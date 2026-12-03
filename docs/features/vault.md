@@ -3,7 +3,7 @@
 <!-- v-pre: {{…}} in this page is OwnShell variable syntax, not Vue interpolation -->
 :::: v-pre
 
-The **Vault** has three tabs: **Credentials**, **Environments** and **SSH Keys** (see [SSH keys](/features/ssh#ssh-keys)).
+The **Vault** has four tabs: **Credentials**, **Environments**, **SSH Keys** (see [SSH keys](/features/ssh#ssh-keys)) and **Orphaned notes** (notes of deleted hosts and projects, see [Operational notes](/features/notes#deleted-hosts-and-projects)).
 
 ![Vault with environments and variables](/screenshots/vault.png)
 

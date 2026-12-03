@@ -23,7 +23,7 @@ Danach zeigt OwnShell einmalig einen **Wiederherstellungsschlüssel** im Format 
 ::: warning Es gibt keinen anderen Weg zurück
 Wenn du das Master-Passwort vergisst, kannst du nur mit dem Wiederherstellungsschlüssel ein neues setzen. Ohne ihn kann niemand (auch wir nicht) deine Daten entsperren.
 
-Ein Zurücksetzen mit dem Wiederherstellungsschlüssel behält Hosts und Verbindungseinstellungen, **löscht aber alle gespeicherten Secrets**: Passwörter, private Schlüssel, Passphrasen, API-Tokens und Cookies. Diese gibst du danach neu ein.
+Ein Zurücksetzen mit dem Wiederherstellungsschlüssel behält Hosts und Verbindungseinstellungen, **löscht aber alle gespeicherten Secrets**: Passwörter, private Schlüssel, Passphrasen, API-Tokens, Cookies und Betriebsnotizen. Diese gibst du danach neu ein.
 :::
 
 Eine Funktion „Master-Passwort ändern“ gibt es derzeit nicht. Für ein neues Passwort: [Backup](/de/advanced/backup-restore) anlegen und über den Wiederherstellungsschlüssel zurücksetzen.

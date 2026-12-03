@@ -6,6 +6,8 @@ OwnShell runs on macOS; ⌘ is the Command key.
 
 | Shortcut | Action |
 | --- | --- |
+| ⌘K | Open the [command palette](/features/quick-access), also in a terminal |
+| ⌥Space | Bring OwnShell to the front with the command palette, from any app (opt-in) |
 | ⌘B | Toggle the slim sidebar |
 | ⌘⇧B | Collapse or expand the sidebar |
 | ⌘W | Close the active terminal pane and its session |
@@ -23,6 +25,13 @@ OwnShell runs on macOS; ⌘ is the Command key.
 | --- | --- |
 | ⌘S | Save the file in the editor |
 | Esc | Close the editor |
+
+## Operational notes
+
+| Shortcut | Action |
+| --- | --- |
+| ⌘S | Save the note |
+| Esc | Close the note (asks if there are unsaved changes) |
 
 ## Databases
 
