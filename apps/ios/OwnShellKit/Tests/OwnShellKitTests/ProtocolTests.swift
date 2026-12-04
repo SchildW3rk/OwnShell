@@ -1,0 +1,79 @@
+import CryptoKit
+import XCTest
+@testable import OwnShellKit
+
+/// Checks the Swift protocol against vectors written by the desktop code (Tests/make-vectors.ts).
+final class ProtocolTests: XCTestCase {
+    private func vectors() throws -> JSONValue {
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "vectors", withExtension: "json"))
+        return try JSONValue.parse(Data(contentsOf: url))
+    }
+
+    private func phoneConfig(_ v: JSONValue) throws -> TeamConfig {
+        let phone = try XCTUnwrap(v["phone"])
+        let keys = TeamProtocol.DeviceKeys(sign: try XCTUnwrap(TeamProtocol.fromB64u(phone["sign"]!.string!)), box: try XCTUnwrap(TeamProtocol.fromB64u(phone["box"]!.string!)))
+        XCTAssertEqual(keys.signPub, phone["signPub"]?.string)
+        XCTAssertEqual(keys.boxPub, phone["boxPub"]?.string)
+        let org = try XCTUnwrap(v["sync"]?["policy"]?["policy"]?["org"]?.string)
+        return TeamConfig(urls: [URL(string: "https://192.168.1.36:7464")!], fingerprint: "F", org: org, root: v["root"]!.string!, teamName: "", device: phone["device"]!.string!,
+                          deviceName: "iPhone", keys: keys, policyVersion: 1, status: .member, permission: nil, joinCode: "")
+    }
+
+    func testOpensWhatTheDesktopWrote() throws {
+        let v = try vectors()
+        var cfg = try phoneConfig(v)
+        let snapshot = try Team.open(v["sync"]!, &cfg)
+        XCTAssertEqual(snapshot.teamName, "Ops \"Team\" – Zürich ✓")
+        XCTAssertEqual(snapshot.permission, "read")
+        XCTAssertEqual(snapshot.items.count, 2, "the deletion is not shown")
+        XCTAssertEqual(snapshot.invalid, 2, "read-only author and changed signature are refused")
+        let host = try XCTUnwrap(snapshot.items.first { $0.kind == "host" })
+        XCTAssertEqual(host.id, v["expected"]?["host"]?["id"]?.string)
+        XCTAssertEqual(host.fields["password"]?.string, "pa\"ss\\w0rd")
+        XCTAssertEqual(host.fields["label"]?.string, "web-1 😀")
+        XCTAssertEqual(host.fields["port"]?.int, 22)
+        let credential = try XCTUnwrap(snapshot.items.first { $0.kind == "credential" })
+        XCTAssertEqual(credential.fields["notes"]?.string, "line 1\nline 2")
+        XCTAssertEqual(cfg.policyVersion, 7)
+        XCTAssertEqual(cfg.urls.map(\.absoluteString), ["https://192.168.1.36:7464", "https://10.13.13.1:7464"])
+    }
+
+    func testRefusesOtherRootRollbackAndStrangers() throws {
+        let v = try vectors()
+        var cfg = try phoneConfig(v)
+        cfg.root = TeamProtocol.DeviceKeys.generate().signPub
+        XCTAssertThrowsError(try Team.open(v["sync"]!, &cfg)) { XCTAssertEqual($0 as? TeamProtocol.Failure, .badPolicy) }
+
+        cfg = try phoneConfig(v)
+        cfg.policyVersion = 8
+        XCTAssertThrowsError(try Team.open(v["sync"]!, &cfg)) { XCTAssertEqual($0 as? TeamError, .rollback) }
+
+        cfg = try phoneConfig(v)
+        cfg.device = UUID().uuidString.lowercased()
+        XCTAssertThrowsError(try Team.open(v["sync"]!, &cfg)) { XCTAssertEqual($0 as? TeamError, .removed) }
+    }
+
+    func testCodesAndRequestText() throws {
+        let v = try vectors()
+        let phone = try XCTUnwrap(v["phone"])
+        let org = try XCTUnwrap(v["sync"]?["policy"]?["policy"]?["org"]?.string)
+        XCTAssertEqual(TeamProtocol.joinCode(sign: phone["signPub"]!.string!, box: phone["boxPub"]!.string!, fingerprint: v["expected"]!["fingerprint"]!.string!, root: v["root"]!.string!, org: org),
+                       v["expected"]?["joinCode"]?.string)
+        XCTAssertEqual(TeamProtocol.requestText(method: "GET", path: "/v1/sync", time: "1764850000000", body: Data()), v["expected"]?["requestText"]?.string)
+    }
+
+    func testInvite() {
+        let fp = String(repeating: "A", count: 43)
+        let invite = Invite("ownshell-team://192.168.1.36:7464?fp=\(fp)&alt=10.13.13.1,bad/host")
+        XCTAssertEqual(invite?.urls.map(\.absoluteString), ["https://192.168.1.36:7464", "https://10.13.13.1:7464"])
+        XCTAssertEqual(invite?.fingerprint, fp)
+        XCTAssertNil(Invite("https://192.168.1.36?fp=\(fp)"))
+        XCTAssertNil(Invite("ownshell-team://192.168.1.36"), "the certificate fingerprint is required")
+        XCTAssertEqual(Invite("ownshell-team://hub.local?fp=\(fp)")?.urls.first?.absoluteString, "https://hub.local:7464")
+    }
+
+    func testCanonicalMatchesJavaScript() {
+        let value: JSONValue = .object(["b": .int(1), "a": .array([.string("x\"\\\n\u{1}é😀"), .bool(true), .null]), "B": .object([:])])
+        XCTAssertEqual(canonical(value), "{\"B\":{},\"a\":[\"x\\\"\\\\\\n\\u0001é😀\",true,null],\"b\":1}")
+    }
+}
