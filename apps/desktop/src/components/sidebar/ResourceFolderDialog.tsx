@@ -6,6 +6,8 @@ interface ResourceFolderDialogProps {
   isOpen: boolean;
   title: string;
   initialName?: string;
+  label?: string;
+  placeholder?: string;
   isSaving?: boolean;
   onClose: () => void;
   onSubmit: (name: string) => void;
@@ -15,6 +17,8 @@ export const ResourceFolderDialog: React.FC<ResourceFolderDialogProps> = ({
   isOpen,
   title,
   initialName = '',
+  label,
+  placeholder,
   isSaving,
   onClose,
   onSubmit,
@@ -55,12 +59,12 @@ export const ResourceFolderDialog: React.FC<ResourceFolderDialogProps> = ({
     >
       <form id="resource-folder-form" onSubmit={handleSubmit}>
         <Input
-          label={t('sidebar.folderName', 'Folder name')}
+          label={label ?? t('sidebar.folderName', 'Folder name')}
           value={name}
           autoFocus
           maxLength={80}
           onChange={(event) => setName(event.target.value)}
-          placeholder={t('sidebar.folderNamePlaceholder', 'Production')}
+          placeholder={placeholder ?? t('sidebar.folderNamePlaceholder', 'Production')}
         />
       </form>
     </Modal>

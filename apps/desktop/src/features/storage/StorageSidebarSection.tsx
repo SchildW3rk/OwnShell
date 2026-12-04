@@ -40,6 +40,10 @@ export const StorageSidebarSection: React.FC<StorageSidebarSectionProps> = ({
     <OrganizedSidebarSection
       title={t('sidebar.storage')}
       resourceType="s3"
+      viewSection="s3"
+      getSearchText={(connection) =>
+        `${connection.endpoint} ${connection.region} ${connection.bucket_name ?? ''}`
+      }
       items={s3Connections}
       emptyMessage={t('sidebar.noConnections')}
       isLoading={isLoadingS3}

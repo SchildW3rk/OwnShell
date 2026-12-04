@@ -1,3 +1,9 @@
+## OwnShell 2.2
+
+### Saved views
+- Filter the Servers, File Transfer, Databases and Storage lists by name, hostname, user or folder. Several words narrow the list (for example `prod web`).
+- Save a filter as a view and switch to it with one click, for example "All production servers".
+
 ## OwnShell 2.1
 
 ### Command palette

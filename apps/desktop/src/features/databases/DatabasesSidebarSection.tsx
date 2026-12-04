@@ -3,7 +3,11 @@ import { useTranslation } from 'react-i18next';
 
 import { DBConnectionItem } from '../../components/db-explorer';
 import { OrganizedSidebarSection } from '../../components/sidebar/OrganizedSidebarSection';
-import type { DBConnectionsTable, HostsTable, WorkspacePane } from '../../screens/main-screen/types';
+import type {
+  DBConnectionsTable,
+  HostsTable,
+  WorkspacePane,
+} from '../../screens/main-screen/types';
 
 export interface DatabasesSidebarSectionProps {
   hosts: HostsTable[];
@@ -39,6 +43,17 @@ export const DatabasesSidebarSection: React.FC<DatabasesSidebarSectionProps> = (
     <OrganizedSidebarSection
       title={t('sidebar.databases', 'Databases')}
       resourceType="databases"
+      viewSection="databases"
+      getSearchText={(connection) =>
+        [
+          connection.type,
+          connection.host,
+          connection.database,
+          hosts.find((host) => host.id === connection.ssh_host_id)?.label,
+        ]
+          .filter(Boolean)
+          .join(' ')
+      }
       items={dbConnections}
       emptyMessage={t('sidebar.noDatabases', 'No database connections')}
       isLoading={isLoadingDB}

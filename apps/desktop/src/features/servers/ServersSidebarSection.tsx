@@ -42,6 +42,8 @@ export const ServersSidebarSection: React.FC<ServersSidebarSectionProps> = ({
     <OrganizedSidebarSection
       title={t('sidebar.servers')}
       resourceType="hosts"
+      viewSection="hosts"
+      getSearchText={(host) => `${host.hostname} ${host.username}`}
       items={sshHosts}
       isLoading={isLoadingHosts}
       emptyMessage={t('sidebar.noHosts')}
@@ -70,7 +72,9 @@ export const ServersSidebarSection: React.FC<ServersSidebarSectionProps> = ({
           onClick={() => onHostSelect(host.id)}
           onEdit={() => onEditHost(host)}
           onDelete={() => onDeleteHost(host)}
-          onOpenNote={() => useNoteStore.getState().open({ kind: 'host', id: host.id, name: host.label })}
+          onOpenNote={() =>
+            useNoteStore.getState().open({ kind: 'host', id: host.id, name: host.label })
+          }
           isSlim={isSlim}
           {...organizationActions}
         />

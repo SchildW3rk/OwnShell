@@ -39,7 +39,16 @@
     "folderCreateFailed": "Ordner konnte nicht erstellt werden",
     "folderUpdateFailed": "Ordner konnte nicht aktualisiert werden",
     "folderDeleted": "Ordner gelöscht",
-    "folderDeleteFailed": "Ordner konnte nicht gelöscht werden"
+    "folderDeleteFailed": "Ordner konnte nicht gelöscht werden",
+    "views": {
+      "filterPlaceholder": "Filtern",
+      "save": "Ansicht speichern",
+      "name": "Name der Ansicht",
+      "namePlaceholder": "Alle Produktivserver",
+      "delete": "Ansicht {{name}} löschen",
+      "noMatches": "Nichts passt zu diesem Filter",
+      "saveFailed": "Ansichten konnten nicht gespeichert werden"
+    }
   },
   "projects": {
     "repositoryCode": "Code",

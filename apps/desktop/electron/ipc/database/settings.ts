@@ -1,5 +1,9 @@
 import { SETTINGS_KEYS, SettingsQueries } from '@ownshell/core';
 import { logger } from '../../logger';
+import {
+  SAVED_VIEW_SECTIONS,
+  savedViewsSettingKey,
+} from '../../../src/components/sidebar/savedViews';
 import { safeHandle, safeHandleArgs } from '../safe-ipc';
 import { noPayloadSchema, settingKeySchema, settingSetArgsSchema } from './schemas';
 
@@ -7,6 +11,7 @@ const RENDERER_SETTING_KEYS = new Set<string>([
   SETTINGS_KEYS.LANGUAGE,
   'lastSeenVersion',
   'dbExplorer.queryHistory.enabled',
+  ...SAVED_VIEW_SECTIONS.map(savedViewsSettingKey),
 ]);
 
 function assertRendererSettingKey(key: string): void {

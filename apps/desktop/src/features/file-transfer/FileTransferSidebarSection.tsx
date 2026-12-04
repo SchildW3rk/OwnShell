@@ -40,6 +40,8 @@ export const FileTransferSidebarSection: React.FC<FileTransferSidebarSectionProp
     <OrganizedSidebarSection
       title={t('sidebar.fileTransfer', 'File Transfer')}
       resourceType="hosts"
+      viewSection="sftp"
+      getSearchText={(host) => `${host.hostname} ${host.username}`}
       items={sftpHosts}
       emptyMessage={t('sidebar.noFileTransfer', 'No SFTP connections')}
       isLoading={isLoadingHosts}
@@ -62,7 +64,9 @@ export const FileTransferSidebarSection: React.FC<FileTransferSidebarSectionProp
           onClick={() => onSFTPHostSelect(host.id)}
           onEdit={() => onEditHost(host)}
           onDelete={() => onDeleteHost(host)}
-          onOpenNote={() => useNoteStore.getState().open({ kind: 'host', id: host.id, name: host.label })}
+          onOpenNote={() =>
+            useNoteStore.getState().open({ kind: 'host', id: host.id, name: host.label })
+          }
           isSlim={isSlim}
           {...organizationActions}
         />

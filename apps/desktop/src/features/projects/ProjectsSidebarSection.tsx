@@ -69,7 +69,9 @@ export const ProjectsSidebarSection: React.FC<ProjectsSidebarSectionProps> = ({
             <SidebarItem
               key={project.id}
               label={project.name}
-              sublabel={host ? `${host.label} · ${project.repository_path}` : project.repository_path}
+              sublabel={
+                host ? `${host.label} · ${project.repository_path}` : project.repository_path
+              }
               icon={<FolderGit2 className="h-4 w-4" />}
               badge={{ label: 'Git', variant: 'info' }}
               isActive={panes.some(

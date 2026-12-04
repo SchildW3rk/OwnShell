@@ -39,7 +39,16 @@
     "folderCreateFailed": "Failed to create folder",
     "folderUpdateFailed": "Failed to update folder",
     "folderDeleted": "Folder deleted",
-    "folderDeleteFailed": "Failed to delete folder"
+    "folderDeleteFailed": "Failed to delete folder",
+    "views": {
+      "filterPlaceholder": "Filter",
+      "save": "Save view",
+      "name": "View name",
+      "namePlaceholder": "All production servers",
+      "delete": "Delete view {{name}}",
+      "noMatches": "Nothing matches this filter",
+      "saveFailed": "Failed to save views"
+    }
   },
   "projects": {
     "repositoryCode": "Code",
