@@ -1865,7 +1865,8 @@
       "goTo": "Go to {{name}}",
       "quickAddSsh": "New SSH host {{target}}",
       "quickAddSftp": "New SFTP host {{target}}",
-      "importSshConfig": "Import hosts from ~/.ssh/config"
+      "importSshConfig": "Import hosts from ~/.ssh/config",
+      "broadcast": "Run command on several hosts"
     }
   },
   "notes": {
@@ -1929,5 +1930,28 @@
     "unresolvedJumps_one": "{{count}} jump host could not be matched; set it in the host settings.",
     "unresolvedJumps_other": "{{count}} jump hosts could not be matched; set them in the host settings.",
     "failed": "Import failed"
+  },
+  "broadcast": {
+    "open": "Run command on several hosts",
+    "title": "Run command on several hosts",
+    "hosts_one": "{{count}} host selected",
+    "hosts_other": "{{count}} hosts selected",
+    "selectShown": "Select shown",
+    "clear": "Clear",
+    "tooMany": "Select at most {{max}} hosts.",
+    "command": "Command",
+    "hint": "Runs non-interactively over SSH, in parallel. Commands that wait for input stop after 60 seconds. ⌘Enter to run.",
+    "confirm_one": "Run this command on {{count}} host?",
+    "confirm_other": "Run this command on {{count}} hosts?",
+    "runNow": "Run now",
+    "run_one": "Run on {{count}} host",
+    "run_other": "Run on {{count}} hosts",
+    "running": "Running…",
+    "results": "Results for: {{command}}",
+    "error": "Not run",
+    "exitCode": "Exit code {{code}}",
+    "truncated": "… output shortened, showing the end",
+    "noOutput": "(no output)",
+    "failed": "Command failed"
   }
 }

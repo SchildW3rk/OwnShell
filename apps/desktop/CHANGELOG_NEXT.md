@@ -9,6 +9,10 @@
 - HostName, User, Port, IdentityFile and ProxyJump are taken over. Key files can be copied into the encrypted vault (with their passphrase) or replaced by a key you already have in the vault.
 - `Include` and `Match` lines are not followed yet, and only the first ProxyJump hop is used.
 
+### Run a command on several hosts
+- Pick hosts (filter or saved view, then "Select shown"), type a command and run it on all of them in parallel. Results appear side by side with exit codes.
+- You always confirm the command and the host list before anything runs. Commands run without a terminal and stop after 60 seconds if they wait for input.
+
 ## OwnShell 2.1
 
 ### Command palette

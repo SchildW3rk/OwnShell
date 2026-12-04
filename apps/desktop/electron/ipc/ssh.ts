@@ -38,6 +38,7 @@ import { setupSSHTempFileHandlers } from './ssh/sftp-temp';
 import { setupSSHTunnelHandlers } from './ssh/tunnels';
 import { setupSSHGitHandlers } from './ssh/git';
 import { setupSSHProjectDiscoveryHandlers } from './ssh/project-discovery';
+import { setupSSHBroadcastHandlers } from './ssh/broadcast';
 import { setupSSHProjectCodeHandlers } from './ssh/project-code';
 import type { ActiveSSHSessionStore, GetHostById, GetKeyById, SSHSession } from './ssh/types';
 
@@ -299,6 +300,7 @@ export function setupSSHHandlers(mainWindow: BrowserWindow, db: Kysely<Database>
   setupSSHGitHandlers(ctx, projectQueries);
   setupSSHProjectCodeHandlers(ctx, projectQueries);
   setupSSHProjectDiscoveryHandlers(ctx);
+  setupSSHBroadcastHandlers(ctx);
   logger.info('SSH IPC handlers setup complete');
 }
 

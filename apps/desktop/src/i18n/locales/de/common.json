@@ -1865,7 +1865,8 @@
       "goTo": "Gehe zu {{name}}",
       "quickAddSsh": "Neuer SSH-Host {{target}}",
       "quickAddSftp": "Neuer SFTP-Host {{target}}",
-      "importSshConfig": "Hosts aus ~/.ssh/config importieren"
+      "importSshConfig": "Hosts aus ~/.ssh/config importieren",
+      "broadcast": "Befehl auf mehreren Hosts ausführen"
     }
   },
   "notes": {
@@ -1929,5 +1930,28 @@
     "unresolvedJumps_one": "{{count}} Jump-Host wurde nicht gefunden; bitte in den Host-Einstellungen setzen.",
     "unresolvedJumps_other": "{{count}} Jump-Hosts wurden nicht gefunden; bitte in den Host-Einstellungen setzen.",
     "failed": "Import fehlgeschlagen"
+  },
+  "broadcast": {
+    "open": "Befehl auf mehreren Hosts ausführen",
+    "title": "Befehl auf mehreren Hosts ausführen",
+    "hosts_one": "{{count}} Host ausgewählt",
+    "hosts_other": "{{count}} Hosts ausgewählt",
+    "selectShown": "Angezeigte auswählen",
+    "clear": "Leeren",
+    "tooMany": "Höchstens {{max}} Hosts auswählen.",
+    "command": "Befehl",
+    "hint": "Läuft ohne Terminal per SSH, parallel. Befehle, die auf eine Eingabe warten, werden nach 60 Sekunden abgebrochen. ⌘Enter zum Ausführen.",
+    "confirm_one": "Diesen Befehl auf {{count}} Host ausführen?",
+    "confirm_other": "Diesen Befehl auf {{count}} Hosts ausführen?",
+    "runNow": "Jetzt ausführen",
+    "run_one": "Auf {{count}} Host ausführen",
+    "run_other": "Auf {{count}} Hosts ausführen",
+    "running": "Läuft…",
+    "results": "Ergebnisse für: {{command}}",
+    "error": "Nicht ausgeführt",
+    "exitCode": "Exit-Code {{code}}",
+    "truncated": "… Ausgabe gekürzt, zu sehen ist das Ende",
+    "noOutput": "(keine Ausgabe)",
+    "failed": "Befehl fehlgeschlagen"
   }
 }

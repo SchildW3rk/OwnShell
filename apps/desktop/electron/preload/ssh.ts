@@ -1,3 +1,4 @@
+import type { BroadcastHostResult } from '../ipc/ssh/broadcast';
 import type { IpcRenderer, IpcRendererEvent } from 'electron';
 
 export interface TunnelStatusEvent {
@@ -13,6 +14,11 @@ export interface TunnelStatusEvent {
 
 export function createSSHApi(ipcRenderer: IpcRenderer) {
   return {
+    /** Runs one command non-interactively on several hosts (confirm in the UI first). */
+    broadcast: (hostIds: string[], command: string) =>
+      ipcRenderer.invoke('ssh:broadcast:run', { hostIds, command }) as Promise<
+        BroadcastHostResult[]
+      >,
     connect: (params: {
       hostId: string;
       hostname: string;
