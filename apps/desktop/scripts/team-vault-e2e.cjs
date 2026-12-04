@@ -1,5 +1,5 @@
 'use strict';
-// Manual two-machine check for team vaults: drives the real app. Fresh clone: npm ci, then
+// Manual two-machine check for device sync: drives the real app. Fresh clone: npm ci, then
 // npm run build --workspace=@ownshell/ui and npm run build:vite --workspace=ownshell-desktop.
 //   node scripts/team-vault-e2e.cjs create <teamFolder> <profileName>  new profile, create vault, share items
 //   node scripts/team-vault-e2e.cjs join   <teamFolder> <profileDir>   new profile, join, edit a host
@@ -20,7 +20,7 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function openTeamTab(page) {
   await page.getByRole('button', { name: 'Security', exact: true }).click();
   await page.getByText('Vault', { exact: true }).first().click();
-  await page.getByRole('button', { name: 'Team vaults' }).click();
+  await page.getByRole('button', { name: 'Device sync' }).click();
 }
 
 async function state(page) {
@@ -80,14 +80,14 @@ async function state(page) {
         await api.vault.credentials.create({ title: 'Grafana (team)', username: 'admin', password: 'example-grafana', url: 'https://grafana.example', notes: null, tags: [] });
       });
       await openTeamTab(page);
-      await page.getByRole('button', { name: 'Create team vault' }).first().click();
+      await page.getByRole('button', { name: 'Set up sync folder' }).first().click();
       await page.getByLabel('Name', { exact: true }).fill('E2E Team');
       await page.getByRole('button', { name: 'Choose folder' }).click();
-      await page.getByLabel('Team password', { exact: true }).fill(TEAM_PASSWORD);
-      await page.getByLabel('Repeat team password', { exact: true }).fill(TEAM_PASSWORD);
-      await page.locator('form').getByRole('button', { name: 'Create team vault' }).click();
+      await page.getByLabel('Sync password', { exact: true }).fill(TEAM_PASSWORD);
+      await page.getByLabel('Repeat sync password', { exact: true }).fill(TEAM_PASSWORD);
+      await page.locator('form').getByRole('button', { name: 'Set up sync folder' }).click();
       await page.getByText('E2E Team').waitFor();
-      await page.getByRole('button', { name: 'Choose shared items' }).click();
+      await page.getByRole('button', { name: 'Choose synced items' }).click();
       for (const label of ['team-web-1', 'team-db-1', 'Restart app', 'Grafana (team)']) {
         await page.getByRole('checkbox', { name: label }).check();
         await wait(300);
@@ -95,14 +95,14 @@ async function state(page) {
       if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
       await page.getByRole('button', { name: 'Done' }).click();
       await page.getByRole('button', { name: 'Sync now' }).click();
-      await page.getByText(/Team vault synced/).waitFor();
+      await page.getByText(/Synced:/).waitFor();
     } else if (mode === 'join') {
       await openTeamTab(page);
-      await page.getByRole('button', { name: 'Join team vault' }).first().click();
+      await page.getByRole('button', { name: 'Connect sync folder' }).first().click();
       await page.getByRole('button', { name: 'Choose folder' }).click();
-      await page.getByLabel('Team password', { exact: true }).fill(TEAM_PASSWORD);
-      await page.locator('form').getByRole('button', { name: 'Join team vault' }).click();
-      await page.getByText(/Team vault synced/).waitFor();
+      await page.getByLabel('Sync password', { exact: true }).fill(TEAM_PASSWORD);
+      await page.locator('form').getByRole('button', { name: 'Connect sync folder' }).click();
+      await page.getByText(/Synced:/).waitFor();
       // Edit a shared host here; the creator must receive it.
       await page.evaluate(async () => {
         const api = window.electronAPI;
@@ -110,11 +110,11 @@ async function state(page) {
         await api.hosts.update(web.id, { port: 2222 });
       });
       await page.getByRole('button', { name: 'Sync now' }).click();
-      await page.getByText(/Team vault synced/).last().waitFor();
+      await page.getByText(/Synced:/).last().waitFor();
     } else {
       await openTeamTab(page);
       await page.getByRole('button', { name: 'Sync now' }).click();
-      await page.getByText(/Team vault synced/).waitFor();
+      await page.getByText(/Synced:/).waitFor();
     }
     await wait(500);
     if (process.env.SHOT_END) await page.screenshot({ path: process.env.SHOT_END });

@@ -20,7 +20,7 @@ OwnShell prüft automatisch auf Updates und zeigt einen Hinweis an. Heruntergela
 
 ### Kann ich mein Setup zwischen Macs synchronisieren?
 
-Für einen einmaligen Umzug aller Daten nutzt du ein verschlüsseltes [Backup](/de/advanced/backup-restore). Um Hosts, Schlüssel, Snippets und Zugangsdaten zwischen Macs oder im Team abzugleichen, nutzt du einen [Team-Vault](/de/features/team-vaults): einen verschlüsselten Ordner, den du selbst synchronisierst, zum Beispiel mit Git oder Syncthing.
+Für einen einmaligen Umzug aller Daten nutzt du ein verschlüsseltes [Backup](/de/advanced/backup-restore). Um Hosts, Schlüssel, Snippets und Zugangsdaten zwischen deinen Macs abzugleichen, nutzt du den [Geräte-Sync](/de/features/device-sync): einen verschlüsselten Ordner, den du selbst synchronisierst, zum Beispiel mit iCloud Drive oder Syncthing. Zum Teilen im Team gibt es den [Team-Server](/de/features/team-server).
 
 ## Sicherheit
 
