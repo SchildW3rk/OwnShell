@@ -82,6 +82,7 @@ export function registerHostHandlers(hostQueries: HostQueries): void {
         key_id: hostData.key_id || null,
         jump_host_id: hostData.jump_host_id || null,
         connection_type: hostData.connection_type || 'ssh',
+        persistent_session: hostData.persistent_session ?? 0,
         created_at: Date.now(),
         updated_at: Date.now(),
       };

@@ -11,7 +11,11 @@
 
 ### Run a command on several hosts
 - Pick hosts (filter or saved view, then "Select shown"), type a command and run it on all of them in parallel. Results appear side by side with exit codes.
-- You always confirm the command and the host list before anything runs. Commands run without a terminal and stop after 60 seconds if they wait for input.
+- You always confirm the command and the host list before anything runs. Commands run without a terminal and are stopped after 60 seconds.
+
+### Sessions that survive disconnects
+- New host option "Keep terminal sessions on the server (tmux)". Each terminal tab attaches to its own tmux session (`ownshell-1`, `ownshell-2`, …), so programs keep running when Wi-Fi drops or the Mac sleeps.
+- When a connection is lost, press Enter in the terminal to reconnect; with the tmux option you continue exactly where you left off. Without tmux on the server, OwnShell says so and opens a normal shell.
 
 ## OwnShell 2.1
 

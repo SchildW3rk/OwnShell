@@ -30,7 +30,8 @@ pty.spawn = function (file, args, options) {
     });
   }
   if (file !== '/usr/bin/ssh') throw new Error(`Benchmark forbids subprocess PTY: ${file}`);
-  const destination = args.at(-1);
+  // user@host; a remote command (e.g. the tmux attach) may follow it and contains spaces.
+  const destination = args.find(arg => /^[^\s@-][^\s@]*@[^\s@]+$/.test(arg)) ?? args.at(-1);
   assertHost(destination?.split('@').at(-1));
   return spawnPty(file, ['-F', '/dev/null', '-o', 'ProxyCommand=none', '-o', 'ProxyJump=none', '-o', 'IdentityAgent=none', '-o', 'IdentityFile=none', '-o', 'CertificateFile=none', '-o', 'PubkeyAuthentication=no', '-o', 'GlobalKnownHostsFile=/dev/null', '-o', `UserKnownHostsFile=${path.join(root, 'known_hosts')}`, '-o', 'StrictHostKeyChecking=no', ...args], { ...options, env: { ...options.env, SSH_AUTH_SOCK: '', HOME: root } });
 };

@@ -40,6 +40,7 @@ import { useSnippetsShortcut } from './terminal-view/useSnippetsShortcut';
 import { useTerminalAppearance } from './terminal-view/useTerminalAppearance';
 import { useTerminalResize } from './terminal-view/useTerminalResize';
 import { useTranslation } from 'react-i18next';
+import { tmuxAttachLine, tmuxNumberFor } from './terminal-view/persistentSession';
 
 interface TerminalViewProps {
   sessionId: string;
@@ -57,6 +58,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({ sessionId: termSessi
   const terminal = useRef<Terminal | null>(null);
   const fitAddon = useRef<FitAddon | null>(null);
   const hasConnected = useRef(false);
+  const reconnectRef = useRef<(() => void) | null>(null);
   const terminalFontFamily = useAppearanceStore((state) => state.terminalFontFamily);
   const terminalFontSize = useAppearanceStore((state) => state.terminalFontSize);
   const snippetsOpen = useTerminalChromeStore(
@@ -154,9 +156,19 @@ export const TerminalView: React.FC<TerminalViewProps> = ({ sessionId: termSessi
 
       if (exitCode === 0) {
         setTimeout(() => closeSession(termSessionId), 2000);
+        return;
       }
+
+      term.writeln(`\x1b[1;36m${t('terminal.pressEnterToReconnect')}\x1b[0m`);
+      const waitForEnter = term.onData((data) => {
+        if (data !== '\r') return;
+        waitForEnter.dispose();
+        term.clear();
+        term.writeln(`\x1b[1;36m${t('terminal.reconnecting')}\x1b[0m\r\n`);
+        reconnectRef.current?.();
+      });
     },
-    [termSessionId, setSessionState, closeSession, clearSSHSessionState]
+    [termSessionId, setSessionState, closeSession, clearSSHSessionState, t]
   );
 
   const bindSSHSession = useCallback(
@@ -227,7 +239,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({ sessionId: termSessi
   );
 
   const activateConnectedSession = useCallback(
-    (term: Terminal, fit: FitAddon, sshSessionId: string, mountId: symbol) => {
+    (term: Terminal, fit: FitAddon, sshSessionId: string, mountId: symbol, isFresh = false) => {
       const sessionStillExists = useTerminalStore
         .getState()
         .sessions.some((terminalSession) => terminalSession.id === termSessionId);
@@ -251,11 +263,18 @@ export const TerminalView: React.FC<TerminalViewProps> = ({ sessionId: termSessi
       term.writeln('\x1b[1;32m✓ Connected to ' + (host?.hostname || 'host') + '\x1b[0m\r\n');
       bindSSHSession(term, fit, sshSessionId);
 
+      // Only on a new connection: typing this into an already attached tmux would nest it.
+      if (isFresh && host?.persistent_session === 1) {
+        const openTabs = new Set(useTerminalStore.getState().sessions.map((s) => s.id));
+        const n = tmuxNumberFor(termSessionId, host.id, openTabs);
+        window.electronAPI.ssh.send(sshSessionId, tmuxAttachLine(n, t('terminal.tmuxMissing')));
+      }
+
       if (host) {
         useTunnelStore.getState().autoStartTunnels(sshSessionId, host.id);
       }
     },
-    [bindSSHSession, clearSSHSessionState, host, setSessionId, setSessionState, termSessionId]
+    [bindSSHSession, clearSSHSessionState, host, setSessionId, setSessionState, termSessionId, t]
   );
 
   const showConnectionError = useCallback(
@@ -346,13 +365,20 @@ export const TerminalView: React.FC<TerminalViewProps> = ({ sessionId: termSessi
         connectionPromises.set(termSessionId, connectionPromise);
 
         const sshSessionId = await connectionPromise;
-        activateConnectedSession(term, fit, sshSessionId, mountId);
+        activateConnectedSession(term, fit, sshSessionId, mountId, true);
       } catch (error) {
         showConnectionError(term, mountId, error);
       }
     },
     [activateConnectedSession, host, showConnectionError, termSessionId, setSessionState]
   );
+
+  reconnectRef.current = () => {
+    const term = terminal.current;
+    const fit = fitAddon.current;
+    const mountId = activeMounts.get(termSessionId);
+    if (term && fit && mountId) void connectToSSH(term, fit, mountId);
+  };
 
   const attachToExistingSSH = useCallback(
     async (term: Terminal, fit: FitAddon, sshSessionId: string, mountId: symbol) => {

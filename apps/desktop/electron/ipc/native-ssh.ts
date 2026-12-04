@@ -9,11 +9,15 @@ import { logger } from '../logger';
 import { localPtyManager } from '../pty/local-pty-manager';
 import { cryptoManager } from '../security/crypto';
 import { safeHandle } from './safe-ipc';
+import { tmuxRemoteCommand } from '../../src/components/terminal-view/persistentSession';
 
 const nativeSshCreateSchema = z.object({
   hostId: z.string().min(1),
   cols: z.number().finite().positive().optional(),
   rows: z.number().finite().positive().optional(),
+  /** tmux session number for hosts with persistent_session; ignored for other hosts. */
+  tmuxSession: z.number().int().min(1).max(999).optional(),
+  tmuxMissingMessage: z.string().max(300).optional(),
 });
 
 interface NativeSshKeyMaterial {
@@ -61,7 +65,9 @@ export function setupNativeSshHandlers(mainWindow: BrowserWindow, db: Kysely<Dat
           throw new Error('SSH key not found in database');
         }
 
-        const privateKey = normalizePrivateKey(cryptoManager.decryptData(key.private_key_encrypted));
+        const privateKey = normalizePrivateKey(
+          cryptoManager.decryptData(key.private_key_encrypted)
+        );
         keyMaterial = await writeTemporaryPrivateKey(privateKey);
         args.push('-i', keyMaterial.keyPath!, '-o', 'IdentitiesOnly=yes');
       } else if (host.auth_type === 'password') {
@@ -69,6 +75,11 @@ export function setupNativeSshHandlers(mainWindow: BrowserWindow, db: Kysely<Dat
       }
 
       args.push(`${host.username}@${host.hostname}`);
+      if (host.persistent_session === 1 && params.tmuxSession) {
+        args.push(
+          tmuxRemoteCommand(params.tmuxSession, params.tmuxMissingMessage ?? 'tmux not found')
+        );
+      }
 
       const result = localPtyManager.create({
         shell: '/usr/bin/ssh',

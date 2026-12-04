@@ -540,7 +540,9 @@
     "connectionType": "Verbindungstyp",
     "sftpOnlyHelp": "Nur Dateiübertragung, kein Terminalzugriff",
     "sshHelp": "Voller Terminal- und Dateiübertragungszugriff",
-    "notFound": "Host nicht gefunden"
+    "notFound": "Host nicht gefunden",
+    "persistentSession": "Terminal-Sitzungen auf dem Server halten (tmux)",
+    "persistentSessionHelp": "Programme laufen weiter, wenn die Verbindung abbricht oder der Mac schläft. Mit Enter neu verbinden und dort weitermachen, wo du warst. Benötigt tmux auf dem Server."
   },
   "s3": {
     "retry": "Erneut versuchen",
@@ -879,7 +881,10 @@
     "toggleSnippets": "Snippets anzeigen (Ctrl+Shift+S)",
     "error": "Terminal-Fehler",
     "localConnected": "Lokales Terminal verbunden",
-    "sessionNotFound": "Sitzung nicht gefunden"
+    "sessionNotFound": "Sitzung nicht gefunden",
+    "pressEnterToReconnect": "Enter drücken, um neu zu verbinden",
+    "reconnecting": "Verbinde neu…",
+    "tmuxMissing": "OwnShell: tmux ist auf diesem Server nicht installiert, diese Sitzung übersteht daher keine Verbindungsabbrüche."
   },
   "tunnels": {
     "title": "Port-Forwarding",

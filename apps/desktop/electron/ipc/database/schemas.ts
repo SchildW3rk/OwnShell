@@ -20,6 +20,7 @@ export const hostSchema = z.object({
   favorite: favoriteSchema.optional(),
   folder_id: nullableIdSchema,
   sort_order: sortOrderSchema.optional(),
+  persistent_session: favoriteSchema.optional(),
 });
 export const hostUpdateSchema = hostSchema.partial();
 export const hostUpdateArgsSchema = z.tuple([idSchema, hostUpdateSchema]);

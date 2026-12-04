@@ -19,6 +19,7 @@ export interface HostsTable {
   favorite: number; // SQLite boolean (0/1) for sidebar favorites
   folder_id: string | null; // Optional sidebar folder
   sort_order: number; // Manual ordering hook for sidebar organization
+  persistent_session?: number; // SQLite boolean: terminal attaches to a tmux session on the server
   host_key_fingerprint?: string | null; // TOFU SSH host key ("SHA256:<base64>"), null until first connect; not part of backups
   created_at: number; // Unix timestamp in milliseconds
   updated_at: number; // Unix timestamp in milliseconds
@@ -38,6 +39,7 @@ export interface NewHost {
   favorite?: number;
   folder_id?: string | null;
   sort_order?: number;
+  persistent_session?: number;
   created_at: number;
   updated_at: number;
 }
@@ -55,6 +57,7 @@ export interface HostUpdate {
   favorite?: number;
   folder_id?: string | null;
   sort_order?: number;
+  persistent_session?: number;
   host_key_fingerprint?: string | null;
   updated_at: number;
 }

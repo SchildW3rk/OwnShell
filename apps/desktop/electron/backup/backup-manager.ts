@@ -344,6 +344,7 @@ export class BackupManager {
           folder_id: host.folder_id ?? null,
           sort_order: host.sort_order ?? 0,
           host_key_fingerprint: host.host_key_fingerprint ?? null,
+          persistent_session: host.persistent_session ?? 0,
           created_at: host.created_at,
           updated_at: host.updated_at,
         };
@@ -578,6 +579,7 @@ export class BackupManager {
       folder_id: h.folder_id ?? null,
       sort_order: h.sort_order ?? 0,
       host_key_fingerprint: h.host_key_fingerprint ?? null,
+      persistent_session: h.persistent_session ?? 0,
       created_at: h.created_at,
       updated_at: h.updated_at,
       password: h.password_encrypted ? cryptoManager.decryptData(h.password_encrypted) : null,

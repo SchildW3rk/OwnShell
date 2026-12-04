@@ -540,7 +540,9 @@
     "connectionType": "Connection Type",
     "sftpOnlyHelp": "File transfers only, no terminal access",
     "sshHelp": "Full terminal and file transfer access",
-    "notFound": "Host not found"
+    "notFound": "Host not found",
+    "persistentSession": "Keep terminal sessions on the server (tmux)",
+    "persistentSessionHelp": "Programs keep running when the connection drops or the Mac sleeps. Press Enter to reconnect and continue where you left off. Needs tmux on the server."
   },
   "s3": {
     "retry": "Retry",
@@ -879,7 +881,10 @@
     "toggleSnippets": "Toggle Snippets (Ctrl+Shift+S)",
     "error": "Terminal error",
     "localConnected": "Local terminal connected",
-    "sessionNotFound": "Session not found"
+    "sessionNotFound": "Session not found",
+    "pressEnterToReconnect": "Press Enter to reconnect",
+    "reconnecting": "Reconnecting…",
+    "tmuxMissing": "OwnShell: tmux is not installed on this server, so this session will not survive disconnects."
   },
   "tunnels": {
     "title": "Port Forwarding",

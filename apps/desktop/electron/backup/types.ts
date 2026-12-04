@@ -49,6 +49,7 @@ const vaultHostSchema = z.object({
   folder_id: optionalNullableId,
   sort_order: z.number().optional(),
   host_key_fingerprint: optionalNullableString,
+  persistent_session: flag.optional(),
   created_at: timestamp,
   updated_at: timestamp,
 });

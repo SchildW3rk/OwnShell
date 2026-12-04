@@ -36,6 +36,7 @@ interface FormData {
   auth_type: 'password' | 'key';
   password: string;
   connection_type: 'ssh' | 'sftp_only';
+  persistent_session: boolean;
 }
 
 interface FormErrors extends Partial<FormData> {
@@ -61,6 +62,7 @@ export const HostForm: React.FC<HostFormProps> = ({
     auth_type: 'password',
     password: '',
     connection_type: 'ssh',
+    persistent_session: false,
   });
 
   const [errors, setErrors] = useState<FormErrors>({});
@@ -77,7 +79,10 @@ export const HostForm: React.FC<HostFormProps> = ({
     let active = true;
     void window.electronAPI.hosts
       .getById(host.id)
-      .then((fresh: HostsTable | undefined) => active && setHostKeyFingerprint(fresh?.host_key_fingerprint ?? null))
+      .then(
+        (fresh: HostsTable | undefined) =>
+          active && setHostKeyFingerprint(fresh?.host_key_fingerprint ?? null)
+      )
       .catch(() => active && setHostKeyFingerprint(host.host_key_fingerprint ?? null));
     return () => {
       active = false;
@@ -169,6 +174,7 @@ export const HostForm: React.FC<HostFormProps> = ({
         auth_type: host.auth_type as 'password' | 'key',
         password: '', // Don't populate password for security
         connection_type: (host.connection_type as 'ssh' | 'sftp_only') || 'ssh',
+        persistent_session: host.persistent_session === 1,
       });
       setSelectedKeyId(host.key_id || '');
       setSelectedJumpHostId(host.jump_host_id || '');
@@ -184,6 +190,7 @@ export const HostForm: React.FC<HostFormProps> = ({
         auth_type: 'password',
         password: '',
         connection_type: defaultConnectionType || 'ssh',
+        persistent_session: false,
       });
       setSelectedKeyId('');
       setSelectedJumpHostId('');
@@ -248,6 +255,7 @@ export const HostForm: React.FC<HostFormProps> = ({
           key_id: formData.auth_type === 'key' ? selectedKeyId : null,
           jump_host_id: selectedJumpHostId || null,
           connection_type: formData.connection_type,
+          persistent_session: formData.persistent_session ? 1 : 0,
           updated_at: Date.now(),
         };
 
@@ -277,6 +285,7 @@ export const HostForm: React.FC<HostFormProps> = ({
           key_id: formData.auth_type === 'key' ? selectedKeyId : null,
           jump_host_id: selectedJumpHostId || null,
           connection_type: formData.connection_type,
+          persistent_session: formData.persistent_session ? 1 : 0,
           created_at: Date.now(),
           updated_at: Date.now(),
         };
@@ -444,6 +453,27 @@ export const HostForm: React.FC<HostFormProps> = ({
           )}
           <p className="mt-1.5 text-xs text-muted-foreground">{t('hosts.jumpHostHelp')}</p>
         </div>
+
+        {formData.connection_type === 'ssh' && (
+          <div>
+            <label className="flex items-start gap-2 text-sm text-foreground">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={formData.persistent_session}
+                onChange={(event) =>
+                  setFormData({ ...formData, persistent_session: event.target.checked })
+                }
+              />
+              <span>
+                <span className="block font-medium">{t('hosts.persistentSession')}</span>
+                <span className="block text-xs text-muted-foreground">
+                  {t('hosts.persistentSessionHelp')}
+                </span>
+              </span>
+            </label>
+          </div>
+        )}
 
         {isEditMode && hostKeyFingerprint && (
           <div>

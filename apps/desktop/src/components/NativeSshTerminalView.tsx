@@ -31,6 +31,7 @@ import { TERMINAL_FONT_FAMILY, TERMINAL_THEMES } from './terminal-view/themes';
 import { useTerminalAppearance } from './terminal-view/useTerminalAppearance';
 import { useSnippetsShortcut } from './terminal-view/useSnippetsShortcut';
 import { useTranslation } from 'react-i18next';
+import { tmuxNumberFor } from './terminal-view/persistentSession';
 import '@xterm/xterm/css/xterm.css';
 
 const nativePtySessionIds = new Map<string, string>();
@@ -59,6 +60,7 @@ export const NativeSshTerminalView: React.FC<NativeSshTerminalViewProps> = ({
   const terminal = useRef<Terminal | null>(null);
   const fitAddon = useRef<FitAddon | null>(null);
   const hasInitialized = useRef(false);
+  const reconnectRef = useRef<(() => void) | null>(null);
   const terminalFontFamily = useAppearanceStore((state) => state.terminalFontFamily);
   const terminalFontSize = useAppearanceStore((state) => state.terminalFontSize);
   const snippetsOpen = useTerminalChromeStore(
@@ -163,8 +165,19 @@ export const NativeSshTerminalView: React.FC<NativeSshTerminalViewProps> = ({
       if (ptySessionId) {
         nativeListenerCleanups.delete(termSessionId);
       }
+
+      if (event.signal || event.exitCode !== 0) {
+        term.writeln(`\x1b[1;36m${t('terminal.pressEnterToReconnect')}\x1b[0m`);
+        const waitForEnter = term.onData((data) => {
+          if (data !== '\r') return;
+          waitForEnter.dispose();
+          term.clear();
+          term.writeln(`\x1b[1;36m${t('terminal.reconnecting')}\x1b[0m\r\n`);
+          reconnectRef.current?.();
+        });
+      }
     },
-    [clearNativePtySessionId, closeSession, setSessionState, termSessionId]
+    [clearNativePtySessionId, closeSession, setSessionState, termSessionId, t]
   );
 
   const registerNativeListeners = useCallback(
@@ -267,6 +280,14 @@ export const NativeSshTerminalView: React.FC<NativeSshTerminalViewProps> = ({
             hostId: host.id,
             cols: term.cols,
             rows: term.rows,
+            ...(host.persistent_session === 1 && {
+              tmuxSession: tmuxNumberFor(
+                termSessionId,
+                host.id,
+                new Set(useTerminalStore.getState().sessions.map((s) => s.id))
+              ),
+              tmuxMissingMessage: t('terminal.tmuxMissing'),
+            }),
           })
           .then((result) => {
             if (!result.success || !result.sessionId) {
@@ -299,8 +320,16 @@ export const NativeSshTerminalView: React.FC<NativeSshTerminalViewProps> = ({
       setSessionState,
       registerNativeListeners,
       showNativeError,
+      t,
     ]
   );
+
+  reconnectRef.current = () => {
+    const term = terminal.current;
+    const fit = fitAddon.current;
+    const mountId = activeMounts.get(termSessionId);
+    if (term && fit && mountId) void connectNativeSsh(term, fit, mountId);
+  };
 
   useEffect(() => {
     if (!terminalRef.current || !session || !host) return;
@@ -421,11 +450,11 @@ export const NativeSshTerminalView: React.FC<NativeSshTerminalViewProps> = ({
 
   return (
     <div className="flex h-full min-h-0 bg-background">
-      <div className="terminal-surface flex-1 flex flex-col min-w-0 min-h-0 p-2" onMouseDownCapture={focusTerminal}>
-        <div
-          ref={terminalRef}
-          className="flex-1 min-w-0 min-h-0 overflow-hidden bg-background"
-        />
+      <div
+        className="terminal-surface flex-1 flex flex-col min-w-0 min-h-0 p-2"
+        onMouseDownCapture={focusTerminal}
+      >
+        <div ref={terminalRef} className="flex-1 min-w-0 min-h-0 overflow-hidden bg-background" />
       </div>
 
       <SnippetsSidebar
