@@ -115,6 +115,13 @@ public enum TeamProtocol {
         public let updatedAt: Int64
         public let fields: JSONValue
         public var key: String { "\(kind):\(id)" }
+
+        public init(kind: String, id: String, updatedAt: Int64, fields: JSONValue) {
+            self.kind = kind
+            self.id = id
+            self.updatedAt = updatedAt
+            self.fields = fields
+        }
     }
 
     /// Checks one item from the server like the desktop does (team, epoch, author permission,

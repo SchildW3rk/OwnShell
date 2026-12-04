@@ -6,6 +6,8 @@ public struct RemoteEntry: Identifiable, Hashable, Sendable {
     public let name: String
     public let path: String
     public let isDirectory: Bool
+    /// A symbolic link (isDirectory then tells what it points to).
+    public let isLink: Bool
     public let size: UInt64?
     public let modified: Date?
     public var id: String { path }
@@ -42,7 +44,7 @@ public final class RemoteFiles: @unchecked Sendable {
 
     public func close() async {
         try? await sftp.close()
-        try? await connection.client.close()
+        await connection.close()
     }
 
     public func home() async throws -> String {
@@ -56,12 +58,11 @@ public final class RemoteFiles: @unchecked Sendable {
             for component in name.components where component.filename != "." && component.filename != ".." {
                 let full = Self.join(path, component.filename)
                 var attributes = component.attributes
-                if let mode = attributes.permissions, mode & 0o170000 == 0o120000 {
-                    attributes = (try? await sftp.getAttributes(at: full)) ?? attributes
-                }
+                let isLink = (attributes.permissions ?? 0) & 0o170000 == 0o120000
+                if isLink { attributes = (try? await sftp.getAttributes(at: full)) ?? attributes }
                 entries.append(RemoteEntry(
                     name: component.filename, path: full,
-                    isDirectory: (attributes.permissions ?? 0) & 0o170000 == 0o040000,
+                    isDirectory: (attributes.permissions ?? 0) & 0o170000 == 0o040000, isLink: isLink,
                     size: attributes.size, modified: attributes.accessModificationTime?.modificationTime
                 ))
             }
@@ -95,7 +96,38 @@ public final class RemoteFiles: @unchecked Sendable {
         return RemoteText(path: original.path, text: text, size: saved.size, modified: saved.accessModificationTime?.modificationTime)
     }
 
-    static func join(_ folder: String, _ name: String) -> String {
+    public func createFolder(_ path: String) async throws {
+        try await sftp.createDirectory(atPath: path)
+    }
+
+    /// Creates an empty file; fails when something with that name exists.
+    public func createFile(_ path: String) async throws {
+        try await sftp.withFile(filePath: path, flags: [.write, .create, .forceCreate]) { _ in }
+    }
+
+    /// Deletes a file, or a folder with everything in it. A link is removed, never followed.
+    public func delete(_ entry: RemoteEntry) async throws {
+        guard entry.isDirectory && !entry.isLink else { return try await sftp.remove(at: entry.path) }
+        for child in try await list(entry.path) { try await delete(child) }
+        try await sftp.rmdir(at: entry.path)
+    }
+
+    /// Copies a local file to `path`, replacing what is there. `progress` gets the bytes sent so far.
+    public func upload(_ local: URL, to path: String, progress: @escaping @Sendable (UInt64) -> Void = { _ in }) async throws {
+        let handle = try FileHandle(forReadingFrom: local)
+        defer { try? handle.close() }
+        try await sftp.withFile(filePath: path, flags: [.write, .create, .truncate]) { file in
+            var offset: UInt64 = 0
+            while let chunk = try handle.read(upToCount: 32_000), !chunk.isEmpty {
+                try Task.checkCancellation()
+                try await file.write(ByteBuffer(bytes: chunk), at: offset)
+                offset += UInt64(chunk.count)
+                progress(offset)
+            }
+        }
+    }
+
+    public static func join(_ folder: String, _ name: String) -> String {
         folder.hasSuffix("/") ? folder + name : folder + "/" + name
     }
 

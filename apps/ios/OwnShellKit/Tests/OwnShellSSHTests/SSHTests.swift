@@ -70,9 +70,78 @@ final class SSHTests: XCTestCase {
             _ = try await files.readText(RemoteFiles.join(home, "ownshell-binary"))
             XCTFail("binary file opened as text")
         } catch FilesFailure.notText {}
+
+        // New folder and file, upload, and delete a folder with a link in it (the link target stays).
+        let dir = RemoteFiles.join(home, "ownshell-new")
+        _ = try await SSH.run(connection.client, "rm -rf ~/ownshell-new ~/ownshell-keep; mkdir ~/ownshell-keep && touch ~/ownshell-keep/stay")
+        try await files.createFolder(dir)
+        try await files.createFile(RemoteFiles.join(dir, "empty.txt"))
+        do {
+            try await files.createFile(RemoteFiles.join(dir, "empty.txt"))
+            XCTFail("created a file over an existing one")
+        } catch {}
+        let local = FileManager.default.temporaryDirectory.appendingPathComponent("ownshell-upload.bin")
+        let payload = Data((0..<100_000).map { UInt8($0 % 251) })
+        try payload.write(to: local)
+        try await files.upload(local, to: RemoteFiles.join(dir, "upload.bin"))
+        let got = try await SSH.run(connection.client, "wc -c < ~/ownshell-new/upload.bin").trimmingCharacters(in: .whitespacesAndNewlines)
+        XCTAssertEqual(got, "100000")
+        _ = try await SSH.run(connection.client, "mkdir ~/ownshell-new/sub && ln -s ~/ownshell-keep ~/ownshell-new/sub/link")
+        let entry = try await files.list(home).first { $0.name == "ownshell-new" }!
+        try await files.delete(entry)
+        let left = try await SSH.run(connection.client, "test -e ~/ownshell-new || echo gone; test -e ~/ownshell-keep/stay && echo kept")
+        XCTAssertEqual(left, "gone\nkept\n")
         await files.close()
         XCTAssertEqual(RemoteFiles.parent("/home/tester/x"), "/home/tester")
         XCTAssertEqual(RemoteFiles.parent("/x"), "/")
+    }
+
+    func testPEMKeysAndJumpHost() async throws {
+        guard let dir = ProcessInfo.processInfo.environment["OWNSHELL_SSH_TEST"] else { throw XCTSkip("no test sshd") }
+        for (file, passphrase) in [("rsa_openssh", nil), ("rsa_pem", "key-pass"), ("rsa_pkcs8", nil), ("rsa_pkcs8_enc", "key-pass"), ("ec_pem", nil), ("ed25519_pkcs8", nil)] {
+            let key = try String(contentsOfFile: "\(dir)/\(file)", encoding: .utf8)
+            let connection = try await SSH.connect(SSHTarget(host: "127.0.0.1", port: 2222, username: "tester", auth: .key(privateKey: key, passphrase: passphrase)), knownHostKey: nil)
+            let got = try await SSH.run(connection.client, "whoami")
+            XCTAssertEqual(got, "tester\n", file)
+            await connection.close()
+        }
+        let encrypted = try String(contentsOfFile: "\(dir)/rsa_pem", encoding: .utf8)
+        do {
+            _ = try await SSH.connect(SSHTarget(host: "127.0.0.1", port: 2222, username: "tester", auth: .key(privateKey: encrypted, passphrase: "wrong")), knownHostKey: nil)
+            XCTFail("wrong passphrase accepted")
+        } catch SSHFailure.unsupportedKey {}
+
+        // Through a jump host (the same server, reaching itself from inside the container).
+        let jump = try await SSH.connect(SSHTarget(host: "127.0.0.1", port: 2222, username: "tester", auth: .password("test-password")), knownHostKey: nil)
+        let inner = try await SSH.connect(SSHTarget(host: "127.0.0.1", port: 2222, username: "tester", auth: .password("test-password")), knownHostKey: jump.hostKey, via: jump)
+        XCTAssertEqual(inner.via.count, 1)
+        let got = try await SSH.run(inner.client, "echo $SSH_CONNECTION | cut -d' ' -f1")
+        XCTAssertEqual(got, "127.0.0.1\n")
+        do {
+            _ = try await SSH.connect(SSHTarget(host: "127.0.0.1", port: 2222, username: "tester", auth: .password("test-password")), knownHostKey: "SHA256:other", via: jump)
+            XCTFail("changed host key behind the jump host accepted")
+        } catch SSHFailure.hostKeyChanged {}
+        await inner.close()
+    }
+
+    /// Also needs the sshd started with --docker.
+    @MainActor func testFollowLogs() async throws {
+        guard ProcessInfo.processInfo.environment["OWNSHELL_SSH_TEST"] != nil else { throw XCTSkip("no test sshd") }
+        let connection = try await SSH.connect(SSHTarget(host: "127.0.0.1", port: 2222, username: "tester", auth: .password("test-password")), knownHostKey: nil)
+        defer { Task { _ = try? await SSH.run(connection.client, "docker rm -f ownshell-log-test"); await connection.close() } }
+        let started = try await SSH.run(connection.client, "docker rm -f ownshell-log-test >/dev/null 2>&1; docker run -d --name ownshell-log-test alpine sh -c 'i=0; while true; do echo tick $i; i=$((i+1)); sleep 0.2; done' >/dev/null && echo ok")
+        guard started.hasSuffix("ok\n") else { throw XCTSkip("docker not usable: \(started)") }
+        let container = Container(id: "ownshell-log-test", name: "ownshell-log-test", image: "alpine", state: "running", status: "")
+        let seen = Seen()
+        let follow = Task { try await Docker.followLogs(container, on: connection.client) { seen.text += $0 } }
+        for _ in 0..<50 where !(await seen.text.contains("tick 5")) { try await Task.sleep(for: .milliseconds(200)) }
+        let text = await seen.text
+        XCTAssertTrue(text.contains("tick 5"))
+        follow.cancel()
+        try await Task.sleep(for: .seconds(1))
+        // Leaving the screen ends `docker logs -f` on the server.
+        let got = try await SSH.run(connection.client, "pgrep -f 'docker logs -[f]' || echo none")
+        XCTAssertEqual(got, "none\n")
     }
 
     func testDockerParsing() {
@@ -88,3 +157,5 @@ final class SSHTests: XCTestCase {
         XCTAssertEqual(Docker.quote("a'b"), "'a'\\''b'")
     }
 }
+
+@MainActor final class Seen { var text = "" }

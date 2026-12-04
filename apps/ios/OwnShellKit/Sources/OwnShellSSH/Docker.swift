@@ -32,8 +32,17 @@ public enum Docker {
         guard ok else { throw DockerFailure.unavailable(body.trimmingCharacters(in: .whitespacesAndNewlines)) }
     }
 
-    public static func logs(_ container: Container, lines: Int = 300, on client: SSHClient) async throws -> String {
-        try await SSH.run(client, "docker logs --tail \(lines) \(quote(container.id)) 2>&1")
+    /// Follows the log like `docker logs -f` and hands over each new piece until the task is cancelled
+    /// (the command on the server is stopped then).
+    public static func followLogs(_ container: Container, lines: Int = 300, on client: SSHClient, receive: @escaping @MainActor (String) -> Void) async throws {
+        try await client.withExec("docker logs -f --tail \(lines) \(quote(container.id)) 2>&1") { inbound, _ in
+            for try await chunk in inbound {
+                // shortcut: a UTF-8 character split across two chunks shows as "�"; buffer the tail if that shows up in practice.
+                switch chunk {
+                case .stdout(let buffer), .stderr(let buffer): await receive(String(decoding: buffer.readableBytesView, as: UTF8.self))
+                }
+            }
+        }
     }
 
     static func parse(_ output: String) -> [Container] {

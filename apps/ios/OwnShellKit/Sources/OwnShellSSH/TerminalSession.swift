@@ -19,7 +19,7 @@ public final class TerminalSession: NSObject, TerminalViewDelegate {
     public private(set) var title = ""
     public private(set) var error: Error?
     @ObservationIgnored public let view = TerminalView(frame: .zero)
-    @ObservationIgnored private var client: SSHClient?
+    @ObservationIgnored private var connection: SSHConnection?
     @ObservationIgnored private var task: Task<Void, Never>?
     // Keystrokes go through one queue so they reach the server in order.
     @ObservationIgnored private let input: AsyncStream<[UInt8]>
@@ -32,17 +32,15 @@ public final class TerminalSession: NSObject, TerminalViewDelegate {
         view.terminalDelegate = self
     }
 
-    /// Connects and runs the shell until it ends. `remember` receives the host key to store
-    /// after the first successful login.
-    public func start(_ target: SSHTarget, knownHostKey: String?, remember: @escaping @MainActor (String) -> Void) {
+    /// Connects with `connect` (which checks and stores host keys) and runs the shell until it ends.
+    public func start(_ connect: @escaping @MainActor () async throws -> SSHConnection) {
         task?.cancel()
         error = nil
         state = .connecting
         task = Task {
             do {
-                let connection = try await SSH.connect(target, knownHostKey: knownHostKey)
-                client = connection.client
-                if knownHostKey == nil { remember(connection.hostKey) }
+                let connection = try await connect()
+                self.connection = connection
                 state = .connected
                 let terminal = view.getTerminal()
                 let request = SSHChannelRequestEvent.PseudoTerminalRequest(
@@ -70,8 +68,8 @@ public final class TerminalSession: NSObject, TerminalViewDelegate {
                 state = .failed(String(describing: error))
             }
             writer = nil
-            try? await client?.close()
-            client = nil
+            await connection?.close()
+            connection = nil
         }
     }
 
@@ -84,8 +82,8 @@ public final class TerminalSession: NSObject, TerminalViewDelegate {
 
     public func stop() {
         task?.cancel()
-        let client = self.client
-        Task { try? await client?.close() }
+        let connection = self.connection
+        Task { await connection?.close() }
     }
 
     /// Types text into the shell, e.g. a snippet. Nothing is run until the person presses return.

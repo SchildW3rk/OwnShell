@@ -8,7 +8,7 @@ import NIOSSH
 public struct SSHTarget: Sendable {
     public enum Auth: Sendable {
         case password(String)
-        /// OpenSSH private key ("-----BEGIN OPENSSH PRIVATE KEY-----"), Ed25519 or RSA.
+        /// Private key text: OpenSSH (Ed25519, RSA) or PEM (PKCS#1, PKCS#8, EC, also with passphrase).
         case key(privateKey: String, passphrase: String?)
     }
 
@@ -28,7 +28,7 @@ public struct SSHTarget: Sendable {
 public enum SSHFailure: Error, Equatable {
     /// The server shows a different host key than the one stored at the first connection.
     case hostKeyChanged(expected: String, seen: String)
-    /// Not an OpenSSH Ed25519 or RSA key, or the passphrase is wrong.
+    /// A key format the app cannot read, or the passphrase is wrong.
     case unsupportedKey
     /// The server refused the user name, password or key.
     case loginFailed
@@ -38,6 +38,13 @@ public struct SSHConnection {
     public let client: SSHClient
     /// Host key fingerprint to store for the next connection ("SHA256:…", as OpenSSH shows it).
     public let hostKey: String
+    /// Jump hosts this connection runs through, closed with it.
+    var via: [SSHClient] = []
+
+    public func close() async {
+        try? await client.close()
+        for jump in via.reversed() { try? await jump.close() }
+    }
 }
 
 public enum SSH {
@@ -50,18 +57,25 @@ public enum SSH {
 
     /// Connects and logs in. Trust on first use: with `knownHostKey` nil any key is accepted and
     /// returned for the caller to store; otherwise a different key fails before credentials are sent.
-    public static func connect(_ target: SSHTarget, knownHostKey: String?) async throws -> SSHConnection {
+    /// With `jump` the connection is tunneled through that open connection (like `ssh -J`).
+    public static func connect(_ target: SSHTarget, knownHostKey: String?, via jump: SSHConnection? = nil) async throws -> SSHConnection {
         let check = HostKeyCheck(expected: knownHostKey)
         do {
-            let client = try await SSHClient.connect(
-                host: target.host, port: target.port,
-                authenticationMethod: try authentication(target),
-                hostKeyValidator: .custom(check),
-                reconnect: .never,
-                connectTimeout: .seconds(15)
-            )
+            let auth = try authentication(target)
+            let client: SSHClient
+            if let jump {
+                client = try await jump.client.jump(to: SSHClientSettings(host: target.host, port: target.port, authenticationMethod: { auth }, hostKeyValidator: .custom(check)))
+            } else {
+                client = try await SSHClient.connect(
+                    host: target.host, port: target.port,
+                    authenticationMethod: auth,
+                    hostKeyValidator: .custom(check),
+                    reconnect: .never,
+                    connectTimeout: .seconds(15)
+                )
+            }
             guard let seen = check.seen else { throw SSHFailure.unsupportedKey }
-            return SSHConnection(client: client, hostKey: seen)
+            return SSHConnection(client: client, hostKey: seen, via: jump.map { $0.via + [$0.client] } ?? [])
         } catch {
             if let expected = knownHostKey, let seen = check.seen, seen != expected {
                 throw SSHFailure.hostKeyChanged(expected: expected, seen: seen)
@@ -78,11 +92,13 @@ public enum SSH {
         case .key(let pem, let passphrase):
             let decryptionKey = passphrase.flatMap { $0.isEmpty ? nil : Data($0.utf8) }
             do {
+                if !pem.contains("BEGIN OPENSSH PRIVATE KEY") { return try PEMKey.authentication(pem, passphrase: passphrase, username: target.username) }
                 switch try SSHKeyDetection.detectPrivateKeyType(from: pem) {
                 case .ed25519:
                     return .ed25519(username: target.username, privateKey: try Curve25519.Signing.PrivateKey(sshEd25519: pem, decryptionKey: decryptionKey))
                 case .rsa:
-                    return .rsa(username: target.username, privateKey: try Insecure.RSA.PrivateKey(sshRsa: pem, decryptionKey: decryptionKey))
+                    let key = try RSASHA512Key(Insecure.RSA.PrivateKey(sshRsa: pem, decryptionKey: decryptionKey))
+                    return .custom(KeyOffer(username: target.username, key: NIOSSHPrivateKey(custom: key)))
                 default:
                     throw SSHFailure.unsupportedKey
                 }
