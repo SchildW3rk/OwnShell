@@ -10,6 +10,8 @@ Every host and every project can have one **operational note**: a Markdown page 
 
 Write in Markdown and save with **Save** or **⌘S**. If you close the note with unsaved changes, OwnShell asks first.
 
+![Operational note for a host with deploy steps, quirks and contacts](/screenshots/operational-notes.png)
+
 ## Privacy
 
 Notes are encrypted with your master password (AES-256-GCM), together with the name of their host or project. While OwnShell is locked they cannot be opened, and an open note closes when OwnShell locks. Notes are included in [backups](/advanced/backup-restore). A master password reset with the recovery key deletes them like all other secrets.

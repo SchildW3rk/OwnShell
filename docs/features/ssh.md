@@ -12,6 +12,26 @@ Add a host with **Label**, **Address**, **Port** (default 22) and **Username**.
 
 Hosts, S3 connections and databases can be organized in sidebar **folders** and marked as **favorites**. Saving a host needs OwnShell to be unlocked.
 
+### Filter and saved views
+
+Type into the **Filter** field at the top of the Servers, SFTP, Databases or S3 sidebar to narrow the list. Every word must appear in the name or address, so `prod web` finds `acme-prod-web-1`.
+
+Click the bookmark icon next to a filter to save it as a **view**. Views appear as chips below the filter: one click applies the view, another clears it, the × deletes it. Views are stored per sidebar on this Mac.
+
+![Servers sidebar with the saved views Production and Staging](/screenshots/saved-views.png)
+
+### Import from ~/.ssh/config
+
+Click **Import from ~/.ssh/config** in the Servers header (or search for it with ⌘K). OwnShell lists the concrete hosts from your SSH config with user, address, port and jump host. Hosts you already have are not selected.
+
+- `HostName`, `User`, `Port`, `IdentityFile` and `ProxyJump` are read; `%h`, `%n`, `%r`, `%d` and `~` are expanded. Wildcard entries (`Host *`) only supply defaults. `Include` and `Match` are skipped, and you are told so.
+- For each key file you choose: copy it into the encrypted vault (with its passphrase if it has one), use a key already in the vault, or no key. Hosts without a key use password authentication; enter the password when you connect.
+- A `ProxyJump` becomes the host's jump host when that host is imported or already exists. For multi-hop chains only the first hop is taken.
+
+OwnShell only reads `~/.ssh/config` and the key files it names. Nothing is written back.
+
+![Import dialog listing hosts and key files from ~/.ssh/config](/screenshots/ssh-config-import.png)
+
 ## SSH keys
 
 Keys are managed in **Vault → SSH Keys**.
@@ -48,6 +68,40 @@ Terminals keep 5000 lines of scrollback. Font and font size (10–24) are set in
 ### Snippets
 
 Save frequently used commands as **snippets** with a label, command and optional category. Toggle the snippets panel with **Ctrl+Shift+S** in the active terminal; running a snippet types the command and presses Enter.
+
+### Sessions that survive disconnects (tmux)
+
+Turn on **Keep terminal sessions on the server (tmux)** in a host's settings. The terminal then runs inside a tmux session on the server (`ownshell-1`, `ownshell-2`, … per tab). When the connection drops or your Mac sleeps, programs on the server keep running.
+
+If a terminal loses its connection, it shows **Press Enter to reconnect**. Press Enter and you are back in the same tmux session, where you left off. Without the option, Enter-to-reconnect still works but starts a new shell.
+
+- tmux must be installed on the server. If it is missing, OwnShell says so and opens a normal shell.
+- Sessions stay on the server until you exit them (`exit` or `tmux kill-session -t ownshell-1`).
+
+![Host form with the option to keep terminal sessions on the server](/screenshots/host-persistent-session.png)
+
+## Run a command on several hosts
+
+Click the terminal icon in the Servers header, **Run command on several hosts** (also in ⌘K), to run one command on up to 50 SSH hosts at once.
+
+1. Select hosts. The filter and your saved views work here too; **Select shown** selects everything the filter shows.
+2. Enter the command and press **Run on N hosts** or ⌘Enter. OwnShell asks once more before anything runs.
+3. Each host gets a result card with its exit code and output.
+
+Commands run non-interactively, in parallel, over the same built-in SSH connection the Files tab uses. A command still running after 60 seconds is stopped; some servers keep it running anyway, so check before running it again. Long output is shortened to its end. There is no `sudo` password prompt: use commands that need no input.
+
+![Command run on two production hosts with results per host](/screenshots/broadcast.png)
+
+## Take hosts to your phone
+
+Right-click a host and choose **Open on phone** (or search for it with ⌘K) to use your hosts in Termius, Blink, Prompt or any OpenSSH client:
+
+- **QR code**: for a single host, scan it with your phone camera. It contains an `ssh://user@host:port` link that SSH apps open directly.
+- **SSH config**: for several hosts, copy or save an OpenSSH config snippet. Jump hosts are included as `ProxyJump`.
+
+The export never contains passwords, keys or notes. On your phone, create a key in the SSH app and add its public key to the server. Hosts whose address or user contains unusual characters are skipped with a notice. For use away from home, combine it with a VPN like Tailscale or WireGuard.
+
+![Export dialog with a QR code and an SSH config snippet](/screenshots/mobile-export.png)
 
 ## Host key verification
 

@@ -9,6 +9,8 @@ Drück **⌘K** überall in OwnShell, auch wenn ein Terminal den Fokus hat, um d
 - Aktionen wie **Neuer SSH-Host** oder **Einstellungen öffnen**
 - Snippets: Auswählen kopiert sie in die Zwischenablage. Ohne dich wird nichts ausgeführt.
 
+![Befehlspalette mit Suche nach „acme“ über Hosts, Projekte, Notizen und API-Requests](/screenshots/command-palette.png)
+
 Tipp mehrere Wörter, um die Liste einzugrenzen. Jedes Wort muss im Namen, in den Details oder im Typ vorkommen, `prod sftp` findet also SFTP-Hosts mit „prod“ im Namen. Mit ↑/↓ bewegen, ↩ öffnen, Esc oder ⌘K schließen.
 
 Nur ⌘K öffnet die Palette. Ctrl+K bleibt bei der Shell (bis Zeilenende löschen).

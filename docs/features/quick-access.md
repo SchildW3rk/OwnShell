@@ -9,6 +9,8 @@ Press **⌘K** anywhere in OwnShell, also while a terminal has focus, to open th
 - Actions such as **New SSH host** or **Open settings**
 - Snippets: choosing one copies it to the clipboard. Nothing runs without you.
 
+![Command palette searching for "acme" across hosts, projects, notes and API requests](/screenshots/command-palette.png)
+
 Type several words to narrow the list. Every word must match the name, the details or the type, so `prod sftp` finds SFTP hosts with "prod" in the name. Use ↑/↓ to move, ↩ to open and Esc or ⌘K to close.
 
 Only ⌘K opens the palette. Ctrl+K stays with the shell (delete to end of line).
