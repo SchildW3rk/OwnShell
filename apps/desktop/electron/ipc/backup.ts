@@ -5,11 +5,10 @@
  */
 
 import { dialog, BrowserWindow } from 'electron';
-import { writeFile } from 'fs/promises';
 import { Kysely } from 'kysely';
 import { z } from 'zod';
 import { Database } from '@ownshell/core';
-import { BackupError, BackupManager, readVaultFile } from '../backup/backup-manager';
+import { BackupError, BackupManager, readVaultFile, writeVaultFile } from '../backup/backup-manager';
 import { VAULT_EXTENSION, ExportResult, ImportResult, VaultCounts, countVaultItems } from '../backup/types';
 import { logger } from '../logger';
 import { safeHandle } from './safe-ipc';
@@ -67,9 +66,8 @@ export function setupBackupHandlers(db: Kysely<Database>, mainWindow: BrowserWin
         // Export vault
         const vaultBuffer = await backupManager.exportVault(password);
 
-        // Write to file
-        // Owner-only: other local users have no reason to copy it for offline password guessing.
-        await writeFile(result.filePath, vaultBuffer, { mode: 0o600 });
+        // Owner-only, also when overwriting: other local users have no reason to copy it for offline password guessing.
+        await writeVaultFile(result.filePath, vaultBuffer);
 
         logger.info('Vault exported successfully', {
           path: result.filePath,

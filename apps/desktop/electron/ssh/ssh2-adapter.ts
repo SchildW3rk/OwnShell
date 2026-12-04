@@ -23,7 +23,7 @@ import { logger } from '../logger';
 import type { JumpHostConfig } from './ssh2-connection';
 import { connectWithJumpChain as connectViaJumpChain, hostKeyError, mapSSHError } from './ssh2-connection';
 import { toConnectOptions } from './ssh2-compat';
-import type { HostKeyCheck } from './host-key';
+import { watchHandshake, type HostKeyCheck } from './host-key';
 import { execCommand, execFromFile, execToFile } from './ssh2-exec';
 import { SSH2Shell } from './ssh2-shell';
 import { SSH2SFTP } from './ssh2-sftp';
@@ -85,22 +85,20 @@ export class SSH2Adapter implements ISSHClient {
       });
 
       const timeoutMs = config.readyTimeout || 30000;
-      const timeout = setTimeout(() => {
+      const stopDeadline = watchHandshake(this.client, config.hostKey, timeoutMs, () => {
         this.client.end();
         const error = new SSHTimeoutError(`Connection timeout after ${timeoutMs}ms`);
         logger.error('SSH connection timeout', error);
         reject(error);
-      }, timeoutMs);
+      });
 
       this.client.once('ready', () => {
-        clearTimeout(timeout);
         this.connected = true;
         logger.info('SSH connection established');
         resolve();
       });
 
       this.client.once('error', (err: Error) => {
-        clearTimeout(timeout);
         this.connected = false;
 
         const mappedError = hostKeyError(config) ?? mapSSHError(err, config.host, {
@@ -125,7 +123,7 @@ export class SSH2Adapter implements ISSHClient {
       try {
         this.client.connect(toConnectOptions(config, false));
       } catch (err) {
-        clearTimeout(timeout);
+        stopDeadline();
         const error = new SSHConnectionError((err as Error).message);
         logger.error('Failed to initiate SSH connection', error);
         reject(error);

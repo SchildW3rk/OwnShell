@@ -3,7 +3,7 @@ import { S3Adapter } from '../../s3/s3-adapter';
 import { logger } from '../../logger';
 import { cryptoManager } from '../../security/crypto';
 import { safeHandle } from '../safe-ipc';
-import { getDecryptedConfig, getErrorMessage, getS3Adapter } from './helpers';
+import { getDecryptedConfig, getErrorMessage, getS3Adapter, type S3ApprovalSettings } from './helpers';
 import {
   idSchema,
   s3DeleteObjectsSchema,
@@ -12,14 +12,15 @@ import {
   s3TestConnectionSchema,
 } from './schemas';
 
-export function registerS3ObjectHandlers(s3Queries: S3ConnectionQueries): void {
+export function registerS3ObjectHandlers(s3Queries: S3ConnectionQueries, settings: S3ApprovalSettings): void {
   safeHandle('s3:test-connection', s3TestConnectionSchema, async (_event, input) => {
     if (!cryptoManager.isUnlocked()) return { success: false };
     try {
-      const saved = 'connectionId' in input;
-      const config = saved ? await getDecryptedConfig(s3Queries, input.connectionId) : input;
-      if (!config || !cryptoManager.isUnlocked()) return { success: false };
-      const adapter = new S3Adapter(config, saved);
+      const saved = 'connectionId' in input
+        ? await getDecryptedConfig(s3Queries, input.connectionId, settings)
+        : { config: input, privateApproved: false };
+      if (!saved || !cryptoManager.isUnlocked()) return { success: false };
+      const adapter = new S3Adapter(saved.config, 'connectionId' in input, saved.privateApproved);
       try {
         return await adapter.testConnection();
       } finally {
@@ -35,7 +36,7 @@ export function registerS3ObjectHandlers(s3Queries: S3ConnectionQueries): void {
     try {
       logger.debug('IPC: s3:list-buckets', { connectionId });
 
-      const adapter = await getS3Adapter(s3Queries, connectionId);
+      const adapter = await getS3Adapter(s3Queries, connectionId, settings);
       const buckets = await adapter.listBuckets();
 
       return { success: true, buckets };
@@ -54,7 +55,7 @@ export function registerS3ObjectHandlers(s3Queries: S3ConnectionQueries): void {
         prefix: params.prefix,
       });
 
-      const adapter = await getS3Adapter(s3Queries, params.connectionId);
+      const adapter = await getS3Adapter(s3Queries, params.connectionId, settings);
       const result = await adapter.listObjects(
         params.bucket,
         params.prefix,
@@ -81,7 +82,7 @@ export function registerS3ObjectHandlers(s3Queries: S3ConnectionQueries): void {
         count: params.keys.length,
       });
 
-      const adapter = await getS3Adapter(s3Queries, params.connectionId);
+      const adapter = await getS3Adapter(s3Queries, params.connectionId, settings);
       const result = await adapter.deleteObjects(params.bucket, params.keys);
 
       return { success: true, ...result };
@@ -104,7 +105,7 @@ export function registerS3ObjectHandlers(s3Queries: S3ConnectionQueries): void {
         key: params.key,
       });
 
-      const adapter = await getS3Adapter(s3Queries, params.connectionId);
+      const adapter = await getS3Adapter(s3Queries, params.connectionId, settings);
       const result = await adapter.getPresignedUrl(
         params.bucket,
         params.key,

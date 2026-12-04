@@ -47,7 +47,7 @@ test('postgres verify uses verify-full with the CA in a temp file, no-verify onl
 
 test('mysql flags work for MySQL and MariaDB clients', () => {
   const verify = buildLocalRestoreCommand(cfg({ type: 'mysql', connectionMode: 'local', sslMode: 'require', sslCa: PEM }), '/tmp/x/ca.pem');
-  assert.deepEqual(verify.args.slice(3, 7), ['--loose-ssl-mode=VERIFY_IDENTITY', '--loose-ssl', '--loose-ssl-verify-server-cert', '--ssl-ca=/tmp/x/ca.pem']);
+  assert.deepEqual(verify.args.slice(4, 8), ['--loose-ssl-mode=VERIFY_IDENTITY', '--loose-ssl', '--loose-ssl-verify-server-cert', '--ssl-ca=/tmp/x/ca.pem']);
   const noVerify = buildDumpCommand(cfg({ type: 'mysql', sslMode: 'require-no-verify' }), 3306, {});
   assert.match(noVerify, /mysqldump --protocol=TCP '--loose-ssl-mode=REQUIRED' '--loose-ssl' '--loose-skip-ssl-verify-server-cert' -h/);
   const clear = buildClearCommand({ ...cfg({ type: 'mysql', sslMode: 'require', sslCa: PEM }), port: 3306, mode: 'drop' }) ?? '';

@@ -38,6 +38,19 @@ class CryptoManager {
   private masterKey: Buffer | null = null;
   private settingsQueries: SettingsQueries | null = null;
   private db: Kysely<Database> | null = null;
+  /**
+   * Setup, unlock and recovery reset run one at a time: an unlock that upgrades a legacy KDF
+   * must not write stale key material over a reset that committed in between.
+   */
+  private queue: Promise<unknown> = Promise.resolve();
+  /** Bumped by lock(): an unlock or reset that was running then must not leave a key in memory. */
+  private lockGeneration = 0;
+
+  private exclusive<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(task, task);
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
 
   /**
    * Initialize the crypto manager with database queries
@@ -64,7 +77,11 @@ class CryptoManager {
    * @param password - The master password
    * @returns The generated recovery key (show to user ONCE!)
    */
-  async initialize(password: string): Promise<{ recoveryKey: string }> {
+  initialize(password: string): Promise<{ recoveryKey: string }> {
+    return this.exclusive(() => this.initializeExclusive(password));
+  }
+
+  private async initializeExclusive(password: string): Promise<{ recoveryKey: string }> {
     if (!this.settingsQueries) throw new Error('Crypto manager not initialized');
 
     logger.info('Initializing master password');
@@ -121,11 +138,19 @@ class CryptoManager {
    * @param newPassword - The new master password
    * @returns Success status and new recovery key
    */
-  async resetWithRecoveryKey(
+  resetWithRecoveryKey(
+    recoveryKey: string,
+    newPassword: string
+  ): Promise<{ success: boolean; error?: string; newRecoveryKey?: string }> {
+    return this.exclusive(() => this.resetExclusive(recoveryKey, newPassword));
+  }
+
+  private async resetExclusive(
     recoveryKey: string,
     newPassword: string
   ): Promise<{ success: boolean; error?: string; newRecoveryKey?: string }> {
     if (!this.settingsQueries) throw new Error('Crypto manager not initialized');
+    const generation = this.lockGeneration;
 
     logger.info('Attempting password reset with recovery key');
 
@@ -179,9 +204,14 @@ class CryptoManager {
         await clearEncryptedData(trx, encrypt('', newMasterKey));
       });
 
-      // Store new master key in memory only after the reset is committed
-      this.lock();
-      this.masterKey = newMasterKey;
+      // Store new master key in memory only after the reset is committed, and only if the app
+      // was not locked meanwhile (the reset stays committed; the new password unlocks it).
+      if (generation === this.lockGeneration) {
+        this.lock();
+        this.masterKey = newMasterKey;
+      } else {
+        wipeBuffer(newMasterKey);
+      }
 
       logger.info('Password reset successful - encrypted data cleared');
 
@@ -195,8 +225,13 @@ class CryptoManager {
   /**
    * Unlock the app with master password
    */
-  async unlock(password: string): Promise<boolean> {
+  unlock(password: string): Promise<boolean> {
+    return this.exclusive(() => this.unlockExclusive(password));
+  }
+
+  private async unlockExclusive(password: string): Promise<boolean> {
     if (!this.settingsQueries) throw new Error('Crypto manager not initialized');
+    const generation = this.lockGeneration;
 
     logger.info('Attempting to unlock app');
 
@@ -230,6 +265,10 @@ class CryptoManager {
       await this.upgradeKdf(password, masterKey);
     }
 
+    if (generation !== this.lockGeneration) {
+      wipeBuffer(masterKey);
+      throw new Error('App was locked while unlocking');
+    }
     this.masterKey = masterKey;
 
     logger.info('App unlocked successfully');
@@ -272,6 +311,7 @@ class CryptoManager {
    * Lock the app (wipe master key from memory)
    */
   lock(): void {
+    this.lockGeneration++;
     if (this.masterKey) {
       wipeBuffer(this.masterKey);
       this.masterKey = null;

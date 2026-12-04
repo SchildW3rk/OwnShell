@@ -131,7 +131,16 @@ const FINGERPRINT_PATTERN = /^SHA256:[A-Za-z0-9+/]{43}$/;
  * OpenSSH host key options. With a fingerprint on record, ssh only accepts the key OwnShell
  * stored: KnownHostsCommand vouches for the presented key (%f) only when it matches, and the
  * known_hosts files are ignored. Without one, OpenSSH asks as usual, even if ~/.ssh/config says
- * otherwise. ProxyJump hops from ~/.ssh/config are checked by OpenSSH against ~/.ssh/known_hosts.
+ * otherwise.
+ *
+ * Command line options win over ~/.ssh/config, so a pinned session also turns off what would
+ * skip or loosen the check: SSHFP records (VerifyHostKeyDNS), the localhost exemption, the
+ * known_hosts IP check and connection sharing (an existing ControlMaster socket would reuse a
+ * connection whose host key was never checked against the pin).
+ *
+ * ProxyJump / ProxyCommand from ~/.ssh/config stay: OwnShell's own jump hosts are not used here,
+ * so they are the user's explicit route, and the pin is checked end to end through them. Those
+ * hops are verified by OpenSSH against ~/.ssh/known_hosts, as in a normal terminal.
  */
 export function hostKeyArgs(fingerprint: string | null | undefined): string[] {
   if (!fingerprint) return ['-o', 'StrictHostKeyChecking=ask'];
@@ -149,6 +158,16 @@ export function hostKeyArgs(fingerprint: string | null | undefined): string[] {
     'GlobalKnownHostsFile=/dev/null',
     '-o',
     'UpdateHostKeys=no',
+    '-o',
+    'VerifyHostKeyDNS=no',
+    '-o',
+    'NoHostAuthenticationForLocalhost=no',
+    '-o',
+    'CheckHostIP=no',
+    '-o',
+    'ControlMaster=no',
+    '-o',
+    'ControlPath=none',
     // Same host key types and order as the built-in client, so ssh meets the key that was pinned.
     '-o',
     `HostKeyAlgorithms=${(SSH_ALGORITHMS.serverHostKey as string[]).join(',')}`,

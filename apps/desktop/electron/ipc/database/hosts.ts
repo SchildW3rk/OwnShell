@@ -104,7 +104,11 @@ export function registerHostHandlers(hostQueries: HostQueries): void {
         updated_at: Date.now(),
       };
 
-      if (updateData.password_encrypted) {
+      const existing = await hostQueries.getById(id);
+      const usesKey = (update.auth_type ?? existing?.auth_type) === 'key';
+      if (usesKey) {
+        update.password_encrypted = null;
+      } else if (updateData.password_encrypted) {
         update.password_encrypted = updateData.password_encrypted;
         logger.debug('Using pre-encrypted password from frontend for update');
       } else if (password) {
@@ -112,8 +116,7 @@ export function registerHostHandlers(hostQueries: HostQueries): void {
         logger.debug('Encrypted plaintext password for update');
       }
 
-      const existing = await hostQueries.getById(id);
-      if (existing?.password_encrypted && !update.password_encrypted &&
+      if (existing?.password_encrypted && !usesKey && !update.password_encrypted &&
           ((update.hostname ?? existing.hostname) !== existing.hostname ||
            (update.port ?? existing.port) !== existing.port ||
            (update.username ?? existing.username) !== existing.username ||

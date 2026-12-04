@@ -91,9 +91,12 @@ export function strictPipe(left: string, right: string): string {
 
 /**
  * Backs up sql-filter: MariaDB's sandbox and MySQL's system-command switch (8.0.40+) turn off the
- * client's shell commands; with --loose- clients that lack an option ignore it.
+ * client's shell commands; with --loose- clients that lack an option ignore it, which is safe
+ * because sql-filter alone keeps every client command out. utf8mb4 pins how the client splits
+ * bytes into characters (a GBK/SJIS default from an option file could hide a backslash or quote
+ * inside a multibyte character), so it reads the dump the way the filter does.
  */
-const MYSQL_CLIENT_LOCKDOWN = ['--loose-sandbox', '--loose-system-command=0'];
+const MYSQL_CLIENT_LOCKDOWN = ['--loose-sandbox', '--loose-system-command=0', '--default-character-set=utf8mb4'];
 
 /** An RDB snapshot can only be restored on the server itself (stop Redis, replace dump.rdb). */
 export const REDIS_IMPORT_UNSUPPORTED =
@@ -153,8 +156,9 @@ function mongoTool(tool: string, config: DumpConfig, port: number, flags: string
   return hasSecret(config) ? mongoScript(tool, flags) : `${tool} --uri=${shellQuote(buildMongoURI(config, port))} ${flags}`;
 }
 
+// The signal traps turn a kill into an exit, so the EXIT trap still removes the file.
 const mongoScript = (tool: string, flags: string) =>
-  `f=$(mktemp) || exit 1; trap 'rm -f "$f"' EXIT; printf '%s\\n' "$${MONGO_CONFIG_VAR}" > "$f" || exit 1; ${tool} --config "$f" ${flags}`;
+  `f=$(mktemp) || exit 1; trap 'rm -f "$f"' EXIT; trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM; printf '%s\\n' "$${MONGO_CONFIG_VAR}" > "$f" || exit 1; ${tool} --config "$f" ${flags}`;
 
 /**
  * sshd runs a command as `$SHELL -c "<command>"`, whose argv any user on the server can read
@@ -520,7 +524,10 @@ export function buildEnvVars(config: DumpConfig, caPath?: string): NodeJS.Proces
         env.REDISCLI_AUTH = config.password;
         break;
       case 'mongodb':
-        if (hasSecret(config)) env[MONGO_CONFIG_VAR] = secretValue(localMongo(config), localMongoPort(config));
+        // Only a container needs it (docker exec -e); a local tool reads the --config file.
+        if (hasSecret(config) && config.executionMode === 'docker' && config.dockerContainer) {
+          env[MONGO_CONFIG_VAR] = secretValue(localMongo(config), localMongoPort(config));
+        }
         break;
     }
   }

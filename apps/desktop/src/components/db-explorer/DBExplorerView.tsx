@@ -460,7 +460,9 @@ export const DBExplorerView: React.FC<DBExplorerViewProps> = ({
       toast.error(
         result.reason === 'ssh'
           ? t('db.openShellUnsupported', 'Shell is available for local/direct connections')
-          : t('db.openShellMissingTarget', 'Shell command cannot be built for this connection')
+          : result.reason === 'read-only'
+            ? t('db.openShellReadOnlyUnsupported')
+            : t('db.openShellMissingTarget', 'Shell command cannot be built for this connection')
       );
       return;
     }

@@ -14,7 +14,7 @@
 import { parentPort } from 'worker_threads';
 import { Client, ClientChannel } from 'ssh2';
 import { legacyAlgorithmMessage, toConnectOptions, type ConnectOptionsInput } from './ssh2-compat';
-import { hostKeyRefusal } from './host-key';
+import { hostKeyRefusal, watchHandshake, type HostKeyClaimContext } from './host-key';
 
 // Types for message protocol
 interface ConnectMessage {
@@ -61,9 +61,18 @@ type WorkerMessage =
 // The worker has no DB access: first-use host keys are stored by the main process.
 let pendingHostKeyClaim: ((stored: string | null) => void) | null = null;
 
-function claimHostKeyViaMain(fingerprint: string): Promise<string | null> {
+function claimHostKeyViaMain(
+  fingerprint: string,
+  { signal }: HostKeyClaimContext
+): Promise<string | null> {
   return new Promise((resolve) => {
     pendingHostKeyClaim = resolve;
+    // The handshake in this worker ended first: main closes the prompt and stores nothing.
+    signal.addEventListener('abort', () => {
+      parentPort?.postMessage({ type: 'host-key-claim-cancel', sessionId });
+      pendingHostKeyClaim = null;
+      resolve(null);
+    });
     parentPort?.postMessage({ type: 'host-key-claim', sessionId, fingerprint });
   });
 }
@@ -193,12 +202,13 @@ async function handleConnect(msg: ConnectMessage): Promise<void> {
   client = new Client();
 
   return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => {
+    msg.config.hostKey.claim = claimHostKeyViaMain;
+    watchHandshake(client!, msg.config.hostKey, msg.config.readyTimeout || 30000, () => {
+      client?.end();
       reject(new Error('Connection timeout'));
-    }, msg.config.readyTimeout || 30000);
+    });
 
     client!.once('ready', async () => {
-      clearTimeout(timeout);
 
       try {
         // Open shell
@@ -258,7 +268,6 @@ async function handleConnect(msg: ConnectMessage): Promise<void> {
     });
 
     client!.once('error', (err) => {
-      clearTimeout(timeout);
       const message =
         hostKeyRefusal(msg.config.hostKey, msg.config.host)?.message ??
         legacyAlgorithmMessage(err, msg.config.host) ??
@@ -277,7 +286,6 @@ async function handleConnect(msg: ConnectMessage): Promise<void> {
     });
 
     // Connect
-    msg.config.hostKey.claim = claimHostKeyViaMain;
     client!.connect(toConnectOptions(msg.config, false));
   });
 }

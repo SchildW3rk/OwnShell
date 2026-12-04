@@ -105,7 +105,7 @@ export function createDbConnectionsApi(ipcRenderer: IpcRenderer) {
         sessionId?: string;
         pid?: number;
         tool?: string;
-        reason?: 'ssh' | 'unsupported' | 'missing-target' | 'missing-tool';
+        reason?: 'ssh' | 'unsupported' | 'missing-target' | 'missing-tool' | 'read-only';
         error?: string;
       }>,
     test: (data: {

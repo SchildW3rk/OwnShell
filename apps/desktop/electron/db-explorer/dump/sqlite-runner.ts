@@ -10,6 +10,7 @@ import type { ProgressCallback } from './types';
 export interface SqliteHandle {
   exec(sql: string): unknown;
   prepare(sql: string): {
+    run(...params: unknown[]): unknown;
     all(...params: unknown[]): unknown[];
     iterate(...params: unknown[]): Iterable<unknown>;
     safeIntegers?(on?: boolean): unknown;
@@ -118,10 +119,10 @@ export function* sqliteDumpLines(
 }
 
 /**
- * Trims only what SQLite itself skips as whitespace: String#trim() also drops a BOM or U+00A0,
- * which SQLite reads as part of a word, so the checked words would differ from the executed text.
+ * Trims only what SQLite itself skips as whitespace: String#trim() also drops U+00A0, which SQLite
+ * reads as part of a word. A BOM is whitespace where a token starts (always true at the start).
  */
-const trimSql = (text: string) => text.replace(/^[ \t\n\f\r]+|[ \t\n\f\r]+$/g, '');
+const trimSql = (text: string) => text.replace(/^[ \t\n\f\r\uFEFF]+|[ \t\n\f\r]+$/g, '');
 
 export interface SqlStatement {
   text: string;
@@ -173,6 +174,10 @@ export function splitSqliteStatements(sql: string): SqlStatement[] {
       i = j;
       hasToken = true;
       lastWord = '';
+    } else if (c === '\uFEFF') {
+      // SQLite's tokenizer reads a UTF-8 BOM where a token starts as whitespace (inside a word it
+      // is part of the word, which the word branch below already covers).
+      i++;
     } else if (c === ';') {
       if (inTrigger() && lastWord !== 'END') {
         i++;
@@ -216,6 +221,8 @@ const FORBIDDEN_STATEMENTS = new Set([
   'DETACH',
   'VACUUM',
   'PRAGMA',
+  // EXPLAIN PRAGMA ... still applies flag pragmas: SQLite sets them while preparing.
+  'EXPLAIN',
 ]);
 
 const DUMP_BEGIN = /^BEGIN(\s+(DEFERRED|IMMEDIATE|EXCLUSIVE))?(\s+TRANSACTION)?\s*;?$/i;
@@ -232,8 +239,7 @@ export function applySqliteScript(
   script: string,
   clearMode: 'none' | 'truncate' | 'drop' = 'none'
 ): void {
-  // Editors save dumps with a leading BOM; SQLite would reject it, so drop it before checking.
-  const statements = splitSqliteStatements(script.replace(/^\uFEFF/, ''));
+  const statements = splitSqliteStatements(script);
   // Applied below anyway.
   if (/^PRAGMA\s+foreign_keys\s*=\s*(OFF|0|FALSE)\s*;?$/i.test(statements[0]?.text ?? '')) statements.shift();
   if (DUMP_BEGIN.test(statements[0]?.text ?? '') && DUMP_COMMIT.test(statements.at(-1)?.text ?? '')) {
@@ -268,7 +274,9 @@ export function applySqliteScript(
         }
       }
     }
-    for (const statement of statements) db.exec(statement.text);
+    // One prepare per checked statement: better-sqlite3 refuses SQL text that holds more than one
+    // statement, so SQLite itself confirms the boundaries the keyword check used.
+    for (const statement of statements) db.prepare(statement.text).run();
     db.exec('COMMIT;');
   } catch (error) {
     try {

@@ -40,10 +40,19 @@ export async function initDatabase(): Promise<Kysely<DatabaseSchema>> {
     fs.mkdirSync(userDataPath, { recursive: true, mode: 0o700 });
     logger.info('Created userData directory', { path: userDataPath });
   }
+  // Fail open on purpose: refusing to start would lock users out of their own data on volumes
+  // that ignore POSIX modes, while the secrets in the file stay encrypted with the master key.
+  let exposed: string[];
   try {
-    restrictDatabaseFiles(userDataPath, dbPath);
+    exposed = restrictDatabaseFiles(userDataPath, dbPath);
   } catch (error) {
-    logger.warn('Could not restrict database file permissions', error);
+    exposed = [`${userDataPath} (${error instanceof Error ? error.message : String(error)})`];
+  }
+  if (exposed.length > 0) {
+    logger.error(
+      'Vault database files are open to other local users and could not be restricted to the owner; continuing',
+      { exposed }
+    );
   }
 
   // Create native SQLite database

@@ -23,7 +23,7 @@ test('hostKeyFingerprint is OpenSSH-style SHA256 base64 without padding', () => 
 });
 
 const verifyWith = (check: HostKeyCheck, key: string) =>
-  new Promise<boolean>((resolve) => createHostVerifier(check)(Buffer.from(key), resolve));
+  new Promise<boolean>((resolve) => createHostVerifier(check, 'h:22')(Buffer.from(key), resolve));
 
 /** In-memory stand-in for HostQueries.claimHostKey: store only if nothing is stored yet. */
 function fakeStore() {

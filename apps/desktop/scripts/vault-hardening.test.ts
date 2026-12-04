@@ -1,18 +1,37 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chmodSync, closeSync, mkdtempSync, openSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, mkdtempSync, openSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { gzipSync } from 'node:zlib';
 import { createCipheriv, pbkdf2Sync, randomBytes, scryptSync } from 'node:crypto';
 import { Kysely, SqliteDialect } from 'kysely';
-import { SETTINGS_KEYS, encrypt, usesCurrentKdf, type Database } from '@ownshell/core';
+import { MongoClient } from 'mongodb';
+import {
+  SETTINGS_KEYS,
+  encrypt,
+  generateRecoveryKey,
+  hashRecoveryKey,
+  usesCurrentKdf,
+  type Database,
+} from '@ownshell/core';
 import { runIncrementalMigrations } from '../electron/db/incremental-migrations';
 import { restrictDatabaseFiles } from '../electron/db/file-permissions';
-import { BackupManager, parseVaultJson, readVaultFile } from '../electron/backup/backup-manager';
+import {
+  BACKUP_LIMITS,
+  BackupManager,
+  parseVaultJson,
+  readVaultFile,
+  writeVaultFile,
+} from '../electron/backup/backup-manager';
 import { VAULT_MAGIC } from '../electron/backup/types';
-import { splitUriCredentials } from '../electron/db-explorer/connection/uri-credentials';
+import {
+  applyUriCredentials,
+  assertNoSecretUriOptions,
+  splitUriCredentials,
+} from '../electron/db-explorer/connection/uri-credentials';
+import { MongoDBAdapter } from '../electron/db-explorer/adapters/mongodb-adapter';
 import { cryptoManager } from '../electron/security/crypto';
 
 // better-sqlite3 is built for Electron's ABI, so the tests run Kysely on node:sqlite.
@@ -149,7 +168,7 @@ test('backups use the new scrypt cost and 2.2.0 backups stay importable', async 
 
 test('a decompression bomb or oversized backup is rejected without crashing', async () => {
   const manager = new BackupManager(db);
-  const limits = { maxFileBytes: 1024 * 1024, maxJsonBytes: 1024 * 1024 };
+  const limits = { ...BACKUP_LIMITS, maxFileBytes: 1024 * 1024, maxJsonBytes: 1024 * 1024 };
   // ~16 KB of gzip that inflates to 16 MB.
   const bomb = legacyBackup('pw', gzipSync(Buffer.alloc(16 * 1024 * 1024, 0x20)));
   assert.ok(bomb.length < 64 * 1024);
@@ -170,16 +189,19 @@ test('connection URI credentials are split off, including multi-host URIs', () =
     uri: 'mongodb://h1:27017,h2:27017/app?replicaSet=rs',
     username: 'admin',
     password: 's3cr@t',
+    secretOptions: [],
   });
   assert.deepEqual(splitUriCredentials('mongodb+srv://user@cluster.example/db'), {
     uri: 'mongodb+srv://cluster.example/db',
     username: 'user',
     password: null,
+    secretOptions: [],
   });
   assert.deepEqual(splitUriCredentials('mongodb://h/db?appName=me@x'), {
     uri: 'mongodb://h/db?appName=me@x',
     username: null,
     password: null,
+    secretOptions: [],
   });
 });
 
@@ -237,4 +259,162 @@ test('the vault database, its WAL files and the data directory are owner-only', 
   assert.equal(mode(dir), 0o700);
   assert.equal(mode(dbPath), 0o600);
   assert.equal(mode(`${dbPath}-wal`), 0o600);
+});
+
+test('a backup is read through one descriptor with a hard cap, not trusting the size it reported', { skip: process.platform === 'win32' }, async () => {
+  const limits = { ...BACKUP_LIMITS, maxFileBytes: 64 * 1024 };
+  // stat() reports size 0 for /dev/zero: only a capped read through the descriptor stops it.
+  await assert.rejects(readVaultFile('/dev/zero', limits), (error: Error & { i18nKey?: string }) => {
+    assert.equal(error.i18nKey, 'backup.tooLarge');
+    return true;
+  });
+  const dir = mkdtempSync(path.join(tmpdir(), 'ownshell-backup-'));
+  const exact = path.join(dir, 'exact.ownshell-vault');
+  writeFileSync(exact, Buffer.alloc(limits.maxFileBytes, 7));
+  assert.equal((await readVaultFile(exact, limits)).length, limits.maxFileBytes);
+});
+
+test('a backup with too many entries is refused with a translatable error', async () => {
+  const manager = new BackupManager(db);
+  const limits = { ...BACKUP_LIMITS, maxListItems: 3, maxTotalItems: 5 };
+  const host = (id: string) => ({ id, label: id, hostname: 'h', port: 22, username: 'u', auth_type: 'password', key_id: null, created_at: t, updated_at: t, password: null });
+  const tooManyItems = (error: Error & { i18nKey?: string; i18nParams?: Record<string, number> }) => {
+    assert.equal(error.i18nKey, 'backup.tooManyItems');
+    assert.deepEqual(error.i18nParams, { maxListItems: 3, maxTotalItems: 5 });
+    return true;
+  };
+  const backupOf = (vault: object) => legacyBackup('pw', gzipSync(JSON.stringify(vault)));
+
+  // One list over the cap.
+  await assert.rejects(manager.decryptVault(backupOf({ ...minimalVault, hosts: ['a', 'b', 'c', 'd'].map(host) }), 'pw', limits), tooManyItems);
+  // Lists within the cap, the total over it; nested lists (environment variables) count too.
+  const variables = [{ key: 'A', value: '1' }, { key: 'B', value: '2' }, { key: 'C', value: '3' }];
+  const environment = { id: 'env', name: 'env', variables, created_at: t, updated_at: t };
+  await assert.rejects(
+    manager.decryptVault(backupOf({ ...minimalVault, hosts: ['a', 'b'].map(host), vaultEnvironments: [environment] }), 'pw', limits),
+    tooManyItems
+  );
+  assert.throws(() => parseVaultJson(JSON.stringify({ ...minimalVault, snippets: [1, 2, 3, 4] }), limits), tooManyItems);
+  assert.equal((await manager.decryptVault(backupOf({ ...minimalVault, hosts: ['a', 'b', 'c'].map(host) }), 'pw', limits)).hosts.length, 3);
+});
+
+test('an exported backup that overwrites an existing file becomes owner-only', { skip: process.platform === 'win32' }, async () => {
+  const file = path.join(mkdtempSync(path.join(tmpdir(), 'ownshell-export-')), 'backup.ownshell-vault');
+  writeFileSync(file, 'older, longer contents', { mode: 0o644 });
+  chmodSync(file, 0o644);
+  await writeVaultFile(file, Buffer.from('new'));
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+  assert.equal(readFileSync(file, 'utf8'), 'new');
+});
+
+test('a legacy unlock cannot overwrite a recovery reset that runs at the same time, and a lock wins over a running unlock', async () => {
+  const { db: raceDb } = createTestDb();
+  cryptoManager.init(raceDb);
+  try {
+    const salt = randomBytes(32);
+    const hashSalt = randomBytes(16);
+    const legacyKey = pbkdf2Sync('old-pw', salt, 100_000, 32, 'sha256');
+    const recoveryKey = generateRecoveryKey();
+    for (const [key, value] of [
+      [SETTINGS_KEYS.MASTER_KEY_SALT, salt.toString('hex')],
+      [SETTINGS_KEYS.MASTER_PASSWORD_HASH, `${hashSalt.toString('hex')}$${scryptSync('old-pw', hashSalt, 64).toString('hex')}`],
+      [SETTINGS_KEYS.RECOVERY_KEY_HASH, hashRecoveryKey(recoveryKey)],
+    ]) {
+      await raceDb.insertInto('app_settings').values({ key, value, updated_at: t }).execute();
+    }
+    await raceDb.insertInto('vault_credentials').values({
+      id: 'cred', title: 'Old', username: null, password_encrypted: encrypt('legacy-secret', legacyKey),
+      url: null, notes: null, tags: null, favorite: 0, created_at: t, updated_at: t, last_used_at: null,
+    }).execute();
+
+    // The legacy unlock starts first and spends longest in its KDF upgrade; the reset commits meanwhile.
+    const [unlocked, reset] = await Promise.all([
+      cryptoManager.unlock('old-pw'),
+      cryptoManager.resetWithRecoveryKey(recoveryKey, 'new-pw'),
+    ]);
+    assert.equal(unlocked, true);
+    assert.equal(reset.success, true);
+
+    // The reset is what is stored: the new password opens it, the old one does not.
+    cryptoManager.lock();
+    assert.equal(await cryptoManager.unlock('old-pw'), false);
+    assert.equal(await cryptoManager.unlock('new-pw'), true);
+    const row = await raceDb.selectFrom('vault_credentials').selectAll().executeTakeFirstOrThrow();
+    assert.equal(cryptoManager.decryptData(row.password_encrypted), '');
+    cryptoManager.lock();
+
+    // Locked while the unlock is deriving its key: the app stays locked.
+    const pending = cryptoManager.unlock('new-pw');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    cryptoManager.lock();
+    await assert.rejects(pending, /locked while unlocking/);
+    assert.equal(cryptoManager.isUnlocked(), false);
+  } finally {
+    cryptoManager.lock();
+    cryptoManager.init(db);
+  }
+});
+
+test('Mongo connection strings: secret options are removed, credentials go back into multi-host and srv URIs', () => {
+  const split = splitUriCredentials(
+    'mongodb://admin:pw-secret@h1:27017,h2:27017/app?replicaSet=rs&tlsCertificateKeyFilePassword=kp-secret&proxyHost=px&proxyPassword=pp-secret&authMechanismProperties=SERVICE_NAME:mongo,AWS_SESSION_TOKEN:tok-secret'
+  );
+  assert.deepEqual(split.secretOptions, ['proxyPassword', 'tlsCertificateKeyFilePassword', 'authMechanismProperties.AWS_SESSION_TOKEN']);
+  assert.ok(!split.uri.includes('-secret'), split.uri);
+  assert.match(split.uri, /^mongodb:\/\/h1:27017,h2:27017\/app\?/);
+  assert.match(decodeURIComponent(split.uri), /authMechanismProperties=SERVICE_NAME:mongo(&|$)/);
+  assert.throws(() => assertNoSecretUriOptions(split), /proxyPassword.*cannot be saved/);
+  assert.doesNotThrow(() => assertNoSecretUriOptions(splitUriCredentials('mongodb://u:p@h/db')));
+
+  const srv = new URL(applyUriCredentials('mongodb+srv://cluster.example/db?retryWrites=true', 'u@x', 'p%:/@'));
+  assert.equal(decodeURIComponent(srv.username), 'u@x');
+  assert.equal(decodeURIComponent(srv.password), 'p%:/@');
+  assert.equal(srv.host, 'cluster.example');
+  // Credentials already in the URI win.
+  assert.equal(applyUriCredentials('mongodb://a:b@h1,h2/db', 'c', 'd'), 'mongodb://a:b@h1,h2/db');
+});
+
+test('a restored multi-host Mongo profile gets its credentials back and parses in the driver', async () => {
+  assert.equal(await cryptoManager.unlock('old-master'), true);
+  const vault = parseVaultJson(JSON.stringify({
+    ...minimalVault,
+    dbConnections: [{
+      id: 'mongo-rs', name: 'rs', type: 'mongodb', host: null, port: null, database: 'app', username: null, password: null,
+      connection_mode: 'local', ssh_host_id: null, ssh_tunnel_enabled: 0, ssl_enabled: 0, color: null,
+      connection_uri: 'mongodb://admin:p%40ss%2F1@h1:27017,h2:27018/app?replicaSet=rs&authSource=admin', created_at: t, updated_at: t,
+    }],
+  }));
+  await new BackupManager(db).restoreVault(vault);
+  const row = await db.selectFrom('db_connections').selectAll().where('id', '=', 'mongo-rs').executeTakeFirstOrThrow();
+  assert.equal(row.connection_uri, 'mongodb://h1:27017,h2:27018/app?replicaSet=rs&authSource=admin');
+
+  const adapter = new MongoDBAdapter({
+    connectionUri: row.connection_uri!,
+    username: row.username!,
+    password: cryptoManager.decryptData(row.password_encrypted!),
+    database: 'app',
+  });
+  const uri = (adapter as unknown as { buildConnectionUri(): string }).buildConnectionUri();
+  const client = new MongoClient(uri);
+  assert.equal(client.options.credentials?.username, 'admin');
+  assert.equal(client.options.credentials?.password, 'p@ss/1');
+  assert.deepEqual(client.options.hosts.map(String), ['h1:27017', 'h2:27018']);
+  assert.equal(client.options.replicaSet, 'rs');
+  await client.close();
+  cryptoManager.lock();
+});
+
+test('one database file that cannot be restricted is reported and does not stop the others', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () => {
+  const dir = path.join(mkdtempSync(path.join(tmpdir(), 'ownshell-perm-')), 'userData');
+  const dbPath = path.join(dir, 'ownshell.db');
+  assert.deepEqual(restrictDatabaseFiles(dir, dbPath), []);
+  // A journal the user does not own (root-owned, world-readable): chmod fails with EPERM.
+  symlinkSync('/etc/hosts', `${dbPath}-journal`);
+  chmodSync(dbPath, 0o644);
+  chmodSync(dir, 0o755);
+  const exposed = restrictDatabaseFiles(dir, dbPath);
+  assert.equal(exposed.length, 1);
+  assert.match(exposed[0], /ownshell\.db-journal \(EPERM\)/);
+  assert.equal(statSync(dbPath).mode & 0o777, 0o600);
+  assert.equal(statSync(dir).mode & 0o777, 0o700);
 });

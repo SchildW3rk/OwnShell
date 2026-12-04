@@ -5,6 +5,7 @@
  */
 
 import { create } from 'zustand';
+import { queryClient } from '../lib/queryClient';
 
 const isDev = process.env.NODE_ENV === 'development';
 
@@ -133,6 +134,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   lock: async () => {
     try {
       await window.electronAPI.crypto.lock();
+      queryClient.clear();
       set({ isLocked: true });
     } catch (error) {
       console.error('Failed to lock:', error);
@@ -173,5 +175,6 @@ window.electronAPI.crypto.onAutoLocked((reason) => {
   if (isDev) console.log('Auto-locked:', reason);
   const { isSetup } = useAuthStore.getState();
   if (!isSetup) return;
+  queryClient.clear();
   useAuthStore.setState({ isLocked: true });
 });

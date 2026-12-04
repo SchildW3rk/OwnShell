@@ -38,7 +38,7 @@ export interface CachedToken {
 
 export interface TokenStore {
   get(ownerKey: string): Promise<CachedToken | undefined>;
-  save(ownerKey: string, token: CachedToken): Promise<void>;
+  save(ownerKey: string, token: CachedToken, signal?: AbortSignal): Promise<void>;
 }
 
 export const LOOPBACK_TIMEOUT_MS = 5 * 60 * 1000;
@@ -69,8 +69,8 @@ export function pkceChallenge(verifier: string): string {
 }
 
 /** Identifies the config a cached token was issued for; secrets are not part of it. */
-export function tokenFingerprint(config: ResolvedOAuth): string {
-  const parts = [config.grantType, config.tokenUrl, config.authUrl, config.clientId, config.scopes, config.audience];
+export function tokenFingerprint(config: ResolvedOAuth, resourceOrigin?: string): string {
+  const parts = [config.grantType, config.tokenUrl, config.authUrl, config.clientId, config.scopes, config.audience, resourceOrigin];
   return createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 }
 
@@ -268,6 +268,7 @@ export interface ObtainOptions {
   store: TokenStore;
   /** Cache key ('request:<id>' / 'collection:<id>'); without one nothing is cached. */
   ownerKey?: string;
+  resourceOrigin?: string;
   /** Skip the cache ("Get new token"). */
   force?: boolean;
   /** Allowed to open the browser (manual "Get new token" only, never on send). */
@@ -286,6 +287,29 @@ interface Flight {
 
 /** Token acquisitions in progress by owner + config, so parallel sends refresh only once. */
 const inFlight = new Map<string, Flight>();
+const ownerAcquisitions = new Map<string, Set<AbortController>>();
+
+export function invalidateOAuthAcquisitions(ownerKey: string): void {
+  for (const controller of ownerAcquisitions.get(ownerKey) ?? []) controller.abort();
+  for (const key of inFlight.keys()) {
+    if (key.startsWith(`${ownerKey}\n`)) inFlight.delete(key);
+  }
+}
+
+async function acquireForOwner(config: ResolvedOAuth, options: ObtainOptions, signal: AbortSignal): Promise<string> {
+  const { ownerKey } = options;
+  if (!ownerKey) return acquireToken(config, options, signal);
+  const controller = new AbortController();
+  const acquisitions = ownerAcquisitions.get(ownerKey) ?? new Set<AbortController>();
+  ownerAcquisitions.set(ownerKey, acquisitions);
+  acquisitions.add(controller);
+  try {
+    return await acquireToken(config, options, AbortSignal.any([signal, controller.signal]));
+  } finally {
+    acquisitions.delete(controller);
+    if (!acquisitions.size) ownerAcquisitions.delete(ownerKey);
+  }
+}
 let oauthSession = new AbortController();
 
 export function cancelOAuthRequests(): void {
@@ -299,15 +323,15 @@ export async function obtainAccessToken(config: ResolvedOAuth, options: ObtainOp
   const sessionSignal = oauthSession.signal;
   const callerSignal = options.signal ? AbortSignal.any([options.signal, sessionSignal]) : sessionSignal;
   // "Get new token" may open the browser and is never shared with sends.
-  if (!options.ownerKey || options.force) return acquireToken(config, options, callerSignal);
-  const key = `${options.ownerKey}\n${tokenFingerprint(config)}`;
+  if (!options.ownerKey || options.force) return acquireForOwner(config, options, callerSignal);
+  const key = `${options.ownerKey}\n${tokenFingerprint(config, options.resourceOrigin)}`;
   let flight = inFlight.get(key);
   if (!flight) {
     const controller = new AbortController();
     const created: Flight = {
       controller,
       waiters: 0,
-      promise: acquireToken(config, options, AbortSignal.any([controller.signal, sessionSignal])).finally(() => {
+      promise: acquireForOwner(config, options, AbortSignal.any([controller.signal, sessionSignal])).finally(() => {
         if (inFlight.get(key) === created) inFlight.delete(key);
       }),
     };
@@ -339,7 +363,7 @@ function joinFlight(key: string, flight: Flight, signal: AbortSignal | undefined
 async function acquireToken(config: ResolvedOAuth, options: ObtainOptions, signal?: AbortSignal): Promise<string> {
   const now = options.now ?? Date.now;
   const fetchImpl = options.fetch ?? fetch;
-  const fingerprint = tokenFingerprint(config);
+  const fingerprint = tokenFingerprint(config, options.resourceOrigin);
   const cached = options.ownerKey && !options.force ? await options.store.get(options.ownerKey) : undefined;
   if (signal?.aborted) throw cancelled();
   const current = cached?.fingerprint === fingerprint ? cached : undefined;
@@ -356,7 +380,8 @@ async function acquireToken(config: ResolvedOAuth, options: ObtainOptions, signa
         // RFC 6749 §6: the server may keep the old refresh token valid without returning it.
         refreshToken: token.refresh_token ?? previousRefresh,
         expiresAt: token.expires_in ? now() + token.expires_in * 1000 : null,
-      });
+      }, signal);
+      if (signal?.aborted) throw cancelled();
     }
     return token.access_token;
   };
@@ -505,6 +530,10 @@ export function retainsStoredSecret(field: SecretField, previous: string, input?
   const stored = parseObject(previous);
   return typeof parseObject(input)[field] !== 'string' &&
     (typeof stored[encryptedKey(field)] === 'string' || isPlainSecret(stored[field]));
+}
+
+export function authSecretUsesVariables(value: unknown): value is string {
+  return typeof value === 'string' && /\{\{[^}]+\}\}/.test(value);
 }
 
 export function assertRetainedOAuthEndpoints(previous: string, input: string): void {

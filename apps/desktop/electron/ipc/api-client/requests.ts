@@ -10,9 +10,9 @@ import type {
 import type { IpcMainInvokeEvent } from 'electron';
 import type { Kysely } from 'kysely';
 import { v4 as uuidv4 } from 'uuid';
-import { assertRetainedOAuthEndpoints, assertSecureOAuthUrls, AUTH_SECRET_FIELDS, retainsStoredSecret, publicAuthConfig, storedAuthConfig } from '../../http/oauth';
+import { assertRetainedOAuthEndpoints, assertSecureOAuthUrls, AUTH_SECRET_FIELDS, invalidateOAuthAcquisitions, retainsStoredSecret, publicAuthConfig, storedAuthConfig } from '../../http/oauth';
 import { ApiRequestError, resolveAuth } from '../../http/prepare-request';
-import { confirmAuthDestination, hasStoredAuth, loadCollectionChain, savedRequestOrigin } from './request-context';
+import { confirmAuthDestination, confirmVariableAuth, hasStoredAuth, loadCollectionChain, savedRequestOrigin } from './request-context';
 import { logger } from '../../logger';
 import { encryptLegacyAuthSecrets, encryptSecret } from './oauth';
 import { safeHandle, safeHandleArgs } from '../safe-ipc';
@@ -197,6 +197,7 @@ async function handleCreateRequest(
     };
 
     await confirmInheritedAuth(db, request.auth_type, request.collection_id, request.url);
+    await confirmVariableAuth(db, request.auth_type, data.auth_config ?? request.auth_config, savedRequestOrigin(request.url));
     await db.insertInto('api_requests').values(request).execute();
 
     logger.info('API request created', {
@@ -243,8 +244,21 @@ async function handleUpdateRequest(
 
     if (existing) {
       const next = { ...existing, ...update };
-      if (destinationChanged || next.collection_id !== existing.collection_id || next.auth_type !== existing.auth_type) {
+      const authOwnerChanged = next.collection_id !== existing.collection_id || next.auth_type !== existing.auth_type;
+      if (destinationChanged || authOwnerChanged) {
         await confirmInheritedAuth(db, authType, next.collection_id, next.url);
+        const previousChain = existing.auth_type === 'inherit'
+          ? await loadCollectionChain(db, existing.collection_id) : [];
+        const { type, sourceId } = resolveAuth(existing.auth_type, existing.auth_config, previousChain);
+        if (type === 'oauth2') {
+          const key = sourceId ? `collection:${sourceId}` : `request:${id}`;
+          invalidateOAuthAcquisitions(key);
+          await db.deleteFrom('api_oauth_tokens').where('owner_key', '=', key).execute();
+        }
+      }
+      if (destinationChanged || authOwnerChanged ||
+          (update.auth_config !== undefined && next.auth_config !== existing.auth_config)) {
+        await confirmVariableAuth(db, authType, data.auth_config ?? next.auth_config, savedRequestOrigin(next.url));
       }
     }
 

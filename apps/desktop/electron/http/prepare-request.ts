@@ -103,7 +103,7 @@ export interface PrepareContext {
    * the auth came from (undefined: the request's own). Undefined result: the
    * `{{oauthAccessToken}}` placeholder is kept (export without a cached token).
    */
-  oauthToken?: (config: ResolvedOAuth, sourceId: string | undefined) => Promise<string | undefined>;
+  oauthToken?: (config: ResolvedOAuth, sourceId: string | undefined, url: string) => Promise<string | undefined>;
   /** Must not return more than `maxBytes` bytes (throw BODY_TOO_LARGE instead). */
   loadFile: (filePath: string, maxBytes: number) => Promise<LoadedFile>;
   boundary?: string;
@@ -435,7 +435,7 @@ async function assembleRequest(
       };
       // Never ask the token endpoint with an unresolved {{variable}}.
       throwIfMissing();
-      const token = context.oauthToken ? await context.oauthToken(resolved, auth.sourceId) : undefined;
+      const token = context.oauthToken ? await context.oauthToken(resolved, auth.sourceId, urlText) : undefined;
       headers['Authorization'] = `${prefix} ${token ?? '{{oauthAccessToken}}'}`;
       break;
     }

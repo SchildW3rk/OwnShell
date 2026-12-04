@@ -70,3 +70,23 @@ test('DB error logging keeps codes and drops the message that can quote user dat
   assert.deepEqual(meta, { name: 'Error', code: 'ER_TRUNCATED_WRONG_VALUE_FOR_FIELD', errno: '1366', sqlState: 'HY000' });
   assert.ok(!JSON.stringify(meta).includes('actual-secret'));
 });
+
+test('read-only profile: main refuses the raw database shell, whatever the renderer sends', async () => {
+  const { buildShellLaunch } = await import('../electron/ipc/database-explorer/connections');
+  for (const type of ['postgres', 'mysql', 'redis', 'sqlite', 'mongodb'] as const) {
+    const launch = buildShellLaunch({
+      id: 'c1',
+      name: 'prod',
+      type,
+      host: '127.0.0.1',
+      port: 5432,
+      database: 'app',
+      username: 'admin',
+      file_path: '/tmp/x.db',
+      connection_mode: 'direct',
+      read_only: 1,
+    } as unknown as Parameters<typeof buildShellLaunch>[0]);
+    assert.equal(launch.shell, null, type);
+    assert.equal(launch.reason, 'read-only', type);
+  }
+});

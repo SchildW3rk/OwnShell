@@ -1,4 +1,10 @@
 {
+  "privateDestination": {
+    "s3": "Darf diese gespeicherte S3-Verbindung auf eine private Netzwerkadresse zugreifen?",
+    "mongodb": "Darf dieser MongoDB-Test über die angegebene private Netzwerkadresse oder SSH-Route verbinden?",
+    "cancel": "Abbrechen",
+    "allow": "Erlauben"
+  },
   "app": {
     "name": "OwnShell",
     "tagline": "Datenschutz-orientierter SSH & S3 Client"
@@ -1322,6 +1328,7 @@
     "importTooLarge": "Die Importdatei ist zu groß (max. {{fileMb}} MB Datei, {{sqlMb}} MB SQL).",
     "importStatementRejected": "Import abgelehnt: {{statement}}-Anweisungen sind in einem SQL-Import nicht erlaubt.",
     "importClientCommandRejected": "Import abgelehnt: Zeile {{line}} enthält einen Client-Befehl (etwa \\! oder system) oder ein anderes Konstrukt, das in einem importierten Dump nicht erlaubt ist. Es wurde nichts importiert.",
+    "importLineTooLong": "Import abgelehnt: Zeile {{line}} ist länger als {{mb}} MB. Es wurde nichts importiert.",
     "connectionErrors": {
       "MYSQL_TLS_IP_HOST": "Die MySQL-Zertifikatsprüfung braucht den Hostnamen des Servers, keine IP-Adresse. Trag den Namen aus dem Zertifikat ein oder wähle „Erforderlich, nicht prüfen“.",
       "CONNECTION_REFUSED": "Verbindung abgelehnt. Prüfe, ob der Datenbankserver läuft und erreichbar ist.",
@@ -1341,6 +1348,7 @@
     "exportFailed": "Export fehlgeschlagen",
     "importFailed": "Import fehlgeschlagen",
     "tooLarge": "Backup ist zu groß (Limit: {{fileMb}} MB Datei, {{dataMb}} MB Daten)",
+    "tooManyItems": "Backup hat zu viele Einträge (Limit: {{maxListItems}} pro Liste, {{maxTotalItems}} insgesamt)",
     "importWarning":"ACHTUNG: Dies ersetzt ALLE deine aktuellen Daten!\n\nFortfahren?",
     "importSuccess": "Importiert: {{hosts}} Hosts, {{keys}} Schlüssel, {{tunnels}} Tunnel, {{snippets}} Snippets, {{s3Connections}} S3-Verbindungen, {{vaultCredentials}} Zugangsdaten, {{vaultEnvironments}} Umgebungen, {{dbConnections}} Datenbankverbindungen, {{projects}} Projekte, {{apiCollections}} API-Collections, {{apiRequests}} API-Anfragen"
   },
@@ -1425,6 +1433,7 @@
     "confirmAuthDestination": {
       "message": "Gespeicherte API-Zugangsdaten für dieses Ziel zulassen?",
       "messageForFolder": "Dürfen Anfragen in diesem Ordner die gespeicherten API-Zugangsdaten verwenden?",
+      "messageForImport": "Dürfen Anfragen aus diesem Import gespeicherte Variablen zur API-Authentifizierung verwenden?",
       "cancel": "Abbrechen",
       "allow": "Zulassen",
       "cancelled": "Die Verwendung gespeicherter API-Zugangsdaten wurde abgebrochen."

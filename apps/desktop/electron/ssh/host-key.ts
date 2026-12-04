@@ -5,6 +5,17 @@
  */
 
 import { createHash } from 'crypto';
+import type { EventEmitter } from 'events';
+
+/** How long the user has to answer a host key prompt (OpenSSH's default LoginGraceTime). */
+export const HOST_KEY_PROMPT_TIMEOUT_MS = 120_000;
+
+export interface HostKeyClaimContext {
+  /** "host:port" this handshake connects to. */
+  address: string;
+  /** Aborted when the handshake ends before the user answered: close the prompt, store nothing. */
+  signal: AbortSignal;
+}
 
 export interface HostKeyCheck {
   hostId: string;
@@ -18,7 +29,9 @@ export interface HostKeyCheck {
    * before credentials are sent, so of two concurrent first connections only the first key is
    * trusted. Not cloneable: stripped before postMessage.
    */
-  claim?: (fingerprint: string) => Promise<string | null>;
+  claim?: (fingerprint: string, context: HostKeyClaimContext) => Promise<string | null>;
+  /** Set while `claim` waits for the user; handshake deadlines wait for it. Not cloneable. */
+  pending?: { abort: AbortController; ended: Promise<void> };
 }
 
 export type HostKeyDecision = 'trust-new' | 'match' | 'mismatch';
@@ -34,11 +47,88 @@ export function decideHostKey(expected: string | null, seen: string): HostKeyDec
 }
 
 /**
+ * Runs `check.claim` for this handshake. Resolves null (nothing trusted) when the claim fails or
+ * the handshake ended first (`cancelHostKeyClaim`).
+ */
+export async function runHostKeyClaim(
+  check: HostKeyCheck,
+  fingerprint: string,
+  address: string
+): Promise<string | null> {
+  if (!check.claim) return null;
+  const abort = new AbortController();
+  let ended!: () => void;
+  check.pending = { abort, ended: new Promise<void>((resolve) => (ended = resolve)) };
+  try {
+    const stored = await check.claim(fingerprint, { address, signal: abort.signal });
+    return abort.signal.aborted ? null : stored;
+  } catch {
+    return null;
+  } finally {
+    check.pending = undefined;
+    ended();
+  }
+}
+
+/** The handshake is over: closes its open prompt (if any), so a late answer stores nothing. */
+export function cancelHostKeyClaim(check: HostKeyCheck | undefined): void {
+  check?.pending?.abort.abort();
+}
+
+/**
+ * Connection deadline that does not run out while the user is asked about the host key: it
+ * restarts with the full time once the prompt is answered. Returns a stop function.
+ */
+export function handshakeDeadline(check: HostKeyCheck, ms: number, onTimeout: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false;
+  const arm = () => {
+    if (stopped) return;
+    timer = setTimeout(() => {
+      if (check.pending) void check.pending.ended.then(arm);
+      else if (!stopped) {
+        stopped = true;
+        onTimeout();
+      }
+    }, ms);
+  };
+  arm();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
+}
+
+/**
+ * Deadline for an ssh2 client handshake (see handshakeDeadline). Stops on 'ready'; when the
+ * client errors, closes or times out first, a pending host key prompt is closed.
+ */
+export function watchHandshake(
+  client: EventEmitter,
+  check: HostKeyCheck,
+  ms: number,
+  onTimeout: () => void
+): () => void {
+  const stop = handshakeDeadline(check, ms, () => {
+    cancelHostKeyClaim(check);
+    onTimeout();
+  });
+  const fail = () => {
+    stop();
+    cancelHostKeyClaim(check);
+  };
+  client.once('ready', stop);
+  client.once('error', fail);
+  client.once('close', fail);
+  return fail;
+}
+
+/**
  * ssh2 `hostVerifier` (async form): refuses a changed key; an unknown key is only accepted once
  * `claim` has stored it (after the user confirmed it), and refused when there is no `claim`, the
- * user declines or storing fails.
+ * user declines, the handshake ended meanwhile or storing fails.
  */
-export function createHostVerifier(check: HostKeyCheck) {
+export function createHostVerifier(check: HostKeyCheck, address: string) {
   return (key: Buffer, verify: (valid: boolean) => void): void => {
     const seen = hostKeyFingerprint(key);
     check.seen = seen;
@@ -46,13 +136,10 @@ export function createHostVerifier(check: HostKeyCheck) {
       verify(check.expected !== null && check.expected === seen);
       return;
     }
-    check.claim(seen).then(
-      (stored) => {
-        check.expected = stored;
-        verify(stored === seen);
-      },
-      () => verify(false)
-    );
+    void runHostKeyClaim(check, seen, address).then((stored) => {
+      check.expected = stored;
+      verify(stored === seen);
+    });
   };
 }
 

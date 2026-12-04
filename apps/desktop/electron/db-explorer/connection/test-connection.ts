@@ -1,7 +1,17 @@
+import dns from 'node:dns/promises';
+import { isIP, type LookupFunction } from 'node:net';
+import { MongoClient, type MongoClientOptions } from 'mongodb';
+import { ConnectionString } from 'mongodb-connection-string-url';
+import { confirmPrivateDestination } from '../../ipc/s3/private-destination';
+import { findSessionByHostId, getSSHClient } from '../../ipc/ssh';
+import { destinationKind, endpointHostname, resolveDestination } from '../../s3/endpoint';
+import { cryptoManager } from '../../security/crypto';
 import { logger } from '../../logger';
 import { sshSessionManager } from '../../ssh/session-manager';
 import { createNetworkAdapter, type NetworkAdapterConfig } from './adapter-factory';
 import { describeConnectionError } from './errors';
+import { buildTlsOptions } from './tls-options';
+import { applyUriCredentials } from './uri-credentials';
 import { setupDatabaseTunnel, stopDatabaseTunnel } from './tunnel';
 import type { AnyAdapter, TestConnectionConfig } from './types';
 
@@ -11,6 +21,15 @@ import type { AnyAdapter, TestConnectionConfig } from './types';
 export async function testDatabaseConnection(
   config: TestConnectionConfig
 ): Promise<{ success: boolean; error?: string; code?: string }> {
+  if (config.type === 'mongodb') {
+    try {
+      return { success: await testMongoConnection(config) };
+    } catch {
+      logger.warn('MongoDB connection test failed');
+      return { success: false };
+    }
+  }
+
   let adapter: AnyAdapter | null = null;
   let tunnelResult:
     | { tunnelId: string; sshSessionId: string; autoCreatedSshSession: boolean; localPort: number }
@@ -78,4 +97,163 @@ export async function testDatabaseConnection(
 
 function shouldUseSshTunnel(config: TestConnectionConfig): boolean {
   return config.connectionMode === 'ssh' || config.sshTunnelEnabled === true;
+}
+
+function mongoAuthority(host: string, port: number): string {
+  return `${isIP(host) === 6 ? `[${host}]` : host}:${port}`;
+}
+
+function mongoProbeUri(config: TestConnectionConfig): ConnectionString {
+  if (!shouldUseSshTunnel(config) && config.connectionUri) {
+    return new ConnectionString(applyUriCredentials(config.connectionUri, config.username, config.password));
+  }
+
+  // Reject URI delimiters in a standalone host field before building a URI.
+  const host = config.host.replace(/^\[|\]$/g, '');
+  if (!isIP(host) && !/^[a-z0-9._-]+$/i.test(host)) throw new Error('Invalid MongoDB target');
+  const uri = new ConnectionString(`mongodb://${mongoAuthority(host, config.port)}/${encodeURIComponent(config.database ?? '')}`);
+  if (config.username) uri.username = encodeURIComponent(config.username);
+  if (config.username && config.password) uri.password = encodeURIComponent(config.password);
+  if (config.username) uri.searchParams.set('authSource', config.authDatabase || 'admin');
+  if (config.replicaSet) uri.searchParams.set('replicaSet', config.replicaSet);
+  if (config.readPreference) uri.searchParams.set('readPreference', config.readPreference);
+  return uri;
+}
+
+async function resolveMongoSeeds(uri: ConnectionString): Promise<string[]> {
+  if (!uri.isSRV) return uri.hosts;
+  const host = uri.hosts[0].toLowerCase().replace(/\.$/, '');
+  const service = uri.searchParams.get('srvServiceName') ?? 'mongodb';
+  if (!/^[a-z0-9-]+$/i.test(service)) throw new Error('Invalid MongoDB SRV service');
+  const [records, txtRecords] = await Promise.all([
+    dns.resolveSrv(`_${service}._tcp.${host}`),
+    dns.resolveTxt(host).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENODATA' || error.code === 'ENOTFOUND') return [];
+      throw error;
+    }),
+  ]);
+
+  const labels = host.split('.');
+  const domain = labels.length < 3 ? host : labels.slice(1).join('.');
+  const seeds = records.map(({ name, port }) => {
+    const target = name.toLowerCase().replace(/\.$/, '');
+    if (!/^[a-z0-9.-]+$/.test(target) || !target.endsWith(`.${domain}`) || target === host && labels.length < 3) {
+      throw new Error('Invalid MongoDB SRV target');
+    }
+    return mongoAuthority(target, port);
+  });
+
+  if (txtRecords.length > 1) throw new Error('Invalid MongoDB TXT configuration');
+  for (const [option, value] of new URLSearchParams(txtRecords[0]?.join(''))) {
+    if (!['authSource', 'replicaSet', 'loadBalanced'].includes(option) || !value) {
+      throw new Error('Invalid MongoDB TXT option');
+    }
+    if (!uri.searchParams.has(option)) uri.searchParams.set(option, value);
+  }
+  if (!uri.searchParams.has('tls') && !uri.searchParams.has('ssl')) uri.searchParams.set('tls', 'true');
+  uri.searchParams.delete('srvServiceName');
+  uri.searchParams.delete('srvMaxHosts');
+  return seeds;
+}
+
+export async function prepareMongoProbes(config: TestConnectionConfig) {
+  const uri = mongoProbeUri(config);
+  for (const [name, value] of uri.searchParams) {
+    if (/^(proxy|tls.*file|authmechanismproperties)/i.test(name) ||
+        (name.toLowerCase() === 'authmechanism' && !/^(DEFAULT|SCRAM-SHA-(1|256)|PLAIN|MONGODB-X509)$/i.test(value))) {
+      throw new Error('Unsupported MongoDB probe option');
+    }
+  }
+
+  const seeds = await resolveMongoSeeds(uri);
+  if (!seeds.length || seeds.length > 20) throw new Error('Invalid MongoDB seed list');
+  if (uri.searchParams.get('loadBalanced') === 'true' && seeds.length !== 1) {
+    throw new Error('Invalid MongoDB load-balanced seed list');
+  }
+  return Promise.all(seeds.map(async (seed) => {
+    // WHATWG HTTP authority parsing canonicalizes numeric aliases and IPv6.
+    if (!/^(?:\[[0-9a-f:.]+\]|[a-z0-9._-]+)(?::[0-9]+)?$/i.test(seed)) throw new Error('Invalid MongoDB seed');
+    const target = new URL(`http://${seed}`);
+    const host = endpointHostname(target);
+    // Keep an explicit :80, which the URL parser strips as its default.
+    const port = Number(/:(\d+)$/.exec(seed)?.[1] ?? 27017);
+    if (!port) throw new Error('Invalid MongoDB port');
+    const addresses = await resolveDestination(host);
+    const lookup: LookupFunction = (hostname, options, callback) => {
+      const matching = hostname === host ? addresses.filter(({ family }) => !options.family || family === options.family) : [];
+      if (!matching.length) callback(new Error('Invalid MongoDB lookup'), '', 0);
+      else if (options.all) callback(null, matching);
+      else callback(null, matching[0].address, matching[0].family);
+    };
+    const direct = new ConnectionString(uri.toString().replace(/^mongodb\+srv:/i, 'mongodb:'));
+    direct.hosts = [mongoAuthority(host, port)];
+    // The driver's lookup hook cannot intercept discovered IP literals. Restrict
+    // this probe to its validated seed. A load balancer already uses one server.
+    direct.searchParams.set('directConnection', direct.searchParams.get('loadBalanced') === 'true' ? 'false' : 'true');
+    return { uri: direct, host, port, lookup, privateTarget: addresses.some(({ address }) => destinationKind(address) === 'private') };
+  }));
+}
+
+async function probeMongo(uri: ConnectionString, config: TestConnectionConfig, options: MongoClientOptions = {}) {
+  const tls = buildTlsOptions(config.sslMode, { ca: config.sslCa });
+  const client = new MongoClient(uri.toString(), {
+    serverSelectionTimeoutMS: 10000,
+    connectTimeoutMS: 10000,
+    ...(tls && { tls: true, tlsAllowInvalidCertificates: tls.rejectUnauthorized === false, ca: tls.ca }),
+    ...options,
+  });
+  try {
+    await client.connect();
+  } finally {
+    await client.close();
+  }
+}
+
+async function testMongoConnection(config: TestConnectionConfig): Promise<boolean> {
+  if (!cryptoManager.isUnlocked()) return false;
+  if (!shouldUseSshTunnel(config)) {
+    const probes = await prepareMongoProbes(config);
+    const privateTargets = probes.filter(({ privateTarget }) => privateTarget);
+    if (privateTargets.length && !await confirmPrivateDestination('mongodb',
+      privateTargets.map(({ host, port }) => mongoAuthority(host, port)).join('\n'))) return false;
+    if (!cryptoManager.isUnlocked()) return false;
+    const results = await Promise.allSettled(probes.map(({ uri, lookup }) => probeMongo(uri, config, { lookup })));
+    return results.some(({ status }) => status === 'fulfilled');
+  }
+
+  // Reuse an established route. Opening a new SSH chain would let another machine
+  // resolve unvalidated jump destinations outside the scope of the Mongo probe.
+  const sessionId = config.sshHostId && findSessionByHostId(config.sshHostId);
+  const session = sessionId && sshSessionManager.getSession(sessionId);
+  if (!sessionId || !session || session.isWorkerSession || !getSSHClient(sessionId)) return false;
+  const host = config.host.replace(/^\[|\]$/g, '');
+  const target = host.toLowerCase() === 'localhost' ? '127.0.0.1' : host;
+  const docker = config.executionMode === 'docker';
+  if (!docker && destinationKind(target) === 'blocked') return false;
+  const destination = docker ? config.dockerContainer : mongoAuthority(target, config.port);
+  if (!destination || !await confirmPrivateDestination('mongodb', `${destination} via ${session.hostname}`) ||
+      !cryptoManager.isUnlocked()) return false;
+  const connectionId = `test-${Date.now()}`;
+  const tunnel = await setupDatabaseTunnel({
+    ...config, host: docker ? config.host : target, id: connectionId,
+    name: config.name || 'Test connection', connectionMode: 'ssh', sshTunnelEnabled: true,
+    readPreference: config.readPreference as NetworkAdapterConfig['readPreference'],
+  }, sessionId, connectionId, {
+    validateRemoteHost: (remoteHost) => {
+      if (!cryptoManager.isUnlocked() || destinationKind(remoteHost) === 'blocked') {
+        throw new Error('Invalid MongoDB tunnel target');
+      }
+    },
+  });
+  try {
+    if (!cryptoManager.isUnlocked()) return false;
+    const uri = mongoProbeUri({ ...config, host: '127.0.0.1', port: tunnel.localPort });
+    uri.searchParams.set('directConnection', 'true');
+    const tls = buildTlsOptions(config.sslMode, { ca: config.sslCa, verifyHost: host });
+    await probeMongo(uri, config, tls?.checkServerIdentity
+      ? { checkServerIdentity: tls.checkServerIdentity, servername: tls.servername } : {});
+    return true;
+  } finally {
+    await stopDatabaseTunnel(tunnel.tunnelId);
+  }
 }

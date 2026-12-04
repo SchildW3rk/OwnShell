@@ -21,16 +21,24 @@ import {
 import { assertSafeSqlDump, SQLFilterTransform, type DumpDialect } from '../electron/db-explorer/dump/sql-filter';
 import { applySqliteScript, SqlImportError, type SqliteHandle } from '../electron/db-explorer/dump/sqlite-runner';
 
-async function filter(dialect: DumpDialect, sql: string | Buffer, chunkSize = 7): Promise<string> {
+async function filter(
+  dialect: DumpDialect,
+  sql: string | Buffer,
+  chunkSize = 7,
+  limits?: { maxLineBytes: number }
+): Promise<string> {
   const bytes = Buffer.isBuffer(sql) ? sql : Buffer.from(sql, 'utf8');
   const chunks: Buffer[] = [];
   for (let i = 0; i < bytes.length; i += chunkSize) chunks.push(bytes.subarray(i, i + chunkSize));
   const out: Buffer[] = [];
-  for await (const chunk of Readable.from(chunks).pipe(new SQLFilterTransform(dialect))) out.push(chunk);
+  for await (const chunk of Readable.from(chunks).pipe(new SQLFilterTransform(dialect, limits))) out.push(chunk);
   return Buffer.concat(out).toString('latin1');
 }
 
-async function assertRejected(dialect: DumpDialect, sql: string, line?: number) {
+/** Raw bytes as they would sit in a latin1 dump file. */
+const latin1 = (text: string) => Buffer.from(text, 'latin1');
+
+async function assertRejected(dialect: DumpDialect, sql: string | Buffer, line?: number) {
   await assert.rejects(filter(dialect, sql), (error: unknown) => {
     assert.ok(error instanceof SqlImportError, String(error));
     assert.equal(error.i18nKey, 'db.importClientCommandRejected');
@@ -119,8 +127,24 @@ test('PostgreSQL dumps with psql meta-commands are rejected on the line that hol
     'COPY users FROM stdin; SELECT 1;',
     'SELECT 1; COPY users FROM stdin;',
     'SELECT 1\0;',
+    // psql ends a -- comment at CR too and scans on.
+    'SELECT 1; -- note\r\\! id',
+    '-- note\r\\o /tmp/out',
+    // \v is whitespace only for psql 16+; other control characters are no whitespace at all.
+    'SELECT\v1;',
+    'SELECT\x1c1;',
+    // :'name' / :"name" interpolate psql variables.
+    "SELECT :'DBNAME';",
+    'SELECT :"DBNAME";',
+    // N'' / E'' cannot take the U& rewrite.
+    "SELECT N'a\\' ; \\! id ' ;",
+    "SELECT E'a\\\\' ;",
   ];
   for (const attack of attacks) await assertRejected('postgres', `SET x = 1;\n${attack}\n`, 2);
+  // A plain literal that started on an earlier line cannot be rewritten.
+  await assertRejected('postgres', "SELECT 'a\nb\\' ; \\! id ';\n", 2);
+  // ... nor one that is still open at the end of its first line.
+  await assertRejected('postgres', "SELECT 'a\\''\n' ;\n", 1);
 
   // A COPY that psql would not run as one (still inside CREATE FUNCTION ... BEGIN) is rejected.
   await assertRejected('postgres', 'CREATE FUNCTION begin() RETURNS int LANGUAGE sql AS \'select 1\';\nCOPY t FROM stdin;\n\\! id\n\\.\nEND;\n', 2);
@@ -128,6 +152,20 @@ test('PostgreSQL dumps with psql meta-commands are rejected on the line that hol
   await assertRejected('postgres', 'SELECT (1;\nCOPY t FROM stdin;\n', 2);
   // A meta-command hidden after a COPY that is still inside a string for psql.
   await assertRejected('postgres', "SELECT '\nCOPY t FROM stdin;\n';\n\\! id\n", 4);
+});
+
+test('PostgreSQL plain literals ending in a backslash pass, rewritten so psql reads them the same in every mode', async () => {
+  const sql = "INSERT INTO t VALUES ('C:\\', 'x', 'a\\''b', E'\\n', B'01', U&'d\\0061');\n";
+  assert.equal(
+    await filter('postgres', sql),
+    "INSERT INTO t VALUES (U&'C:\\\\', 'x', U&'a\\\\''b', E'\\n', B'01', U&'d\\0061');\n"
+  );
+  // Data in COPY and in dollar quotes stays untouched.
+  const copy = "COPY t (a) FROM stdin;\nC:\\\\\n\\.\nSELECT $$C:\\'$$;\n";
+  assert.equal(
+    await filter('postgres', copy),
+    "\\set ON_ERROR_STOP on\nCOPY t (a) FROM stdin;\nC:\\\\\n\\.\n\\set ON_ERROR_STOP off\nSELECT $$C:\\'$$;\n"
+  );
 });
 
 const MYSQL_DUMP = [
@@ -196,9 +234,56 @@ test('MySQL/MariaDB dumps with client commands are rejected', async () => {
     "/*M! ' */ SELECT 1;",
     '/*!50003 SELECT 1 /* x */ */;',
     'SELECT 1\0;',
+    // The clients act on `delimiter ` anywhere outside strings, also inside a word.
+    'SELECT 1 AS xdelimiter //',
+    // A user variable named in quotes is still a name.
+    "SET @'saved_sql_mode' = 'NO_BACKSLASH_ESCAPES';",
+    "SET @`saved_sql_mode` = 'ANSI';",
+    `SET @x = '${'a'.repeat(70000)}', sql_mode = 'ANSI';`,
   ];
   for (const attack of attacks) await assertRejected('mysql', `SELECT 0;\n${attack}\n`);
   await assertRejected('mysql', 'SELECT 1;\n\\! touch /tmp/x\n', 2);
+
+  // Command names are compared with latin1 collation weights (ß = s, ý = y, È = e, Ð = d).
+  const folded = [
+    '\xdfystem touch /tmp/x',
+    's\xfdstem touch /tmp/x',
+    'SOURC\xc8 /tmp/evil.sql',
+    'SELECT 1 AS x\n\xd0ELIMITER //',
+    // Only space and tab end the command word; the delimiter argument must be exact.
+    'delimiter\xa0;;',
+    'delimiter ;;\xa0',
+    '\xa0system touch /tmp/x',
+    // Whether --\xa0 starts a comment depends on the client charset.
+    "SELECT 1 --\xa0 '",
+  ];
+  for (const attack of folded) await assertRejected('mysql', latin1(`SELECT 0;\n${attack}\n`));
+  // The client skips a BOM on its first line; the filter drops it, so this is `system`.
+  await assertRejected('mysql', latin1('\xef\xbb\xbfsystem touch /tmp/x\n'), 1);
+});
+
+test('MySQL rows that mention sql_mode or start with a BOM import unchanged', async () => {
+  const rows = "INSERT INTO `t` VALUES (1,'SET sql_mode=NO_BACKSLASH_ESCAPES; sql_mode docs'),(2,\"@@sql_mode\");\n";
+  assert.equal((await filter('mysql', rows)).split('\n').slice(1).join('\n'), rows);
+  const bom = await filter('mysql', latin1('\xef\xbb\xbfSELECT 1;\n'));
+  assert.equal(bom.split('\n').slice(1).join('\n'), 'SELECT 1;\n');
+  // A long statement without sql_mode is fine; only its head is kept for the checks.
+  const long = `INSERT INTO t VALUES ('${'x'.repeat(200000)}');\nSELECT 2;\n`;
+  assert.equal((await filter('mysql', long, 65536)).split('\n').slice(1).join('\n'), long);
+});
+
+test('a line longer than the limit is rejected with its own message, also when it spans chunks', async () => {
+  for (const dialect of ['postgres', 'mysql'] as const) {
+    for (const sql of [`SELECT '${'x'.repeat(300)}';\n`, `SELECT 1;\n-- ${'x'.repeat(300)}`]) {
+      await assert.rejects(filter(dialect, sql, 7, { maxLineBytes: 100 }), (error: unknown) => {
+        assert.ok(error instanceof SqlImportError, String(error));
+        assert.equal(error.i18nKey, 'db.importLineTooLong');
+        assert.deepEqual(error.i18nParams, { line: sql.startsWith('SELECT 1') ? 2 : 1, mb: 0 });
+        return true;
+      });
+    }
+    assert.equal(await filter(dialect, `SELECT '${'x'.repeat(80)}';\n`, 7, { maxLineBytes: 100 }).then(() => 'ok'), 'ok');
+  }
 });
 
 test('assertSafeSqlDump checks gzipped dumps before anything runs', async () => {
@@ -228,6 +313,12 @@ test('SQLite import checks the text it executes: a BOM or U+00A0 cannot hide ATT
     assert.throws(() => applySqliteScript(handle, `\uFEFFATTACH DATABASE '${other}' AS o;`), /ATTACH/);
     assert.throws(() => applySqliteScript(handle, `INSERT INTO t VALUES (1);\n\u00A0ATTACH DATABASE '${other}' AS o;`));
     assert.throws(() => applySqliteScript(handle, `\uFEFF  attach '${other}' AS o;`), /ATTACH/);
+    // SQLite reads a BOM as whitespace wherever a token starts, not only at the beginning.
+    assert.throws(() => applySqliteScript(handle, `INSERT INTO t VALUES (1);\uFEFFATTACH DATABASE '${other}' AS o;`), /ATTACH/);
+    assert.throws(() => applySqliteScript(handle, `INSERT INTO t VALUES (1);\n\uFEFF\uFEFFattach '${other}' AS o;`), /ATTACH/);
+    assert.throws(() => applySqliteScript(handle, `SELECT 1 /* x */\uFEFF;\uFEFFDETACH o;`), /DETACH/);
+    // EXPLAIN PRAGMA still applies the pragma while SQLite prepares it.
+    assert.throws(() => applySqliteScript(handle, 'EXPLAIN PRAGMA writable_schema=ON;'), /EXPLAIN/);
     assert.equal(fs.existsSync(other), false);
     assert.equal(db.prepare('SELECT count(*) AS n FROM t').get()!.n, 0);
     // An ordinary dump saved with a BOM still imports.
@@ -297,6 +388,8 @@ test('MongoDB passwords never reach a command line: the URI goes into a private 
   assert.deepEqual(dumped.args.slice(0, 6), ['exec', '-i', '-e', 'OWNSHELL_MONGO_CONFIG', 'mongo', 'sh']);
   assert.ok(!dumped.args.join(' ').includes(encoded));
   assert.equal(buildEnvVars(localDocker).OWNSHELL_MONGO_CONFIG, `uri: "mongodb://admin:${encoded}@127.0.0.1:27017/app"`);
+  // A local tool reads the --config file; the URI does not also go into its environment.
+  assert.equal(buildEnvVars(local).OWNSHELL_MONGO_CONFIG, undefined);
   // Without a password nothing is secret and the plain --uri stays.
   assert.deepEqual(buildLocalDumpCommand(mongo({ password: undefined, connectionMode: 'local' }), { compress: false }).args, [
     '--uri',
@@ -307,8 +400,16 @@ test('MongoDB passwords never reach a command line: the URI goes into a private 
 
 test('mysql restores turn on the client sandbox / system-command switch where the client has it', () => {
   const my = mongo({ type: 'mysql', password: 'x' });
-  assert.match(buildRestoreCommand(my, 3306, false), /mysql --protocol=TCP --loose-sandbox --loose-system-command=0 /);
-  assert.deepEqual(buildLocalRestoreCommand(my).args.slice(0, 3), ['--protocol=TCP', '--loose-sandbox', '--loose-system-command=0']);
+  assert.match(
+    buildRestoreCommand(my, 3306, false),
+    /mysql --protocol=TCP --loose-sandbox --loose-system-command=0 --default-character-set=utf8mb4 /
+  );
+  assert.deepEqual(buildLocalRestoreCommand(my).args.slice(0, 4), [
+    '--protocol=TCP',
+    '--loose-sandbox',
+    '--loose-system-command=0',
+    '--default-character-set=utf8mb4',
+  ]);
 });
 
 test('SSH restores send only filtered SQL, gzipped again when the file was gzipped', async () => {
@@ -358,5 +459,48 @@ test('SSH restores send only filtered SQL, gzipped again when the file was gzipp
   } finally {
     sshSessionManager.getSession = original;
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a killed remote mongodump/mongorestore shell still removes its --config file', () => {
+  const c = mongo();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ownshell-fake-mongo-kill-'));
+  try {
+    // The fake tool notes the config path, then the shell running it is killed.
+    fs.writeFileSync(path.join(dir, 'mongodump'), `#!/bin/sh\necho "$2" > "${dir}/path"\nkill -TERM $PPID\nexit 0\n`, {
+      mode: 0o755,
+    });
+    let status = 0;
+    try {
+      execFileSync('/bin/sh', ['-c', buildDumpCommand(c, 27017, {})], {
+        input: stdinSecret(c, 27017),
+        env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+      });
+    } catch (error) {
+      status = (error as { status: number }).status;
+    }
+    assert.equal(status, 143);
+    const config = fs.readFileSync(path.join(dir, 'path'), 'utf8').trim();
+    assert.ok(config.length > 0);
+    assert.equal(fs.existsSync(config), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('stale ownshell-tool temp dirs from a killed app are swept, fresh ones stay', async () => {
+  const { sweepStaleToolDirs } = await import('../electron/db-explorer/dump/local-runner');
+  const stale = fs.mkdtempSync(path.join(os.tmpdir(), 'ownshell-tool-'));
+  const fresh = fs.mkdtempSync(path.join(os.tmpdir(), 'ownshell-tool-'));
+  try {
+    fs.writeFileSync(path.join(stale, 'mongo.yaml'), 'uri: "mongodb://u:p@h/db"\n', { mode: 0o600 });
+    const old = new Date(Date.now() - 60 * 60_000);
+    fs.utimesSync(stale, old, old);
+    await sweepStaleToolDirs();
+    assert.equal(fs.existsSync(stale), false);
+    assert.equal(fs.existsSync(fresh), true);
+  } finally {
+    fs.rmSync(stale, { recursive: true, force: true });
+    fs.rmSync(fresh, { recursive: true, force: true });
   }
 });

@@ -20,7 +20,7 @@
 
 import { randomBytes, createCipheriv, createDecipheriv } from 'crypto';
 import { app } from 'electron';
-import { stat, readFile } from 'fs/promises';
+import { open } from 'fs/promises';
 import { promisify } from 'util';
 import { gzipSync, gunzip } from 'zlib';
 import { Kysely, sql } from 'kysely';
@@ -93,8 +93,10 @@ export function encryptEnvironmentVariables(
  * Decrypts and validates the vault JSON. Throws on anything that is not a vault payload,
  * so a tampered/foreign file never reaches the restore transaction.
  */
-export function parseVaultJson(json: string): VaultData {
-  const parsed = vaultDataSchema.safeParse(JSON.parse(json));
+export function parseVaultJson(json: string, limits = BACKUP_LIMITS): VaultData {
+  const raw: unknown = JSON.parse(json);
+  assertItemLimits(raw, limits);
+  const parsed = vaultDataSchema.safeParse(raw);
   if (!parsed.success) {
     throw new Error('Invalid vault file: unexpected contents');
   }
@@ -112,8 +114,19 @@ const SCRYPT_PARAMS_BY_VERSION: Record<number, ScryptParams> = {
   2: SCRYPT_PARAMS,
 };
 
-/** File and JSON are held in memory whole: caps keep a crafted file (gzip bomb) from exhausting it. */
-export const BACKUP_LIMITS = { maxFileBytes: 64 * 1024 * 1024, maxJsonBytes: 256 * 1024 * 1024 };
+/**
+ * File and JSON are held in memory whole: caps keep a crafted file (gzip bomb) from exhausting it.
+ * Item caps bound validation and the restore transaction (every entry is encrypted and inserted).
+ */
+export const BACKUP_LIMITS = {
+  maxFileBytes: 64 * 1024 * 1024,
+  maxJsonBytes: 256 * 1024 * 1024,
+  /** Entries of one list (hosts, keys, the variables of one environment, ...). */
+  maxListItems: 100_000,
+  /** Entries of all lists together. */
+  maxTotalItems: 500_000,
+};
+export type BackupLimits = typeof BACKUP_LIMITS;
 
 const gunzipAsync = promisify(gunzip);
 
@@ -129,7 +142,33 @@ export class BackupError extends Error {
   }
 }
 
-function backupTooLarge(limits = BACKUP_LIMITS): BackupError {
+function tooManyItems(limits: BackupLimits): BackupError {
+  const { maxListItems, maxTotalItems } = limits;
+  return new BackupError(
+    `Backup has too many entries (limit: ${maxListItems} per list, ${maxTotalItems} in total)`,
+    'backup.tooManyItems',
+    { maxListItems, maxTotalItems }
+  );
+}
+
+/** Counts the entries of every list in the decoded JSON (iterative: nesting depth is attacker-chosen). */
+function assertItemLimits(value: unknown, limits: BackupLimits): void {
+  let total = 0;
+  const pending: unknown[] = [value];
+  while (pending.length) {
+    const next = pending.pop();
+    if (!next || typeof next !== 'object') continue;
+    if (Array.isArray(next)) {
+      total += next.length;
+      if (next.length > limits.maxListItems || total > limits.maxTotalItems) throw tooManyItems(limits);
+      for (const item of next) pending.push(item);
+    } else {
+      for (const item of Object.values(next)) pending.push(item);
+    }
+  }
+}
+
+function backupTooLarge(limits: BackupLimits = BACKUP_LIMITS): BackupError {
   const fileMb = Math.round(limits.maxFileBytes / 1048576);
   const dataMb = Math.round(limits.maxJsonBytes / 1048576);
   return new BackupError(`Backup is too large (limit: ${fileMb} MB file, ${dataMb} MB data)`, 'backup.tooLarge', {
@@ -138,21 +177,50 @@ function backupTooLarge(limits = BACKUP_LIMITS): BackupError {
   });
 }
 
-/** Reads a backup file, refusing oversized files before they are loaded. */
-export async function readVaultFile(filePath: string, limits = BACKUP_LIMITS): Promise<Buffer> {
-  if ((await stat(filePath)).size > limits.maxFileBytes) throw backupTooLarge(limits);
-  return readFile(filePath);
+/**
+ * Reads a backup file through one descriptor, never more than one byte past the cap: a file
+ * that grows (or is swapped) while it is read is refused instead of loaded whole.
+ */
+export async function readVaultFile(filePath: string, limits: BackupLimits = BACKUP_LIMITS): Promise<Buffer> {
+  const file = await open(filePath, 'r');
+  const chunks: Buffer[] = [];
+  let size = 0;
+  // `end` is inclusive; the stream closes the descriptor when it ends or is destroyed.
+  for await (const chunk of file.createReadStream({ end: limits.maxFileBytes })) {
+    size += chunk.length;
+    if (size > limits.maxFileBytes) throw backupTooLarge(limits);
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks, size);
+}
+
+/**
+ * Writes a backup file owner-only. `open`'s mode only applies to a new file, so an overwritten
+ * one is tightened before the backup is written into it (POSIX; Windows relies on profile ACLs).
+ */
+export async function writeVaultFile(filePath: string, data: Buffer): Promise<void> {
+  const file = await open(filePath, 'w', 0o600);
+  try {
+    await file.chmod(0o600);
+    await file.writeFile(data);
+  } finally {
+    await file.close();
+  }
 }
 
 /**
  * Moves credentials out of a connection URI, like saving a connection does: the URI keeps
- * no password, a password found there is kept encrypted when the record has none.
+ * no password or secret option, a password found there is kept encrypted when the record has none.
  */
 function sanitizeConnectionUri<T extends { connection_uri: string | null; username: string | null; password: string | null }>(
   connection: T
 ): T {
   if (!connection.connection_uri) return connection;
   const split = splitUriCredentials(connection.connection_uri);
+  // A save refuses these options; a restore cannot ask, so it drops them instead of storing them in plain text.
+  if (split.secretOptions.length) {
+    logger.warn('Backup restore removed secret options from a connection string', { options: split.secretOptions });
+  }
   return {
     ...connection,
     connection_uri: split.uri,
@@ -192,6 +260,8 @@ export class BackupManager {
       throw new Error('Vault export failed: stored data does not match the backup format');
     }
     const vaultData = validated.data;
+    // Never write a backup that the import would refuse.
+    assertItemLimits(vaultData, BACKUP_LIMITS);
 
     logger.info('Vault data collected', {
       hosts: vaultData.hosts.length,
@@ -209,7 +279,6 @@ export class BackupManager {
     // Serialize and compress
     const json = JSON.stringify(vaultData);
     const jsonBytes = Buffer.from(json, 'utf-8');
-    // Never write a backup that the import would refuse.
     if (jsonBytes.length > BACKUP_LIMITS.maxJsonBytes) throw backupTooLarge();
     const compressed = gzipSync(jsonBytes);
     if (compressed.length > BACKUP_LIMITS.maxFileBytes - 1024) throw backupTooLarge();
@@ -254,7 +323,7 @@ export class BackupManager {
    * @returns Decrypted vault data
    * @throws Error if password is wrong or file is corrupted
    */
-  async decryptVault(vaultBuffer: Buffer, password: string, limits = BACKUP_LIMITS): Promise<VaultData> {
+  async decryptVault(vaultBuffer: Buffer, password: string, limits: BackupLimits = BACKUP_LIMITS): Promise<VaultData> {
     logger.info('Decrypting vault', { size: vaultBuffer.length });
 
     // Validate minimum size
@@ -315,8 +384,9 @@ export class BackupManager {
 
     let vaultData: VaultData;
     try {
-      vaultData = parseVaultJson(json);
-    } catch {
+      vaultData = parseVaultJson(json, limits);
+    } catch (error) {
+      if (error instanceof BackupError) throw error;
       throw new Error('Invalid vault file: unexpected contents');
     }
 

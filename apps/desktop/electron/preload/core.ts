@@ -59,6 +59,13 @@ export function createHostsApi(ipcRenderer: IpcRenderer) {
       ipcRenderer.on('ssh:host-key:prompt', subscription);
       return () => ipcRenderer.removeListener('ssh:host-key:prompt', subscription);
     },
+    /** A prompt was closed by main (connection ended or timed out); drop its dialog. */
+    onHostKeyPromptClosed: (callback: (requestId: string) => void) => {
+      const subscription = (_event: IpcRendererEvent, closed: { requestId: string }) =>
+        callback(closed.requestId);
+      ipcRenderer.on('ssh:host-key:closed', subscription);
+      return () => ipcRenderer.removeListener('ssh:host-key:closed', subscription);
+    },
     answerHostKeyPrompt: (requestId: string, trust: boolean) =>
       ipcRenderer.invoke('ssh:host-key:answer', { requestId, trust }),
     /**

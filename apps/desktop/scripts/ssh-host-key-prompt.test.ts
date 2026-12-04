@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
 import * as electron from 'electron';
 import type { HostQueries } from '@ownshell/core';
-import { createHostVerifier, hostKeyFingerprint, hostKeyRefusal } from '../electron/ssh/host-key';
+import {
+  createHostVerifier,
+  handshakeDeadline,
+  hostKeyFingerprint,
+  hostKeyRefusal,
+  watchHandshake,
+} from '../electron/ssh/host-key';
 import { initHostKeyStore, loadHostKeyCheck } from '../electron/ssh/host-key-store';
 import { SSH_ALGORITHMS, legacyAlgorithmMessage } from '../electron/ssh/ssh2-compat';
 import { hostKeyArgs } from '../electron/ipc/native-ssh';
@@ -10,6 +17,7 @@ import { hostKeyArgs } from '../electron/ipc/native-ssh';
 type Prompt = { requestId: string; hostId: string; address: string; fingerprint: string };
 
 const prompts: Prompt[] = [];
+const closed: string[] = [];
 let windowVisible = true;
 (electron.BrowserWindow as unknown as { getAllWindows: () => unknown[] }).getAllWindows = () => [
   {
@@ -17,21 +25,51 @@ let windowVisible = true;
     isVisible: () => windowVisible,
     webContents: {
       isDestroyed: () => false,
-      send: (_channel: string, prompt: Prompt) => prompts.push(prompt),
+      send: (channel: string, payload: Prompt) => {
+        if (channel === 'ssh:host-key:prompt') prompts.push(payload);
+        if (channel === 'ssh:host-key:closed') closed.push(payload.requestId);
+      },
     },
   },
 ];
 
-let storedFingerprint: string | null = null;
-initHostKeyStore({
-  getById: async () => ({
+type Host = {
+  id: string;
+  label: string;
+  hostname: string;
+  port: number;
+  jump_host_id: string | null;
+  host_key_fingerprint: string | null;
+};
+const hosts = new Map<string, Host>();
+const h1 = () => hosts.get('h1')!;
+function reset() {
+  prompts.length = 0;
+  closed.length = 0;
+  hosts.clear();
+  hosts.set('h1', {
     id: 'h1',
     label: 'prod',
     hostname: 'prod.example',
     port: 22,
-    host_key_fingerprint: storedFingerprint,
-  }),
-  claimHostKey: async (_id: string, fingerprint: string) => (storedFingerprint ??= fingerprint),
+    jump_host_id: null,
+    host_key_fingerprint: null,
+  });
+  hosts.set('j1', {
+    id: 'j1',
+    label: 'bastion',
+    hostname: 'bastion.example',
+    port: 22,
+    jump_host_id: null,
+    host_key_fingerprint: 'SHA256:pinned',
+  });
+}
+initHostKeyStore({
+  getById: async (id: string) => (hosts.has(id) ? { ...hosts.get(id)! } : undefined),
+  claimHostKey: async (id: string, fingerprint: string) => {
+    const host = hosts.get(id)!;
+    return (host.host_key_fingerprint ??= fingerprint);
+  },
 } as unknown as HostQueries);
 
 const handlers = (electron as unknown as { __testIpcMainHandlers: Map<string, Function> })
@@ -41,55 +79,54 @@ const answer = (requestId: string, trust: boolean) =>
   handlers.get('ssh:host-key:answer')!({ senderFrame: frame, sender: { mainFrame: frame } }, { requestId, trust });
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function connect(key: string) {
+async function connect(key: string, address = 'prod.example:22') {
   const check = await loadHostKeyCheck('h1');
-  const verified = new Promise<boolean>((resolve) => createHostVerifier(check)(Buffer.from(key), resolve));
+  const verified = new Promise<boolean>((resolve) =>
+    createHostVerifier(check, address)(Buffer.from(key), resolve)
+  );
   return { check, verified };
 }
 
 test('unknown host key: nothing is accepted until the user trusts the shown fingerprint', async () => {
-  storedFingerprint = null;
-  prompts.length = 0;
+  reset();
   const { verified } = await connect('real');
   await tick();
   assert.equal(prompts.length, 1);
   assert.equal(prompts[0].fingerprint, hostKeyFingerprint(Buffer.from('real')));
   assert.equal(prompts[0].address, 'prod.example:22');
-  assert.equal(storedFingerprint, null);
+  assert.equal(h1().host_key_fingerprint, null);
   await answer(prompts[0].requestId, true);
   assert.equal(await verified, true);
-  assert.equal(storedFingerprint, hostKeyFingerprint(Buffer.from('real')));
+  assert.equal(h1().host_key_fingerprint, hostKeyFingerprint(Buffer.from('real')));
 });
 
 test('cancel refuses the key and stores nothing', async () => {
-  storedFingerprint = null;
-  prompts.length = 0;
+  reset();
   const { check, verified } = await connect('evil');
   await tick();
   await answer(prompts[0].requestId, false);
   assert.equal(await verified, false);
-  assert.equal(storedFingerprint, null);
+  assert.equal(h1().host_key_fingerprint, null);
   assert.equal(hostKeyRefusal(check, 'prod')?.code, 'HOST_KEY_UNCONFIRMED');
 });
 
 test('no visible window (background connection): unknown key fails closed without asking', async () => {
-  storedFingerprint = null;
-  prompts.length = 0;
+  reset();
   windowVisible = false;
   try {
     const { verified } = await connect('real');
     assert.equal(await verified, false);
     assert.equal(prompts.length, 0);
-    assert.equal(storedFingerprint, null);
+    assert.equal(h1().host_key_fingerprint, null);
   } finally {
     windowVisible = true;
   }
 });
 
 test('concurrent connections with the same key share one prompt', async () => {
-  storedFingerprint = null;
-  prompts.length = 0;
+  reset();
   const [a, b] = await Promise.all([connect('real'), connect('real')]);
   await tick();
   assert.equal(prompts.length, 1);
@@ -98,12 +135,11 @@ test('concurrent connections with the same key share one prompt', async () => {
 });
 
 test('a key stored by another connection meanwhile wins over a different pending key', async () => {
-  storedFingerprint = null;
-  prompts.length = 0;
+  reset();
   const check = await loadHostKeyCheck('h1'); // loaded before anything was stored
-  storedFingerprint = hostKeyFingerprint(Buffer.from('real'));
+  h1().host_key_fingerprint = hostKeyFingerprint(Buffer.from('real'));
   const verified = await new Promise<boolean>((resolve) =>
-    createHostVerifier(check)(Buffer.from('evil'), resolve)
+    createHostVerifier(check, 'prod.example:22')(Buffer.from('evil'), resolve)
   );
   assert.equal(verified, false);
   assert.equal(prompts.length, 0);
@@ -131,7 +167,109 @@ test('native ssh: a stored key is enforced, otherwise OpenSSH asks', () => {
   assert.ok(pinned.includes('UserKnownHostsFile=/dev/null'));
   assert.ok(pinned.includes('GlobalKnownHostsFile=/dev/null'));
   assert.ok(pinned.includes(`ownshell ${fingerprint} %f %H %t %K`));
+  // ~/.ssh/config must not skip or loosen the pin (SSHFP, localhost, IP check, shared connections).
+  for (const option of [
+    'VerifyHostKeyDNS=no',
+    'NoHostAuthenticationForLocalhost=no',
+    'CheckHostIP=no',
+    'ControlMaster=no',
+    'ControlPath=none',
+  ]) {
+    assert.ok(hostKeyArgs(fingerprint).includes(option), option);
+  }
   assert.deepEqual(hostKeyArgs(null), ['-o', 'StrictHostKeyChecking=ask']);
   // A tampered value must never reach the KnownHostsCommand line.
   assert.throws(() => hostKeyArgs("SHA256:x' ; touch /tmp/pwned #"));
+});
+
+test('handshake ends while the prompt is open: prompt closes, a late trust stores nothing', async () => {
+  reset();
+  const client = new EventEmitter();
+  const { check, verified } = await connect('real');
+  watchHandshake(client, check, 60_000, () => {});
+  await tick();
+  assert.equal(prompts.length, 1);
+  client.emit('close'); // e.g. the server's LoginGraceTime ran out or the tab was closed
+  assert.equal(await verified, false);
+  assert.deepEqual(closed, [prompts[0].requestId]);
+  await answer(prompts[0].requestId, true); // click that arrives after the close
+  assert.equal(h1().host_key_fingerprint, null);
+});
+
+test('a shared prompt stays open for the handshakes still waiting', async () => {
+  reset();
+  const a = await connect('real');
+  const b = await connect('real');
+  const clientA = new EventEmitter();
+  watchHandshake(clientA, a.check, 60_000, () => {});
+  await tick();
+  assert.equal(prompts.length, 1);
+  clientA.emit('error', new Error('reset'));
+  assert.equal(await a.verified, false);
+  assert.equal(closed.length, 0);
+  await answer(prompts[0].requestId, true);
+  assert.equal(await b.verified, true);
+  assert.equal(h1().host_key_fingerprint, hostKeyFingerprint(Buffer.from('real')));
+});
+
+test('host address edited while the prompt is open: the key is not stored', async () => {
+  reset();
+  const { verified } = await connect('real');
+  await tick();
+  h1().hostname = 'other.example';
+  await answer(prompts[0].requestId, true);
+  assert.equal(await verified, false);
+  assert.equal(h1().host_key_fingerprint, null);
+});
+
+test('jump route edited while the prompt is open: the key is not stored', async () => {
+  reset();
+  h1().jump_host_id = 'j1';
+  const { verified } = await connect('real');
+  await tick();
+  hosts.get('j1')!.hostname = 'evil-bastion.example';
+  await answer(prompts[0].requestId, true);
+  assert.equal(await verified, false);
+  assert.equal(h1().host_key_fingerprint, null);
+});
+
+test('handshake to an address the host no longer has: refused without asking', async () => {
+  reset();
+  const { verified } = await connect('real', 'old.example:22');
+  assert.equal(await verified, false);
+  assert.equal(prompts.length, 0);
+  assert.equal(h1().host_key_fingerprint, null);
+});
+
+test('the connection deadline waits for the prompt, then restarts', async () => {
+  reset();
+  const { check, verified } = await connect('real');
+  let timedOut = false;
+  const stop = handshakeDeadline(check, 30, () => (timedOut = true));
+  await sleep(80); // well past the deadline, the user is still reading the fingerprint
+  assert.equal(timedOut, false);
+  assert.equal(prompts.length, 1);
+  await answer(prompts[0].requestId, true);
+  assert.equal(await verified, true);
+  await sleep(10);
+  assert.equal(timedOut, false); // full time again after the answer
+  await sleep(60);
+  assert.equal(timedOut, true);
+  stop();
+});
+
+test('deadline without a prompt still expires and closes nothing it should not', async () => {
+  reset();
+  const client = new EventEmitter();
+  const check = await loadHostKeyCheck('h1');
+  let timedOut = false;
+  watchHandshake(client, check, 20, () => (timedOut = true));
+  await sleep(50);
+  assert.equal(timedOut, true);
+  const ready = new EventEmitter();
+  let late = false;
+  watchHandshake(ready, check, 20, () => (late = true));
+  ready.emit('ready');
+  await sleep(50);
+  assert.equal(late, false);
 });

@@ -387,7 +387,7 @@ export const HostForm: React.FC<HostFormProps> = ({
           <SegmentedChoice
             name="auth_type"
             value={formData.auth_type}
-            onChange={(auth_type) => setFormData({ ...formData, auth_type })}
+            onChange={(auth_type) => setFormData({ ...formData, auth_type, password: '' })}
             options={[
               { value: 'password', label: t('hosts.password') },
               { value: 'key', label: t('hosts.key') },

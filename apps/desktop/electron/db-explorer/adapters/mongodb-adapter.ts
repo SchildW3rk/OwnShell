@@ -17,6 +17,7 @@ import {
   MongoAggregationStage,
   MongoIndexInfo,
 } from './base-adapter';
+import { applyUriCredentials } from '../connection/uri-credentials';
 
 /**
  * MongoDB Adapter Implementation
@@ -37,7 +38,7 @@ export class MongoDBAdapter implements IMongoDBAdapter {
    */
   private buildConnectionUri(): string {
     if (this.config.connectionUri) {
-      return this.applyCredentialsToUri(this.config.connectionUri);
+      return applyUriCredentials(this.config.connectionUri, this.config.username, this.config.password);
     }
 
     const {
@@ -80,23 +81,6 @@ export class MongoDBAdapter implements IMongoDBAdapter {
     }
 
     return uri;
-  }
-
-  private applyCredentialsToUri(uri: string): string {
-    if (!this.config.username && !this.config.password) return uri;
-
-    try {
-      const url = new URL(uri);
-      if (this.config.username && !url.username) {
-        url.username = this.config.username;
-      }
-      if (this.config.password && !url.password) {
-        url.password = this.config.password;
-      }
-      return url.toString();
-    } catch {
-      return uri;
-    }
   }
 
   /**

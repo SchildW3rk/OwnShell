@@ -394,3 +394,81 @@ test('a renderer cannot silently save a new destination for inherited credential
     code: 'AUTH_DESTINATION_CHANGED',
   });
 });
+
+test('editing a public OAuth resource origin discards the access and refresh tokens', async (t) => {
+  const { db, invoke } = await setup();
+  t.after(() => db.destroy());
+  registerApiOAuthHandlers(db);
+  const authConfig = JSON.stringify({
+    grantType: 'client_credentials', tokenUrl: 'https://idp.test/token', clientId: 'public-client',
+  });
+  const request = await invoke('api:requests:create', {
+    name: 'OAuth', url: 'https://api.test/data', auth_type: 'oauth2', auth_config: authConfig,
+  });
+  const config = { ...sendConfig(request, null), authType: 'oauth2' as const, authConfig };
+  const fetch = t.mock.method(globalThis, 'fetch', async () =>
+    new Response(JSON.stringify({ access_token: 'initial-token', refresh_token: 'initial-refresh', expires_in: 600 })));
+  assert.equal((await sentHeaders(db, config)).headers.Authorization, 'Bearer initial-token');
+  assert.equal((await sentHeaders(db, { ...config, url: 'https://api.test/another-path' })).headers.Authorization, 'Bearer initial-token');
+  assert.equal(fetch.mock.callCount(), 1);
+  await invoke('api:requests:update', request.id, { url: 'https://different.test/data' });
+  assert.equal(await createTokenStore(db).get(`request:${request.id}`), undefined);
+  fetch.mock.mockImplementation(async (_url: URL, init: RequestInit) => {
+    assert.equal(new URLSearchParams(String(init.body)).get('grant_type'), 'client_credentials');
+    return new Response(JSON.stringify({ access_token: 'new-token' }));
+  });
+  assert.equal((await sentHeaders(db, { ...config, url: 'https://different.test/data' })).headers.Authorization, 'Bearer new-token');
+});
+
+test('vault-backed auth requires a saved reference and origin, and permits path edits', async (t) => {
+  const { db, invoke } = await setup();
+  t.after(() => db.destroy());
+  let allow = false;
+  const confirm = t.mock.method(dialog, 'showMessageBox', async (_options: { detail?: string }) => ({ response: Number(allow) }));
+  await db.insertInto('vault_environments').values({
+    id: 'auth-env', name: 'Auth', project: 'Test', created_at: 1, updated_at: 1, favorite: 0,
+    variables: JSON.stringify([{ key: 'secret', value_encrypted: cryptoManager.encryptData('vault-value') }]),
+  }).execute();
+  const authConfig = '{"token":"{{secret}}"}';
+  const create = { name: 'Bound', url: 'https://api.test/data', auth_type: 'bearer', auth_config: authConfig };
+  await assert.rejects(invoke('api:requests:create', create), { code: 'AUTH_DESTINATION_CHANGED' });
+  assert.equal(confirm.mock.calls[0].arguments[0].detail, 'https://api.test');
+  allow = true;
+  const request = await invoke('api:requests:create', create);
+  const config = { ...sendConfig(request, null), authType: 'bearer' as const, authConfig, environmentId: 'auth-env' };
+  const result = await sentHeaders(db, { ...config, url: 'https://api.test/another-path' });
+  assert.equal(result.headers.Authorization, 'Bearer vault-value');
+  await assert.rejects(sentHeaders(db, { ...config, url: 'https://different.test/another-path' }), { code: 'AUTH_DESTINATION_CHANGED' });
+  await assert.rejects(sentHeaders(db, { ...config, requestId: null }), { code: 'AUTH_DESTINATION_CHANGED' });
+  allow = false;
+  await assert.rejects(invoke('api:requests:update', request.id, { url: 'https://different.test/data' }), {
+    code: 'AUTH_DESTINATION_CHANGED',
+  });
+});
+
+test('an OAuth vault variable uses the exact saved token endpoint', async (t) => {
+  const { db, invoke } = await setup();
+  t.after(() => db.destroy());
+  registerApiOAuthHandlers(db);
+  t.mock.method(dialog, 'showMessageBox', async () => ({ response: 1 }));
+  await db.insertInto('vault_environments').values({
+    id: 'auth-env', name: 'Auth', project: 'Test', created_at: 1, updated_at: 1, favorite: 0,
+    variables: JSON.stringify([{ key: 'secret', value_encrypted: cryptoManager.encryptData('vault-value') }]),
+  }).execute();
+  const authConfig = { tokenUrl: 'https://idp.test/token', clientId: 'client', clientSecret: '{{secret}}' };
+  const request = await invoke('api:requests:create', {
+    name: 'OAuth', url: 'https://api.test/data', auth_type: 'oauth2', auth_config: JSON.stringify(authConfig),
+  });
+  const fetch = t.mock.method(globalThis, 'fetch', async (_url: URL) =>
+    new Response(JSON.stringify({ access_token: 'access-token' })));
+  const config = {
+    ...sendConfig(request, null), authType: 'oauth2' as const, environmentId: 'auth-env',
+    authConfig: JSON.stringify({ ...authConfig, tokenUrl: 'https://idp.test/different-path' }),
+  };
+  assert.deepEqual(await invoke('api:oauth:get-token', {
+    config,
+    owner: { type: 'request', id: request.id },
+  }), { ok: true });
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(String(fetch.mock.calls[0].arguments[0]), authConfig.tokenUrl);
+});

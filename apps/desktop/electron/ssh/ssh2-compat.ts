@@ -1,5 +1,5 @@
 import type { Algorithms, ClientChannel, ConnectConfig as Ssh2ConnectConfig } from 'ssh2';
-import { createHostVerifier, type HostKeyCheck } from './host-key';
+import { createHostVerifier, HOST_KEY_PROMPT_TIMEOUT_MS, type HostKeyCheck } from './host-key';
 
 /**
  * Shared ssh2 connect options (used by the main process and the terminal worker,
@@ -53,11 +53,13 @@ export function toConnectOptions(
     password: config.password,
     privateKey: normalizePrivateKey(config.privateKey),
     passphrase: config.passphrase,
-    readyTimeout: config.readyTimeout || 30000,
+    // Backstop only: OwnShell's own handshake deadline (watchHandshake) pauses while the user
+    // answers a host key prompt, ssh2's readyTimeout cannot.
+    readyTimeout: (config.readyTimeout || 30000) + HOST_KEY_PROMPT_TIMEOUT_MS,
     keepaliveInterval: config.keepaliveInterval || 10000,
     tryKeyboard: true,
     algorithms: SSH_ALGORITHMS,
-    hostVerifier: createHostVerifier(config.hostKey),
+    hostVerifier: createHostVerifier(config.hostKey, `${config.host}:${config.port}`),
   };
 
   if (viaStream) {

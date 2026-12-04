@@ -1,4 +1,10 @@
 {
+  "privateDestination": {
+    "s3": "Allow this saved S3 connection to access a private network address?",
+    "mongodb": "Allow this MongoDB test to access the specified private network address or SSH route?",
+    "cancel": "Cancel",
+    "allow": "Allow"
+  },
   "app": {
     "name": "OwnShell",
     "tagline": "Privacy-First SSH & S3 Client"
@@ -1322,6 +1328,7 @@
     "importTooLarge": "The import file is too large (max. {{fileMb}} MB file, {{sqlMb}} MB SQL).",
     "importStatementRejected": "Import rejected: {{statement}} statements are not allowed in a SQL import.",
     "importClientCommandRejected": "Import rejected: line {{line}} contains a client command (such as \\! or system) or another construct that is not allowed in an imported dump. Nothing was imported.",
+    "importLineTooLong": "Import rejected: line {{line}} is longer than {{mb}} MB. Nothing was imported.",
     "connectionErrors": {
       "MYSQL_TLS_IP_HOST": "MySQL certificate verification needs the server host name, not an IP address. Enter the name from the certificate, or choose \"Require, don't verify\".",
       "CONNECTION_REFUSED": "Connection refused. Check that the database server is running and reachable.",
@@ -1341,6 +1348,7 @@
     "exportFailed": "Export failed",
     "importFailed": "Import failed",
     "tooLarge": "Backup is too large (limit: {{fileMb}} MB file, {{dataMb}} MB data)",
+    "tooManyItems": "Backup has too many entries (limit: {{maxListItems}} per list, {{maxTotalItems}} in total)",
     "importWarning":"WARNING: This will replace ALL your current data!\n\nContinue?",
     "importSuccess": "Imported: {{hosts}} hosts, {{keys}} keys, {{tunnels}} tunnels, {{snippets}} snippets, {{s3Connections}} S3 connections, {{vaultCredentials}} credentials, {{vaultEnvironments}} environments, {{dbConnections}} database connections, {{projects}} projects, {{apiCollections}} API collections, {{apiRequests}} API requests"
   },
@@ -1425,6 +1433,7 @@
     "confirmAuthDestination": {
       "message": "Allow this destination to use saved API authentication?",
       "messageForFolder": "Allow requests in this folder to use the saved API authentication?",
+      "messageForImport": "Allow requests in this import to use saved API authentication variables?",
       "cancel": "Cancel",
       "allow": "Allow",
       "cancelled": "Saved API authentication was not approved."

@@ -249,7 +249,7 @@ async function writeToolFiles(
 ): Promise<{ caPath?: string; mongoConfigPath?: string; cleanup: () => Promise<void> }> {
   const mongoConfig = config.executionMode === 'docker' ? undefined : mongoConfigFile(config);
   if (!needsCaFile(config) && !mongoConfig) return { cleanup: async () => undefined };
-  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'ownshell-tool-'));
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), TOOL_DIR_PREFIX));
   const cleanup = () => fs.promises.rm(dir, { recursive: true, force: true });
   const write = async (name: string, content: string) => {
     const file = path.join(dir, name);
@@ -267,3 +267,29 @@ async function writeToolFiles(
     throw error;
   }
 }
+
+const TOOL_DIR_PREFIX = 'ownshell-tool-';
+
+/**
+ * Removes tool-file dirs that a killed app left behind (cleanup() never ran). Each tool reads its
+ * files when it starts, so a dir older than maxAgeMs is no longer in use, even by another process.
+ */
+export async function sweepStaleToolDirs(maxAgeMs = 15 * 60_000): Promise<void> {
+  const tmp = os.tmpdir();
+  const names = await fs.promises.readdir(tmp).catch(() => [] as string[]);
+  const uid = process.getuid?.();
+  await Promise.all(
+    names
+      .filter((name) => name.startsWith(TOOL_DIR_PREFIX))
+      .map(async (name) => {
+        const dir = path.join(tmp, name);
+        const stats = await fs.promises.lstat(dir).catch(() => undefined);
+        if (!stats?.isDirectory() || (uid !== undefined && stats.uid !== uid)) return;
+        if (Date.now() - stats.mtimeMs < maxAgeMs) return;
+        await fs.promises.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+      })
+  );
+}
+
+// Once per app start (the dump service loads this module at startup).
+void sweepStaleToolDirs();

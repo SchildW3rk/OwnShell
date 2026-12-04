@@ -22,9 +22,15 @@ export interface DatabaseTunnelResult {
 export async function setupDatabaseTunnel(
   config: DBConnectionConfig,
   requestedSshSessionId: string | undefined,
-  connectionId: string
+  connectionId: string,
+  existingRoute?: { validateRemoteHost: (host: string) => void }
 ): Promise<DatabaseTunnelResult> {
-  const resolvedSession = await resolveSshSession(config, requestedSshSessionId, connectionId);
+  if (existingRoute && (!requestedSshSessionId || !isSessionConnected(requestedSshSessionId))) {
+    throw new DBConnectionError('SSH session not connected', 'SSH_SESSION_NOT_CONNECTED');
+  }
+  const resolvedSession = existingRoute
+    ? { sshSessionId: requestedSshSessionId!, autoCreatedSshSession: false }
+    : await resolveSshSession(config, requestedSshSessionId, connectionId);
   const { sshSessionId, autoCreatedSshSession } = resolvedSession;
 
   if (!isSessionConnected(sshSessionId)) {
@@ -51,6 +57,7 @@ export async function setupDatabaseTunnel(
 
   try {
     const remoteHost = await resolveTunnelRemoteHost(config, sshSessionId, connectionId);
+    existingRoute?.validateRemoteHost(remoteHost);
     const localPort = await findAvailablePort(config.port);
 
     logger.info('Creating SSH tunnel for database', {

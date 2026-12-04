@@ -15,9 +15,14 @@ export const HostKeyPromptHost: React.FC = () => {
     const unsubscribe = window.electronAPI.hosts.onHostKeyPrompt((request) =>
       setQueue((current) => [...current, request])
     );
+    // The connection ended or the prompt timed out: a late click must not trust anything.
+    const unsubscribeClosed = window.electronAPI.hosts.onHostKeyPromptClosed((requestId) =>
+      setQueue((current) => current.filter((request) => request.requestId !== requestId))
+    );
     // Leaving the main screen (lock) refuses whatever is still waiting.
     return () => {
       unsubscribe();
+      unsubscribeClosed();
       for (const request of queueRef.current) {
         void window.electronAPI.hosts.answerHostKeyPrompt(request.requestId, false);
       }

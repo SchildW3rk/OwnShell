@@ -9,7 +9,11 @@ import {
   MAX_CA_PEM_LENGTH,
   type DbSslMode,
 } from '../../db-explorer/connection/tls-options';
-import { splitUriCredentials } from '../../db-explorer/connection/uri-credentials';
+import {
+  applyUriCredentials,
+  assertNoSecretUriOptions,
+  splitUriCredentials,
+} from '../../db-explorer/connection/uri-credentials';
 import { localPtyManager } from '../../pty/local-pty-manager';
 import { cryptoManager } from '../../security/crypto';
 import { logger } from '../../logger';
@@ -59,23 +63,15 @@ function getStoredPassword(connection: DBConnectionsTable): string | undefined {
 }
 
 function sanitizeConnectionUriForStorage(value?: string | null): string | null {
-  return value ? splitUriCredentials(value).uri : null;
+  if (!value) return null;
+  const split = splitUriCredentials(value);
+  assertNoSecretUriOptions(split);
+  return split.uri;
 }
 
 function buildMongoUri(connection: DBConnectionsTable, password?: string): string {
   if (connection.connection_uri) {
-    try {
-      const url = new URL(connection.connection_uri);
-      if (connection.username && !url.username) {
-        url.username = connection.username;
-      }
-      if (password && !url.password) {
-        url.password = password;
-      }
-      return url.toString();
-    } catch {
-      return connection.connection_uri;
-    }
+    return applyUriCredentials(connection.connection_uri, connection.username, password);
   }
 
   const host = getHost(connection) || '127.0.0.1';
@@ -100,13 +96,18 @@ function buildMongoUri(connection: DBConnectionsTable, password?: string): strin
   return `mongodb://${auth}${host}:${port}${uriPath}${uriQuery}`;
 }
 
-function buildShellLaunch(connection: DBConnectionsTable): {
+export function buildShellLaunch(connection: DBConnectionsTable): {
   shell: string | null;
   args: string[];
   env?: Record<string, string>;
   tool?: string;
-  reason?: 'ssh' | 'unsupported' | 'missing-target' | 'missing-tool';
+  reason?: 'ssh' | 'unsupported' | 'missing-target' | 'missing-tool' | 'read-only';
 } {
+  // The raw CLI gets the stored (writable) credentials; read-only is only enforced in OwnShell's
+  // own query paths, so no shell for read-only profiles, whatever the renderer asks.
+  if (connection.read_only === 1) {
+    return { shell: null, args: [], reason: 'read-only' };
+  }
   if (connection.connection_mode === 'ssh') {
     return { shell: null, args: [], reason: 'ssh' };
   }
@@ -294,7 +295,9 @@ export function setupDBConnectionHandlers(ctx: DBExplorerHandlerContext) {
               ? `${result.tool || 'Database CLI'} is not installed or not in PATH`
               : result.reason === 'ssh'
                 ? 'Shell is available for local/direct connections'
-                : 'Shell command cannot be built for this connection',
+                : result.reason === 'read-only'
+                  ? 'Shell is disabled for read-only connections'
+                  : 'Shell command cannot be built for this connection',
         };
       }
 
@@ -538,37 +541,42 @@ export function setupDBConnectionHandlers(ctx: DBExplorerHandlerContext) {
     async (_event, data) => {
       const isMongo = data.type === 'mongodb';
       if (isMongo && !cryptoManager.isUnlocked()) return { success: false };
-      let sslCa = data.sslCa;
-      if (!sslCa && data.configId) {
-        const stored = await dbConnectionQueries.getById(data.configId);
-        sslCa = stored?.ssl_ca_encrypted
-          ? cryptoManager.decryptData(stored.ssl_ca_encrypted)
-          : undefined;
+      try {
+        let sslCa = data.sslCa;
+        if (!sslCa && data.configId) {
+          const stored = await dbConnectionQueries.getById(data.configId);
+          sslCa = stored?.ssl_ca_encrypted
+            ? cryptoManager.decryptData(stored.ssl_ca_encrypted)
+            : undefined;
+        }
+        // testConnection() handles its own error catching and logging internally
+        if (isMongo && !cryptoManager.isUnlocked()) return { success: false };
+        const result = await dbConnectionManager.testConnection({
+          type: data.type,
+          name: data.name,
+          host: data.host,
+          port: data.port,
+          database: data.database,
+          username: data.username,
+          password: data.password,
+          connectionUri: data.connectionUri,
+          connectionMode: data.connectionMode,
+          sshHostId: data.sshHostId,
+          sshTunnelEnabled: data.sshTunnelEnabled,
+          sslMode: data.sslMode ?? 'disabled',
+          sslCa,
+          authDatabase: data.authDatabase,
+          replicaSet: data.replicaSet,
+          directConnection: data.directConnection,
+          readPreference: data.readPreference,
+          executionMode: data.executionMode,
+          dockerContainer: data.dockerContainer,
+        });
+        return isMongo && !result.success ? { success: false } : result;
+      } catch (error) {
+        if (!isMongo) throw error;
+        return { success: false };
       }
-      // testConnection() handles its own error catching and logging internally
-      if (isMongo && !cryptoManager.isUnlocked()) return { success: false };
-      const result = await dbConnectionManager.testConnection({
-        type: data.type,
-        name: data.name,
-        host: data.host,
-        port: data.port,
-        database: data.database,
-        username: data.username,
-        password: data.password,
-        connectionUri: data.connectionUri,
-        connectionMode: data.connectionMode,
-        sshHostId: data.sshHostId,
-        sshTunnelEnabled: data.sshTunnelEnabled,
-        sslMode: data.sslMode ?? 'disabled',
-        sslCa,
-        authDatabase: data.authDatabase,
-        replicaSet: data.replicaSet,
-        directConnection: data.directConnection,
-        readPreference: data.readPreference,
-        executionMode: data.executionMode,
-        dockerContainer: data.dockerContainer,
-      });
-      return isMongo && !result.success ? { success: false } : result;
     }
   );
 

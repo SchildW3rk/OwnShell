@@ -16,7 +16,7 @@ import {
 } from '../../http/api-variables';
 import { assertRetainedOAuthEndpoints, assertSecureOAuthUrls, AUTH_SECRET_FIELDS, retainsStoredSecret, publicAuthConfig, storedAuthConfig } from '../../http/oauth';
 import { resolveAuth } from '../../http/prepare-request';
-import { confirmAuthDestination, hasStoredAuth, loadCollectionChain } from './request-context';
+import { confirmAuthDestination, confirmVariableAuth, hasStoredAuth, loadCollectionChain } from './request-context';
 import { logger } from '../../logger';
 import { cryptoManager } from '../../security/crypto';
 import { safeHandle, safeHandleArgs } from '../safe-ipc';
@@ -166,6 +166,7 @@ async function handleCreateCollection(
       updated_at: now,
     };
 
+    await confirmVariableAuth(db, collection.auth_type, data.auth_config ?? collection.auth_config);
     await db.insertInto('api_collections').values(collection).execute();
 
     logger.info('API collection created', { id: collection.id, name: collection.name });
@@ -203,6 +204,10 @@ async function handleUpdateCollection(
           assertRetainedOAuthEndpoints(existing.auth_config, data.auth_config);
           update.auth_config = storedAuthConfig(authType, data.auth_config, existing.auth_config, encryptSecret);
         }
+      }
+      if (authType !== existing.auth_type ||
+          (update.auth_config !== undefined && update.auth_config !== existing.auth_config)) {
+        await confirmVariableAuth(db, authType, data.auth_config ?? existing.auth_config);
       }
       const nextParent = data.parent_id === undefined ? existing.parent_id : data.parent_id;
       if (authType === 'inherit' && (nextParent !== existing.parent_id || existing.auth_type !== 'inherit')) {

@@ -1,19 +1,23 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import dns from 'node:dns/promises';
+import { MongoClient } from 'mongodb';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
-import { __testIpcMainHandlers } from 'electron';
+import { __testIpcMainHandlers, dialog } from 'electron';
 import type { HostQueries, S3ConnectionQueries } from '@ownshell/core';
 import { registerHostHandlers } from '../electron/ipc/database/hosts';
 import { setupDBConnectionHandlers } from '../electron/ipc/database-explorer/connections';
 import type { DBExplorerHandlerContext } from '../electron/ipc/database-explorer/context';
+import { prepareMongoProbes } from '../electron/db-explorer/connection/test-connection';
 import { dbConnectionManager } from '../electron/db-explorer/connection-manager';
 import { registerS3ObjectHandlers } from '../electron/ipc/s3/objects';
 import { createSSHApi } from '../electron/preload/ssh';
 import { assertS3Endpoint, s3Lookup } from '../electron/s3/endpoint';
 import { s3ClientCache } from '../electron/s3/s3-adapter';
 import { setupCryptoHandlers } from '../electron/ipc/crypto';
+import { sshSessionManager } from '../electron/ssh/session-manager';
 import { cryptoManager } from '../electron/security/crypto';
 import { obtainAccessToken } from '../electron/http/oauth';
 
@@ -39,13 +43,21 @@ test('S3 tests require unlock, reject unsaved private endpoints, and support sav
   const endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   t.mock.method(cryptoManager, 'isUnlocked', () => unlocked);
   const decrypt = t.mock.method(cryptoManager, 'decryptData', () => 'credentials');
+  let savedEndpoint = endpoint;
   const getById = t.mock.fn(async () => ({
-    endpoint,
+    id: 'saved',
+    endpoint: savedEndpoint,
     region: s3Config.region,
     access_key_id_encrypted: 'encrypted-key',
     secret_access_key_encrypted: 'encrypted-secret',
   }));
-  registerS3ObjectHandlers({ getById } as unknown as S3ConnectionQueries);
+  const approvals = new Map<string, string>();
+  let allow = false;
+  const confirm = t.mock.method(dialog, 'showMessageBox', async (_options: { detail?: string }) => ({ response: Number(allow) }));
+  registerS3ObjectHandlers({ getById } as unknown as S3ConnectionQueries, {
+    get: async (key) => approvals.get(key),
+    approve: async (connection, url) => { approvals.set(`s3.privateDestination.${connection.id}`, url); return true; },
+  });
 
   assert.deepEqual(await invoke('s3:test-connection', { ...s3Config, endpoint }), { success: false });
   assert.deepEqual(await invoke('s3:test-connection', { connectionId: 'saved' }), { success: false });
@@ -55,7 +67,21 @@ test('S3 tests require unlock, reject unsaved private endpoints, and support sav
   unlocked = true;
   assert.deepEqual(await invoke('s3:test-connection', { ...s3Config, endpoint }), { success: false });
   assert.deepEqual(await invoke('s3:test-connection', { ...s3Config, endpoint: endpoint.replace('http:', 'https:') }), { success: false });
+  assert.deepEqual(await invoke('s3:test-connection', { connectionId: 'saved' }), { success: false });
+  assert.equal(decrypt.mock.callCount(), 0);
+  assert.equal(confirm.mock.calls[0].arguments[0].detail, `${endpoint}/`);
+  allow = true;
   assert.deepEqual(await invoke('s3:test-connection', { connectionId: 'saved' }), { success: true, bucketCount: 1 });
+  assert.deepEqual(await invoke('s3:test-connection', { connectionId: 'saved' }), { success: true, bucketCount: 1 });
+  assert.equal(confirm.mock.callCount(), 2);
+
+  savedEndpoint = endpoint.replace('127.0.0.1', 'localhost').replace('http:', 'https:') + '/changed';
+  allow = false;
+  assert.deepEqual(await invoke('s3:test-connection', { connectionId: 'saved' }), { success: false });
+  assert.equal(confirm.mock.calls[2].arguments[0].detail, savedEndpoint);
+  savedEndpoint = 'http://169.254.169.254';
+  assert.deepEqual(await invoke('s3:test-connection', { connectionId: 'saved' }), { success: false });
+  assert.equal(confirm.mock.callCount(), 3);
 });
 
 test('S3 filters private DNS results for unsaved tests and blocks metadata for saved endpoints', async () => {
@@ -98,6 +124,10 @@ test('host list and detail expose password presence only, and an empty edit pres
   assert.deepEqual(await invoke('db:hosts:update', host.id, { password: '' }), { success: true });
   assert.ok(!Object.hasOwn(update.mock.calls[0].arguments[1] as object, 'password_encrypted'));
   await assert.rejects(invoke('db:hosts:update', host.id, { hostname: 'other.test' }), /new SSH password/);
+  assert.deepEqual(await invoke('db:hosts:update', host.id, {
+    hostname: 'other.test', jump_host_id: 'jump', auth_type: 'key', key_id: 'key',
+  }), { success: true });
+  assert.equal((update.mock.calls[1].arguments[1] as { password_encrypted: unknown }).password_encrypted, null);
   assert.equal(decrypt.mock.callCount(), 0);
 });
 
@@ -143,4 +173,107 @@ test('legacy SFTP temporary-file IPC is absent from both sides of the bridge', (
   }
   const mainRegistration = readFileSync(new URL('../electron/ipc/ssh.ts', `file://${__filename}`), 'utf8');
   assert.doesNotMatch(mainRegistration, /sftp-temp|setupSSHTempFileHandlers/);
+});
+
+test('MongoDB probes confirm private hosts and never send a metadata target to the driver', async (t) => {
+  t.mock.method(cryptoManager, 'isUnlocked', () => true);
+  let allow = false;
+  const confirm = t.mock.method(dialog, 'showMessageBox', async (_options: { detail?: string }) => ({ response: Number(allow) }));
+  const connect = t.mock.method(MongoClient.prototype, 'connect', async () => undefined);
+  setupDBConnectionHandlers({ dbConnectionQueries: {} } as DBExplorerHandlerContext);
+  const config = { type: 'mongodb', host: 'localhost', port: 27017, password: 'password' };
+  assert.deepEqual(await invoke('db:dbconnections:test', config), { success: false });
+  assert.equal(connect.mock.callCount(), 0);
+  assert.equal(confirm.mock.calls[0].arguments[0].detail, 'localhost:27017');
+  allow = true;
+  assert.deepEqual(await invoke('db:dbconnections:test', config), { success: true });
+  for (const connectionUri of [
+    'mongodb://169.254.169.254:27017/db',
+    'mongodb://localhost:27017,[::ffff:a9fe:a9fe]:27017/db',
+  ]) {
+    assert.deepEqual(await invoke('db:dbconnections:test', { ...config, connectionUri }), { success: false });
+  }
+  assert.equal(connect.mock.callCount(), 1);
+  assert.equal(confirm.mock.callCount(), 2);
+});
+
+test('MongoDB SRV probes pin validated DNS and restrict connections to each seed', async (t) => {
+  t.mock.method(dns, 'resolveSrv', async () => [{ name: 'member.example.test', port: 27017, priority: 0, weight: 1 }]);
+  t.mock.method(dns, 'resolveTxt', async () => [['authSource=admin']]);
+  let address = '127.0.0.1';
+  t.mock.method(dns, 'lookup', async () => [{ address, family: 4 }]);
+  const config = { type: 'mongodb' as const, host: 'different.test', port: 27017,
+    connectionUri: 'mongodb+srv://cluster.example.test/db' };
+  const [probe] = await prepareMongoProbes(config);
+  assert.equal(probe.privateTarget, true);
+  assert.equal(probe.uri.searchParams.get('directConnection'), 'true');
+  assert.equal(probe.uri.searchParams.get('authSource'), 'admin');
+  assert.equal(probe.uri.searchParams.get('tls'), 'true');
+  assert.deepEqual(probe.uri.hosts, ['member.example.test:27017']);
+  address = '169.254.169.254';
+  await new Promise<void>((resolve, reject) => {
+    probe.lookup(probe.host, { all: true }, (error, addresses) => {
+      if (error) return reject(error);
+      assert.deepEqual(addresses, [{ address: '127.0.0.1', family: 4 }]);
+      resolve();
+    });
+  });
+  await assert.rejects(prepareMongoProbes(config), /Invalid network destination/);
+});
+
+test('both renderer lock paths clear the React Query caches', async () => {
+  const { queryClient } = await import('../src/lib/queryClient');
+  const previousWindow = globalThis.window;
+  let autoLocked: ((reason: string) => void) | undefined;
+  (globalThis as Record<string, unknown>).window = { electronAPI: { crypto: {
+    lock: async () => ({ success: true }),
+    onAutoLocked: (callback: (reason: string) => void) => { autoLocked = callback; },
+  } } };
+  try {
+    const { useAuthStore } = await import('../src/stores/useAuthStore');
+    const fill = async () => {
+      useAuthStore.setState({ isSetup: true, isLocked: false });
+      queryClient.setQueryData(['s3', 'saved'], 'query-value');
+      await queryClient.getMutationCache().build(queryClient, { mutationFn: async () => undefined }).execute('mutation-value');
+    };
+    const assertCleared = () => {
+      assert.equal(useAuthStore.getState().isLocked, true);
+      assert.equal(queryClient.getQueryCache().getAll().length, 0);
+      assert.equal(queryClient.getMutationCache().getAll().length, 0);
+    };
+    await fill();
+    await useAuthStore.getState().lock();
+    assertCleared();
+    await fill();
+    assert.ok(autoLocked);
+    autoLocked('timeout');
+    assertCleared();
+    const s3Hooks = readFileSync(new URL('../src/hooks/s3/useS3Mutations.ts', `file://${__filename}`), 'utf8');
+    assert.doesNotMatch(s3Hooks, /mutationFn:.*(?:CreateConnectionData|UpdateConnectionData)/);
+  } finally {
+    globalThis.window = previousWindow;
+  }
+});
+
+test('MongoDB probes require a connected SSH route and confirm before using it', async (t) => {
+  t.mock.method(cryptoManager, 'isUnlocked', () => true);
+  const connect = t.mock.method(MongoClient.prototype, 'connect', async () => undefined);
+  const confirm = t.mock.method(dialog, 'showMessageBox', async (_options: { detail?: string }) => ({ response: 0 }));
+  let connected = false;
+  const session = {
+    id: 'existing', hostname: 'ssh.example.test', isWorkerSession: false,
+    client: { isConnected: () => connected, getClient: () => ({}) },
+  };
+  t.mock.method(sshSessionManager, 'findSessionByHostId', () => session);
+  t.mock.method(sshSessionManager, 'getSession', () => session);
+  setupDBConnectionHandlers({ dbConnectionQueries: {} } as DBExplorerHandlerContext);
+  const config = { type: 'mongodb', host: '127.0.0.1', port: 27017, connectionMode: 'ssh', sshHostId: 'jump' };
+  assert.deepEqual(await invoke('db:dbconnections:test', config), { success: false });
+  assert.equal(confirm.mock.callCount(), 0);
+  connected = true;
+  assert.deepEqual(await invoke('db:dbconnections:test', { ...config, host: '169.254.169.254' }), { success: false });
+  assert.equal(confirm.mock.callCount(), 0);
+  assert.deepEqual(await invoke('db:dbconnections:test', config), { success: false });
+  assert.equal(confirm.mock.calls[0].arguments[0].detail, '127.0.0.1:27017 via ssh.example.test');
+  assert.equal(connect.mock.callCount(), 0);
 });

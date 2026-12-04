@@ -11,7 +11,7 @@ import type { Kysely } from 'kysely';
 import { recordHistory } from '../../http/api-history';
 import { GLOBAL_VARIABLES_SETTING, resolveVariableMap } from '../../http/api-variables';
 import { toCurlCommand } from '../../http/curl-export';
-import { AUTH_SECRET_FIELDS, publicAuthConfig, retainsStoredSecret, revealAuthSecrets } from '../../http/oauth';
+import { AUTH_SECRET_FIELDS, authSecretUsesVariables, publicAuthConfig, retainsStoredSecret, revealAuthSecrets } from '../../http/oauth';
 import {
   ApiRequestError,
   prepareRequestWithPlaceholders,
@@ -106,18 +106,27 @@ export interface AuthOwner {
 
 export const ownerKey = (owner: AuthOwner) => `${owner.type}:${owner.id}`;
 
-export function hasStoredAuth(type: ChainEntry['auth_type'], config: string): boolean {
+export function usesAuthVariables(type: ChainEntry['auth_type'], config: string): boolean {
   const field = AUTH_SECRET_FIELDS[type as keyof typeof AUTH_SECRET_FIELDS];
-  return type === 'oauth2' || (!!field && retainsStoredSecret(field, config));
+  return !!field && authSecretUsesVariables(resolveAuth(type, config).config[field]);
 }
 
-export async function confirmAuthDestination(db: Kysely<Database>, origin?: string): Promise<void> {
+export function hasStoredAuth(type: ChainEntry['auth_type'], config: string): boolean {
+  const field = AUTH_SECRET_FIELDS[type as keyof typeof AUTH_SECRET_FIELDS];
+  return type === 'oauth2' || usesAuthVariables(type, config) || (!!field && retainsStoredSecret(field, config));
+}
+
+export async function confirmAuthDestination(
+  db: Kysely<Database>,
+  origin?: string,
+  importing = false
+): Promise<void> {
   const storedLanguage = await new SettingsQueries(db).get(SETTINGS_KEYS.LANGUAGE);
   const language = storedLanguage ?? app.getLocale?.() ?? 'en';
   const labels = (language.toLowerCase().startsWith('de') ? de : en).confirmAuthDestination;
   const { response } = await dialog.showMessageBox({
     type: 'warning',
-    message: origin ? labels.message : labels.messageForFolder,
+    message: importing ? labels.messageForImport : origin ? labels.message : labels.messageForFolder,
     detail: origin,
     buttons: [labels.cancel, labels.allow],
     defaultId: 0,
@@ -128,7 +137,44 @@ export async function confirmAuthDestination(db: Kysely<Database>, origin?: stri
   }
 }
 
+/** A reference can resolve from the vault now or after a variable scope changes. */
+export async function confirmVariableAuth(
+  db: Kysely<Database>, type: ChainEntry['auth_type'], config: string, origin?: string
+): Promise<void> {
+  if (!usesAuthVariables(type, config)) return;
+  let destination = origin;
+  if (type === 'oauth2') {
+    const { tokenUrl, authUrl } = resolveAuth(type, config).config;
+    assertLiteralOAuthEndpoints(tokenUrl, authUrl);
+    destination = [origin, tokenUrl, authUrl].filter(Boolean).join('\n');
+  }
+  await confirmAuthDestination(db, destination);
+}
+
+function assertLiteralOAuthEndpoints(tokenUrl: unknown, authUrl: unknown): void {
+  if (typeof tokenUrl !== 'string' || !tokenUrl || tokenUrl.includes('{{') ||
+      (authUrl !== undefined && (typeof authUrl !== 'string' || authUrl.includes('{{')))) {
+    throw new ApiRequestError('OAUTH_FAILED', 'Saved OAuth endpoints must be literal URLs', 'tokenUrl');
+  }
+}
+
 type SavedRequest = Pick<ApiRequestsTable, 'url' | 'collection_id' | 'network_host_id' | 'verify_tls'>;
+
+export function assertSavedAuthDestination(
+  request: SavedRequest,
+  config: HttpRequestConfig,
+  url: string,
+  headers: Record<string, string>
+): void {
+  if (!cryptoManager.isUnlocked()) throw new ApiRequestError('VAULT_LOCKED', 'Unlock OwnShell to use saved auth');
+  const origin = savedRequestOrigin(request.url);
+  if (!origin || savedRequestOrigin(url) !== origin ||
+      (config.networkHostId ?? null) !== request.network_host_id ||
+      (config.verifyTls === false && request.verify_tls !== 0) ||
+      Object.keys(headers).some((name) => name.toLowerCase() === 'host')) {
+    throw new ApiRequestError('AUTH_DESTINATION_CHANGED', 'Stored auth requires its saved origin and route');
+  }
+}
 
 /** Authority must be literal. Path/query variables may change without selecting another origin. */
 export function savedRequestOrigin(template: string): string | undefined {
@@ -162,27 +208,32 @@ export async function revealAuthSecret(
         .where('id', '=', owner.id).executeTakeFirst()
     : undefined);
   const input = source ? publicAuthConfig(source.auth_type, source.auth_config) : config.authConfig;
-  const protectedAuth = !!stored && retainsStoredSecret(field, stored.auth_config, input);
+  const literalAuth = !!stored && retainsStoredSecret(field, stored.auth_config, input);
+  const inputValue = resolveAuth(auth.type, input).config[field];
+  const storedValue = stored && resolveAuth(auth.type, stored.auth_config).config[field];
+  const variableAuth = authSecretUsesVariables(inputValue ?? storedValue);
+  if (mode !== 'export' && variableAuth &&
+      (!stored || stored.auth_type !== auth.type || (inputValue ?? storedValue) !== storedValue)) {
+    throw new ApiRequestError('AUTH_DESTINATION_CHANGED', 'Save the auth variable before using it');
+  }
+  const protectedAuth = literalAuth || variableAuth;
   if (protectedAuth && mode !== 'export' && !cryptoManager.isUnlocked()) {
     throw new ApiRequestError('VAULT_LOCKED', 'Unlock OwnShell to use the stored auth secret', field);
   }
   const decrypt = (value: string) => mode === 'export' ? 'stored-secret' : cryptoManager.decryptData(value);
   let revealed = revealAuthSecrets(input, stored?.auth_config, decrypt, [field]);
-  if (mode === 'export' && protectedAuth) {
+  if (mode === 'export' && literalAuth) {
     revealed = JSON.stringify({ ...JSON.parse(revealed), [field]: 'stored-secret' });
   }
   if (mode !== 'export' && auth.type === 'oauth2' && protectedAuth) {
     const { tokenUrl, authUrl } = resolveAuth('oauth2', stored!.auth_config).config;
-    // A variable in either OAuth endpoint would allow the renderer to substitute a new URL.
-    if (typeof tokenUrl !== 'string' || !tokenUrl || tokenUrl.includes('{{') ||
-        (authUrl !== undefined && (typeof authUrl !== 'string' || authUrl.includes('{{')))) {
-      throw new ApiRequestError('OAUTH_FAILED', 'Saved OAuth endpoints must be literal URLs', 'tokenUrl');
-    }
+    assertLiteralOAuthEndpoints(tokenUrl, authUrl);
     revealed = JSON.stringify({ ...JSON.parse(revealed), tokenUrl, authUrl });
   }
 
   let savedRequest: SavedRequest | undefined;
-  if (mode === 'send' && (protectedAuth || (auth.type === 'oauth2' && stored))) {
+  if ((mode === 'send' || (mode === 'token' && owner?.type === 'request')) &&
+      (protectedAuth || (auth.type === 'oauth2' && stored))) {
     if (!request || (source && (request.collection_id !== config.collectionId || request.auth_type !== 'inherit'))) {
       throw new ApiRequestError('AUTH_DESTINATION_CHANGED', 'Stored auth requires its saved request');
     }

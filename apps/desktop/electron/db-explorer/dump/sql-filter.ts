@@ -11,8 +11,9 @@ import { SqlImportError } from './sqlite-runner';
  * the user. These filters mirror how each client tokenizes its input and reject any dump that
  * could reach a client command, on every import path (local, SSH, Docker). Where the client
  * could read the input in more than one way (server settings like standard_conforming_strings
- * or NO_BACKSLASH_ESCAPES, client encodings), the ambiguous construct is rejected.
- * Data is decoded as latin1 so every byte passes through unchanged.
+ * or NO_BACKSLASH_ESCAPES, client encodings), the ambiguous construct is rejected or rewritten
+ * into a form every reading agrees on. Data is decoded as latin1 so every byte passes through
+ * unchanged, and no single line may grow past SQL_FILTER_LIMITS.maxLineBytes.
  */
 
 export type DumpDialect = 'postgres' | 'mysql';
@@ -29,8 +30,11 @@ const reject = (reason: string): never => {
   throw new Rejected(reason);
 };
 
-const PG_SPACE = /[ \t\n\r\f\v]/;
+// psqlscan.l: space is [ \t\n\r\f] (\v only since psql 16, so it is rejected), newline [\n\r].
+const PG_SPACE = /[ \t\n\r\f]/;
+const PG_CONTROL = /[\0-\x1f\x7f]/;
 const PG_IDENT_START = /[A-Za-z_\x80-\xff]/;
+const PG_IDENT_CHAR = /[A-Za-z0-9_$\x80-\xff]/;
 const PG_IDENT = /[A-Za-z0-9_$\x80-\xff]*/y;
 const PG_NUMBER = /\d+(\.\d*)?([eE][+-]?\d+)?/y;
 const PG_DOLLAR = /\$([A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*)?\$/y;
@@ -48,7 +52,13 @@ const PG_STRIPPED = [
   /^ALTER FUNCTION\b.*\bOWNER TO\b/i,
   /^ALTER TYPE\b.*\bOWNER TO\b/i,
 ];
-const PG_COPY_FROM_STDIN = /^[ \t\r]*COPY\s[\s\S]*\sFROM\s+STDIN\s*;$/i;
+const PG_COPY_FROM_STDIN = /^[ \t\r\f]*COPY[ \t\r\f][\s\S]*[ \t\r\f]FROM[ \t\r\f]+STDIN[ \t\r\f]*;$/i;
+
+/**
+ * How psql scans a quoted literal: 'plain' ('...' and N'...') depends on standard_conforming_strings,
+ * 'e' (E'...') always reads backslash escapes, 'u' (U&'...') and 'bx' (B'...', X'...') never do.
+ */
+type PgQuote = 'plain' | 'e' | 'u' | 'bx';
 
 /**
  * Follows psql's lexer (psqlscan.l): quotes, dollar quotes, nested comments and its statement
@@ -67,6 +77,10 @@ class PostgresLineFilter implements LineFilter {
   private identifiers = ['', '', '', ''];
   private identifierCount = 0;
   private statementTokens = 0;
+  private quote: PgQuote = 'plain';
+  /** Where the open plain literal starts on this line (-1: earlier line or not rewritable). */
+  private literalStart = -1;
+  private rewrite = false;
 
   line(text: string): string[] {
     if (text.includes('\0')) reject('NUL byte');
@@ -82,9 +96,13 @@ class PostgresLineFilter implements LineFilter {
     }
 
     const startsInCode = this.state === 'code';
+    if (this.state === 'quote') this.literalStart = -1;
     const s = `${text}\n`;
+    const edits: Array<[number, number]> = [];
     let lineTokens = 0;
     let copy = false;
+    let prefixAt = -1;
+    let prefix: PgQuote = 'plain';
     let i = 0;
     while (i < s.length) {
       const c = s[i];
@@ -102,14 +120,25 @@ class PostgresLineFilter implements LineFilter {
         if (!m) {
           i = s.length;
         } else if (m[0] === "'") {
-          this.state = 'code';
-          i = m.index + 1;
+          // psql reads '' as a quote inside the literal, except after B'' / X'' (a new literal).
+          if (s[m.index + 1] === "'" && this.quote !== 'bx') {
+            i = m.index + 2;
+          } else {
+            this.state = 'code';
+            i = m.index + 1;
+            if (this.rewrite) edits.push([this.literalStart, i]);
+          }
         } else {
-          // `\'` ends the string or not depending on standard_conforming_strings and the
-          // client encoding, which the dump can change; either reading must agree.
+          // `\'` ends the string or not depending on standard_conforming_strings and the client
+          // encoding, which the dump can change (also from dynamic SQL). A plain literal that
+          // starts on this line becomes U&'...' with doubled backslashes: the same value, and a
+          // literal psql never reads escapes in. Otherwise the dump is rejected.
           let j = m.index;
           while (s[j] === '\\') j++;
-          if (s[j] === "'") reject('backslash before a quote');
+          if (s[j] === "'" && (this.quote === 'plain' || this.quote === 'e')) {
+            if (this.quote === 'plain' && this.literalStart >= 0) this.rewrite = true;
+            else reject('backslash before a quote');
+          }
           i = j;
         }
       } else if (this.state === 'ident') {
@@ -123,7 +152,9 @@ class PostgresLineFilter implements LineFilter {
       } else if (PG_SPACE.test(c)) {
         i++;
       } else if (c === '-' && s[i + 1] === '-') {
-        i = s.length;
+        // A comment ends at CR as well as LF; psql scans on after a CR.
+        i += 2;
+        while (s[i] !== '\n' && s[i] !== '\r') i++;
       } else if (c === '/' && s[i + 1] === '*') {
         this.state = 'comment';
         this.commentDepth = 1;
@@ -132,8 +163,13 @@ class PostgresLineFilter implements LineFilter {
         lineTokens++;
         this.statementTokens++;
         if (c === '\\') reject('psql meta-command');
+        if (PG_CONTROL.test(c)) reject('control character');
         if (c === "'") {
           this.state = 'quote';
+          this.quote = prefixAt === i ? prefix : 'plain';
+          // A literal glued to a word (N'', foo'') cannot take a U& prefix.
+          this.literalStart = this.quote === 'plain' && !PG_IDENT_CHAR.test(s[i - 1] ?? '') ? i : -1;
+          this.rewrite = false;
           i++;
         } else if (c === '"') {
           this.state = 'ident';
@@ -148,7 +184,7 @@ class PostgresLineFilter implements LineFilter {
           } else i++;
         } else if (c === ':') {
           if (s[i + 1] === ':') i += 2;
-          else if (PG_IDENT_START.test(s[i + 1])) reject('psql variable');
+          else if (PG_IDENT_START.test(s[i + 1]) || s[i + 1] === "'" || s[i + 1] === '"') reject('psql variable');
           else i++;
         } else if (c >= '0' && c <= '9') {
           PG_NUMBER.lastIndex = i;
@@ -161,10 +197,13 @@ class PostgresLineFilter implements LineFilter {
           i += word.length;
           const next = s[i];
           // E'', B'', X'', N'' and U&'' / U&"" prefixes are part of the literal, not words.
-          const prefix =
-            (/^[ebxn]$/i.test(word) && next === "'") ||
-            (/^u$/i.test(word) && next === '&' && (s[i + 1] === "'" || s[i + 1] === '"'));
-          if (!prefix) copy = this.word(word, lineTokens === 1 && startsInCode) || copy;
+          if (/^[ebxn]$/i.test(word) && next === "'") {
+            prefixAt = i;
+            prefix = /^e$/i.test(word) ? 'e' : /^n$/i.test(word) ? 'plain' : 'bx';
+          } else if (/^u$/i.test(word) && next === '&' && (s[i + 1] === "'" || s[i + 1] === '"')) {
+            prefixAt = i + 1;
+            prefix = 'u';
+          } else copy = this.word(word, lineTokens === 1 && startsInCode) || copy;
         } else if (c === '(') {
           this.parenDepth++;
           i++;
@@ -181,14 +220,15 @@ class PostgresLineFilter implements LineFilter {
                 reject('COPY other than COPY ... FROM stdin');
               }
               this.copyData = true;
-              return ['\\set ON_ERROR_STOP on', text];
+              return ['\\set ON_ERROR_STOP on', withEdits(text, edits)];
             }
           }
         } else i++;
       }
     }
     if (copy) reject('COPY other than COPY ... FROM stdin');
-    return [text];
+    if (this.state === 'quote' && this.rewrite) reject('backslash before a quote');
+    return [withEdits(text, edits)];
   }
 
   /** Mirrors psql's BEGIN ... END tracking; returns true when the word starts a COPY. */
@@ -219,6 +259,15 @@ class PostgresLineFilter implements LineFilter {
   }
 }
 
+/** Turns each plain literal [start, end) into U&'...' with doubled backslashes (same value). */
+function withEdits(text: string, edits: Array<[number, number]>): string {
+  let out = text;
+  for (const [start, end] of edits.reverse()) {
+    out = `${out.slice(0, start)}U&${out.slice(start, end).replace(/\\/g, '\\\\')}${out.slice(end)}`;
+  }
+  return out;
+}
+
 // Long names of mysql/mariadb client commands (`\h` lists them). Only `use` and `delimiter`
 // appear in mysqldump output.
 const MYSQL_COMMANDS = new Set([
@@ -240,12 +289,43 @@ const MYSQL_MODE_ASSIGN = String.raw`(?:@(?:OLD|SAVED)_SQL_MODE\s*:?=\s*@@SQL_MO
 const MYSQL_MODE_STATEMENT = new RegExp(`^SET\\s+${MYSQL_MODE_ASSIGN}(?:\\s*,\\s*${MYSQL_MODE_ASSIGN})*$`);
 const MYSQL_WORD = /[A-Za-z0-9_$\x80-\xff]+/y;
 const MYSQL_STRING_STOP = { "'": /['\\]/g, '"': /["\\]/g } as const;
+// Bytes a client may skip before a command name (my_isspace differs per client charset).
+const MYSQL_LEADING_SPACE = /^[\0-\x20\x7f-\xa0\xff]+/;
+const MYSQL_WORD_START = /[^\0-\x20\x7f-\xa0\xff]/;
+// latin1_swedish_ci weight of each byte 0xC0-0xFF as a letter ('.' = not a letter): the clients
+// compare command names (and `delimiter `) with these weights, so `ßystem` is `system` too.
+const LATIN1_LETTERS = 'AAAA...CEEEEIIIIDNOOOO...UUUYY.SAAAA...CEEEEIIIIDNOOOO...UUUYY..';
+// A statement head this long is kept for the checks; a longer statement may not touch sql_mode.
+const MYSQL_STATEMENT_HEAD = 64 * 1024;
+
+/** Upper-cases ASCII letters and folds accented latin1 letters the way the mysql clients do. */
+function latin1Fold(text: string): string {
+  let out = '';
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    out += code >= 0xc0 ? LATIN1_LETTERS[code - 0xc0] : code >= 0x61 && code <= 0x7a ? String.fromCharCode(code - 32) : text[i];
+  }
+  return out;
+}
+
+/** The client command a line or statement starts with, as find_command() would see it ('' if none). */
+function mysqlCommandName(text: string): string {
+  const start = text.search(MYSQL_WORD_START);
+  const head = start === -1 ? '' : latin1Fold(text.slice(start, start + 32));
+  const name = /^[A-Z_?]+/.exec(head)?.[0].toLowerCase() ?? '';
+  return MYSQL_COMMANDS.has(name) ? name : '';
+}
 
 /**
  * Follows the mysql/mariadb client's add_line(): quotes, comments, `/*!` version comments and
  * the delimiter. Rejects `\x` commands outside strings and statements or lines that start with
- * a client command name. The session starts without NO_BACKSLASH_ESCAPES/ANSI_QUOTES and the
- * dump may not turn them on, so the client keeps reading strings the way this filter does.
+ * a client command name (compared with the clients' latin1 folding). The session starts without
+ * NO_BACKSLASH_ESCAPES/ANSI_QUOTES and the dump may not turn them on, so the client keeps reading
+ * strings the way this filter does. The client runs with --default-character-set=utf8mb4 (see
+ * command-builders), so no multibyte character can hide a backslash or quote from it.
+ *
+ * Older clients ignore --loose-sandbox / --loose-system-command=0; that is fine because this
+ * filter alone keeps every client command out, the switches are only a second layer.
  */
 class MysqlLineFilter implements LineFilter {
   prelude = [
@@ -254,10 +334,24 @@ class MysqlLineFilter implements LineFilter {
   private state: 'code' | 'comment' | "'" | '"' | '`' = 'code';
   private versionComment = false;
   private delimiter = ';';
+  private firstLine = true;
+  /** Head of the current statement (at most MYSQL_STATEMENT_HEAD characters). */
   private statement = '';
+  private truncated = false;
+  /** The statement names sql_mode outside string literals. */
+  private sqlMode = false;
+  /** Last non-space character added, to spot quoted user variables (@'name'). */
+  private prev = '';
+  /** The open quote is an identifier or a variable name, not data. */
+  private quotedName = false;
 
   line(text: string): string[] {
     if (text.includes('\0')) reject('NUL byte');
+    // The client skips a UTF-8 BOM on its first line, which is the prelude here: drop it.
+    if (this.firstLine) {
+      this.firstLine = false;
+      text = text.replace(/^\xef\xbb\xbf/, '');
+    }
     const statementEmpty = this.statement.trim() === '';
     if (this.state === 'code' && !this.versionComment && statementEmpty) {
       if (MARIADB_SANDBOX.test(text)) {
@@ -265,15 +359,19 @@ class MysqlLineFilter implements LineFilter {
         this.statement = '/*M!999999 */';
         return [text];
       }
-      const name = text.trim().split(/\s/, 1)[0].toLowerCase();
-      if (MYSQL_COMMANDS.has(name) && (name === 'delimiter' || !text.includes(this.delimiter))) {
-        // The client runs the whole line as a command without parsing it as SQL.
-        const args = text.trim().split(/\s+/).slice(1);
-        if (name === 'delimiter' && args.length === 1 && MYSQL_DELIMITERS.has(args[0])) {
+      const name = mysqlCommandName(text);
+      if (name && (name === 'delimiter' || !text.includes(this.delimiter))) {
+        // The client runs the whole line as a command without parsing it as SQL. Accept only the
+        // plain ASCII spelling, split on space/tab as the client does (it drops a trailing CR).
+        const lead = text.replace(MYSQL_LEADING_SPACE, '');
+        const rest = lead.slice(name.length).replace(/\r$/, '');
+        const args = rest.split(/[ \t]+/).filter(Boolean);
+        const plain = lead.slice(0, name.length).toLowerCase() === name && /^([ \t]|$)/.test(rest);
+        if (plain && name === 'delimiter' && args.length === 1 && MYSQL_DELIMITERS.has(args[0])) {
           this.delimiter = args[0];
           return [text];
         }
-        if (name === 'use' && args.length <= 1 && !text.includes('\\')) return [text];
+        if (plain && name === 'use' && args.length <= 1 && !text.includes('\\')) return [text];
         reject(`client command ${name}`);
       }
     }
@@ -292,26 +390,26 @@ class MysqlLineFilter implements LineFilter {
         const m = stop.exec(s);
         const end = m ? m.index + (m[0] === '\\' ? 2 : 1) : s.length;
         if (m && m[0] !== '\\') this.state = 'code';
-        this.statement += s.slice(i, end);
+        this.add(s.slice(i, end), this.quotedName);
         i = end;
       } else if (this.state === '`') {
         const end = s.indexOf('`', i);
         const next = end === -1 ? s.length : end + 1;
         if (end !== -1) this.state = 'code';
-        this.statement += s.slice(i, next);
+        this.add(s.slice(i, next));
         i = next;
       } else if (c === '\\') {
         reject('mysql client command');
       } else if (s.startsWith(this.delimiter, i)) {
         this.endStatement();
         i += this.delimiter.length;
-      } else if (c === '#' || (c === '-' && s[i + 1] === '-' && /\s/.test(s[i + 2] ?? ''))) {
+      } else if (c === '#' || (c === '-' && s[i + 1] === '-' && this.dashComment(s[i + 2]))) {
         i = s.length;
       } else if (c === '/' && s[i + 1] === '*') {
         if (this.versionComment) reject('comment inside a version comment');
         if (s[i + 2] === '!') {
           this.versionComment = true;
-          this.statement += '/*!';
+          this.add('/*!');
           i += 3;
         } else if (s.startsWith('M!', i + 2) || s[i + 2] === '+') {
           // MariaDB runs `/*M!` and newer clients `/*+` as SQL, other clients skip them:
@@ -321,7 +419,7 @@ class MysqlLineFilter implements LineFilter {
           if (end === -1 || /['"`\\#]|--|\/\*/.test(body) || body.includes(this.delimiter)) {
             reject('unsupported comment');
           }
-          this.statement += s.slice(i, end + 2);
+          this.add(s.slice(i, end + 2));
           i = end + 2;
         } else {
           this.state = 'comment';
@@ -329,30 +427,52 @@ class MysqlLineFilter implements LineFilter {
         }
       } else if (c === '*' && s[i + 1] === '/' && this.versionComment) {
         this.versionComment = false;
-        this.statement += '*/';
+        this.add('*/');
         i += 2;
-      } else if (/[A-Za-z_]/.test(c)) {
+      } else if (/[A-Za-z_\x80-\xff]/.test(c)) {
         MYSQL_WORD.lastIndex = i;
         const word = MYSQL_WORD.exec(s)![0];
-        // Newer clients act on `delimiter` anywhere in a statement.
-        if (word.toLowerCase() === 'delimiter') reject('DELIMITER inside a statement');
-        this.statement += word;
+        // Clients act on `delimiter ` anywhere outside strings, also in the middle of a word.
+        if (latin1Fold(word).includes('DELIMITER')) reject('DELIMITER inside a statement');
+        this.add(word);
         i += word.length;
       } else {
-        if (c === "'" || c === '"' || c === '`') this.state = c;
-        if (this.statement !== '' || !/\s/.test(c)) this.statement += c;
+        if (c === "'" || c === '"' || c === '`') {
+          this.state = c;
+          this.quotedName = c === '`' || this.prev === '@';
+        }
+        if (this.statement !== '' || !/\s/.test(c)) this.add(c);
         i++;
       }
     }
     return [text];
   }
 
+  /** `--` starts a comment only before whitespace; a non-ASCII byte depends on the client charset. */
+  private dashComment(next: string | undefined): boolean {
+    if (next === undefined || /[ \t\n\v\f\r]/.test(next)) return true;
+    if (next >= '\x80') reject('ambiguous comment');
+    return false;
+  }
+
+  /** Adds to the statement head; `code` pieces are searched for sql_mode. */
+  private add(piece: string, code = true): void {
+    const room = MYSQL_STATEMENT_HEAD - this.statement.length;
+    if (piece.length > room) this.truncated = true;
+    if (room > 0) this.statement += piece.slice(0, room);
+    if (code && /sql_mode/i.test(piece)) this.sqlMode = true;
+    if (/\S/.test(piece)) this.prev = piece[piece.length - 1];
+  }
+
   private endStatement(): void {
-    const raw = this.statement;
+    const { statement: raw, truncated, sqlMode } = this;
     this.statement = '';
+    this.truncated = false;
+    this.sqlMode = false;
+    this.prev = '';
     // At the delimiter the client checks whether the statement is one of its commands.
-    const name = raw.trim().split(/\s/, 1)[0].toLowerCase();
-    if (MYSQL_COMMANDS.has(name) && name !== 'use') reject(`client command ${name}`);
+    const name = mysqlCommandName(raw);
+    if (name && name !== 'use') reject(`client command ${name}`);
     const sql = raw
       .replace(/\/\*M?!\d*/g, ' ')
       .replace(/\*\//g, ' ')
@@ -361,23 +481,30 @@ class MysqlLineFilter implements LineFilter {
       .toUpperCase();
     // Dynamic SQL could change sql_mode behind the filter's back.
     if (/^(PREPARE|EXECUTE)\b/.test(sql)) reject('PREPARE/EXECUTE');
-    if (sql.includes('SQL_MODE')) {
+    if (sqlMode) {
       const modes = [...sql.matchAll(/'([^']*)'/g)].flatMap((m) => m[1].split(','));
-      if (!MYSQL_MODE_STATEMENT.test(sql) || modes.some((mode) => MYSQL_UNSAFE_MODES.has(mode.trim()))) {
+      if (truncated || !MYSQL_MODE_STATEMENT.test(sql) || modes.some((mode) => MYSQL_UNSAFE_MODES.has(mode.trim()))) {
         reject('sql_mode change');
       }
     }
   }
 }
 
+/** Longest line the filter holds in memory (a JS string cannot exceed ~512 Mi characters). */
+export const SQL_FILTER_LIMITS = { maxLineBytes: 128 * 1024 * 1024 };
+
 /** Streams a plain SQL dump through the dialect's filter; fails with an i18n-ready SqlImportError. */
 export class SQLFilterTransform extends Transform {
   private readonly lines: LineFilter;
   private pending: string[] = [];
+  private pendingLength = 0;
   private lineCount = 0;
   private started = false;
 
-  constructor(dialect: DumpDialect) {
+  constructor(
+    dialect: DumpDialect,
+    private readonly limits = SQL_FILTER_LIMITS
+  ) {
     super();
     this.lines = dialect === 'postgres' ? new PostgresLineFilter() : new MysqlLineFilter();
   }
@@ -387,11 +514,14 @@ export class SQLFilterTransform extends Transform {
     const end = text.lastIndexOf('\n');
     if (end === -1) {
       this.pending.push(text);
-      callback();
+      this.pendingLength += text.length;
+      if (this.pendingLength > this.limits.maxLineBytes) callback(this.lineTooLong(this.lineCount + 1));
+      else callback();
       return;
     }
     const lines = (this.pending.join('') + text.slice(0, end)).split('\n');
     this.pending = [text.slice(end + 1)];
+    this.pendingLength = this.pending[0].length;
     this.run(lines, true, callback);
   }
 
@@ -400,6 +530,15 @@ export class SQLFilterTransform extends Transform {
     this.run(rest ? [rest] : [], false, (error) => {
       if (!error) logger.info('SQL filter completed', { totalLines: this.lineCount });
       callback(error);
+    });
+  }
+
+  private lineTooLong(line: number): SqlImportError {
+    const mb = Math.round(this.limits.maxLineBytes / 1048576);
+    logger.warn('SQL import rejected: line too long', { line });
+    return new SqlImportError(`Import rejected: line ${line} is longer than ${mb} MB`, 'db.importLineTooLong', {
+      line,
+      mb,
     });
   }
 
@@ -412,6 +551,10 @@ export class SQLFilterTransform extends Transform {
     try {
       for (const line of lines) {
         this.lineCount++;
+        if (line.length > this.limits.maxLineBytes) {
+          callback(this.lineTooLong(this.lineCount));
+          return;
+        }
         out.push(...this.lines.line(line));
       }
     } catch (error) {

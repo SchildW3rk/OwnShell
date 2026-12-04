@@ -503,3 +503,31 @@ test('OAuth: http token/auth URLs for remote hosts are refused when saving', () 
   }
   assert.doesNotThrow(() => assertSecureOAuthUrls('bearer', cfg('http://idp.example.com/token')));
 });
+
+test('OAuth cache and refresh tokens are scoped to the resource origin', async () => {
+  const resolved = oauthConfig({ clientSecret: '' });
+  let cached: CachedToken | undefined;
+  const store: TokenStore = {
+    get: async () => cached,
+    save: async (_key, token) => { cached = token; },
+  };
+  const shared = { store, ownerKey: 'collection:shared', now: () => 1000 };
+  const oldOrigin = 'https://resource-one.test';
+  const newOrigin = 'https://resource-two.test';
+  const fetchOld: typeof fetch = async () => new Response(JSON.stringify({
+    access_token: 'old-token', refresh_token: 'old-refresh', expires_in: 3600,
+  }));
+  assert.equal(await obtainAccessToken(resolved, { ...shared, resourceOrigin: oldOrigin, fetch: fetchOld }), 'old-token');
+  for (const expiresAt of [null, 1000]) {
+    const original = cached!;
+    cached = { ...original, expiresAt };
+    const fetchNew: typeof fetch = async (_url, init) => {
+      const body = new URLSearchParams(String(init?.body));
+      assert.equal(body.get('grant_type'), 'client_credentials');
+      assert.equal(body.has('refresh_token'), false);
+      return new Response(JSON.stringify({ access_token: 'new-token' }));
+    };
+    assert.equal(await obtainAccessToken(resolved, { ...shared, resourceOrigin: newOrigin, fetch: fetchNew }), 'new-token');
+    cached = original;
+  }
+});

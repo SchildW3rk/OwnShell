@@ -1,10 +1,10 @@
 import type { S3ConnectionQueries } from '@ownshell/core';
 import { logger } from '../../logger';
 import { safeHandle } from '../safe-ipc';
-import { getErrorMessage, getS3Adapter } from './helpers';
+import { getErrorMessage, getS3Adapter, type S3ApprovalSettings } from './helpers';
 import { s3BucketSchema, s3PutCorsSchema } from './schemas';
 
-export function registerS3CorsHandlers(s3Queries: S3ConnectionQueries): void {
+export function registerS3CorsHandlers(s3Queries: S3ConnectionQueries, settings: S3ApprovalSettings): void {
   safeHandle('s3:get-cors', s3BucketSchema, async (_event, params) => {
     try {
       logger.debug('IPC: s3:get-cors', {
@@ -12,7 +12,7 @@ export function registerS3CorsHandlers(s3Queries: S3ConnectionQueries): void {
         bucket: params.bucket,
       });
 
-      const adapter = await getS3Adapter(s3Queries, params.connectionId);
+      const adapter = await getS3Adapter(s3Queries, params.connectionId, settings);
       const rules = await adapter.getCORS(params.bucket);
 
       return { success: true, rules };
@@ -35,7 +35,7 @@ export function registerS3CorsHandlers(s3Queries: S3ConnectionQueries): void {
         ruleCount: params.rules.length,
       });
 
-      const adapter = await getS3Adapter(s3Queries, params.connectionId);
+      const adapter = await getS3Adapter(s3Queries, params.connectionId, settings);
       await adapter.putCORS(params.bucket, params.rules);
 
       return { success: true };
@@ -57,7 +57,7 @@ export function registerS3CorsHandlers(s3Queries: S3ConnectionQueries): void {
         bucket: params.bucket,
       });
 
-      const adapter = await getS3Adapter(s3Queries, params.connectionId);
+      const adapter = await getS3Adapter(s3Queries, params.connectionId, settings);
       await adapter.deleteCORS(params.bucket);
 
       return { success: true };

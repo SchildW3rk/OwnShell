@@ -10,20 +10,23 @@ import { z } from 'zod';
 import {
   hasPlainAuthSecret,
   obtainAccessToken,
+  invalidateOAuthAcquisitions,
   storedAuthConfig,
   type ResolvedOAuth,
   type TokenStore,
 } from '../../http/oauth';
-import { ApiRequestError, prepareRequest } from '../../http/prepare-request';
+import { ApiRequestError, prepareRequest, resolveAuth } from '../../http/prepare-request';
 import type { HttpRequestConfig } from '../../http/types';
 import { logger } from '../../logger';
 import { cryptoManager } from '../../security/crypto';
 import { safeHandle } from '../safe-ipc';
 import {
+  assertSavedAuthDestination,
   loadCollectionChain,
   loadVariableScopes,
   ownerKey,
   revealAuthSecret,
+  savedRequestOrigin,
   type AuthOwner,
 } from './request-context';
 import { executeRequestSchema, idSchema } from './schemas';
@@ -87,22 +90,25 @@ export function createTokenStore(db: Kysely<Database>): TokenStore & {
         return undefined;
       }
     },
-    async save(key, token) {
-      if (!cryptoManager.isUnlocked()) return;
-      const values = {
-        fingerprint: token.fingerprint,
-        access_token_encrypted: cryptoManager.encryptData(token.accessToken),
-        refresh_token_encrypted: token.refreshToken ? cryptoManager.encryptData(token.refreshToken) : null,
-        expires_at: token.expiresAt,
-        updated_at: Date.now(),
-      };
-      await db
-        .insertInto('api_oauth_tokens')
-        .values({ owner_key: key, ...values })
-        .onConflict((oc) => oc.column('owner_key').doUpdateSet(values))
-        .execute();
+    async save(key, token, signal) {
+      await db.transaction().execute(async (trx) => {
+        if (signal?.aborted || !cryptoManager.isUnlocked()) return;
+        const values = {
+          fingerprint: token.fingerprint,
+          access_token_encrypted: cryptoManager.encryptData(token.accessToken),
+          refresh_token_encrypted: token.refreshToken ? cryptoManager.encryptData(token.refreshToken) : null,
+          expires_at: token.expiresAt,
+          updated_at: Date.now(),
+        };
+        await trx
+          .insertInto('api_oauth_tokens')
+          .values({ owner_key: key, ...values })
+          .onConflict((oc) => oc.column('owner_key').doUpdateSet(values))
+          .execute();
+      });
     },
     async clear(key) {
+      invalidateOAuthAcquisitions(key);
       await db.deleteFrom('api_oauth_tokens').where('owner_key', '=', key).execute();
     },
   };
@@ -117,10 +123,11 @@ export function oauthTokenProvider(
   requestOwner: AuthOwner | null,
   options: { force?: boolean; openUrl?: (url: string) => Promise<void>; signal?: AbortSignal } = {}
 ) {
-  return async (config: ResolvedOAuth, sourceId: string | undefined): Promise<string | undefined> => {
+  return async (config: ResolvedOAuth, sourceId: string | undefined, url?: string): Promise<string | undefined> => {
     const owner = sourceId ? { type: 'collection' as const, id: sourceId } : requestOwner;
-    const key = owner ? ownerKey(owner) : undefined;
-    return obtainAccessToken(config, { store, ownerKey: key, ...options });
+    const resourceOrigin = url && savedRequestOrigin(url);
+    const key = owner && (resourceOrigin || url === undefined) ? ownerKey(owner) : undefined;
+    return obtainAccessToken(config, { store, ownerKey: key, resourceOrigin, ...options });
   };
 }
 
@@ -135,6 +142,24 @@ async function fetchNewToken(db: Kysely<Database>, store: TokenStore, config: Ht
   const chain = await loadCollectionChain(db, config.collectionId);
   const revealed = await revealAuthSecret(db, config, chain, owner, 'token');
   const { scopes, locked } = await loadVariableScopes(db, config, chain);
+  // The folder editor has no resource URL. A folder token can only be obtained
+  // there when its saved inheriting requests identify one resource origin.
+  let folderOrigin: string | undefined;
+  if (owner.type === 'collection') {
+    const requests = await db.selectFrom('api_requests').select(['url', 'collection_id'])
+      .where('auth_type', '=', 'inherit').execute();
+    const origins = new Set<string>();
+    for (const request of requests) {
+      const parents = await loadCollectionChain(db, request.collection_id);
+      if (resolveAuth('inherit', '{}', parents).sourceId !== owner.id) continue;
+      const origin = savedRequestOrigin(request.url);
+      if (origin) origins.add(origin);
+    }
+    if (origins.size !== 1) {
+      throw new ApiRequestError('AUTH_DESTINATION_CHANGED', 'Folder OAuth requires one saved resource origin');
+    }
+    [folderOrigin] = origins;
+  }
   let obtained = false;
   const provider = oauthTokenProvider(store, owner, { force: true, openUrl: openInBrowser });
   await prepareRequest(
@@ -143,9 +168,11 @@ async function fetchNewToken(db: Kysely<Database>, store: TokenStore, config: Ht
       scopes,
       variablesLocked: locked,
       authChain: revealed.chain,
-      oauthToken: async (resolved, sourceId) => {
+      validateAuthDestination: revealed.savedRequest && ((url, headers) =>
+        assertSavedAuthDestination(revealed.savedRequest!, config, url, headers)),
+      oauthToken: async (resolved, sourceId, url) => {
         if (!cryptoManager.isUnlocked()) throw new ApiRequestError('VAULT_LOCKED', 'Unlock OwnShell to obtain an OAuth token');
-        const token = await provider(resolved, sourceId);
+        const token = await provider(resolved, sourceId, folderOrigin ?? url);
         obtained = true;
         return token;
       },

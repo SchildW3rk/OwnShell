@@ -3,7 +3,7 @@ import type { SSHConnectionConfig } from '@ownshell/core';
 import { SSHAuthenticationError, SSHConnectionError, SSHTimeoutError } from '@ownshell/core';
 import { logger } from '../logger';
 import { legacyAlgorithmMessage, toConnectOptions } from './ssh2-compat';
-import { hostKeyRefusal, type HostKeyCheck } from './host-key';
+import { hostKeyRefusal, watchHandshake, type HostKeyCheck } from './host-key';
 
 /**
  * Jump Host Configuration
@@ -96,19 +96,17 @@ export async function connectWithJumpChain(
 export function connectClientDirect(client: Client, config: ConnectConfig): Promise<void> {
   return new Promise((resolve, reject) => {
     const label = hostLabel(config);
-    const timeout = setTimeout(() => {
+    watchHandshake(client, config.hostKey, 30000, () => {
       client.end();
       reject(new SSHTimeoutError(`Connection timeout to ${label}`));
-    }, 30000);
+    });
 
     client.once('ready', () => {
-      clearTimeout(timeout);
       logger.info(`Connected to ${label}`);
       resolve();
     });
 
     client.once('error', (err: Error) => {
-      clearTimeout(timeout);
       reject(hostKeyError(config) ?? mapSSHError(err, label));
     });
 
@@ -130,19 +128,17 @@ export function connectClientViaStream(
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     const label = hostLabel(config);
-    const timeout = setTimeout(() => {
+    watchHandshake(client, config.hostKey, 30000, () => {
       client.end();
       reject(new SSHTimeoutError(`Connection timeout to ${label} (via tunnel)`));
-    }, 30000);
+    });
 
     client.once('ready', () => {
-      clearTimeout(timeout);
       logger.info(`Connected to ${label} via tunnel`);
       resolve();
     });
 
     client.once('error', (err: Error) => {
-      clearTimeout(timeout);
       reject(hostKeyError(config) ?? mapSSHError(err, label));
     });
 

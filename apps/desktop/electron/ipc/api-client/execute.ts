@@ -37,7 +37,7 @@ import {
   loadVariableScopes,
   revealAuthSecret,
   saveHistory,
-  savedRequestOrigin,
+  assertSavedAuthDestination,
 } from './request-context';
 import {
   cancelRequestSchema,
@@ -174,16 +174,8 @@ export async function prepareForSend(
       scopes,
       variablesLocked: locked,
       authChain: revealed.chain,
-      validateAuthDestination: savedRequest && ((url, headers) => {
-        if (!cryptoManager.isUnlocked()) throw new ApiRequestError('VAULT_LOCKED', 'Unlock OwnShell to use saved auth');
-        const savedOrigin = savedRequestOrigin(savedRequest.url);
-        if (!savedOrigin || savedRequestOrigin(url) !== savedOrigin ||
-            (config.networkHostId ?? null) !== savedRequest.network_host_id ||
-            (config.verifyTls === false && savedRequest.verify_tls !== 0) ||
-            Object.keys(headers).some((name) => name.toLowerCase() === 'host')) {
-          throw new ApiRequestError('AUTH_DESTINATION_CHANGED', 'Stored auth requires its saved origin and route');
-        }
-      }),
+      validateAuthDestination: savedRequest && ((url, headers) =>
+        assertSavedAuthDestination(savedRequest, config, url, headers)),
       // Token endpoint requests go direct, never through the request's SSH host; Cancel reaches them too.
       oauthToken: oauthTokenProvider(tokens, owner, { signal }),
       loadFile: (filePath, maxBytes) => loadRequestFile(filePath, pickedFiles, maxBytes),

@@ -28,13 +28,13 @@ import {
 import { Agent as HttpAgent } from 'node:http';
 import { Agent as HttpsAgent } from 'node:https';
 import { logger } from '../logger';
-import { assertS3Endpoint, s3Lookup } from './endpoint';
+import { assertS3Endpoint, endpointHostname, s3Lookup } from './endpoint';
 
 /**
  * Check if endpoint is AWS S3
  */
 function isAWSEndpoint(endpoint: string): boolean {
-  return endpoint.includes('amazonaws.com');
+  return endpoint.endsWith('.amazonaws.com') || endpoint.endsWith('.amazonaws.com.cn');
 }
 
 /**
@@ -43,11 +43,11 @@ function isAWSEndpoint(endpoint: string): boolean {
 export class S3Adapter {
   private client: S3Client;
 
-  constructor(config: S3ConnectionConfig, saved = false) {
-    const url = assertS3Endpoint(config.endpoint, saved);
-    const lookup = s3Lookup(saved, url.protocol === 'http:');
+  constructor(config: S3ConnectionConfig, saved = false, privateApproved = false) {
+    const url = assertS3Endpoint(config.endpoint, saved, privateApproved);
+    const lookup = s3Lookup(privateApproved, url.protocol === 'http:', endpointHostname(url));
     // Auto-detect forcePathStyle for non-AWS endpoints (Hetzner, MinIO, etc.)
-    const forcePathStyle = !isAWSEndpoint(config.endpoint);
+    const forcePathStyle = privateApproved || !isAWSEndpoint(url.hostname);
 
     if (forcePathStyle) {
       logger.debug('S3 Adapter: Using path-style URLs (non-AWS endpoint)', {
@@ -340,24 +340,25 @@ export class S3Adapter {
  * Avoids decrypting credentials for every request
  */
 class S3ClientCache {
-  private cache: Map<string, { adapter: S3Adapter; lastUsed: number }> = new Map();
+  private cache: Map<string, { adapter: S3Adapter; lastUsed: number; endpoint: string; privateApproved: boolean }> = new Map();
   private maxAge: number = 30 * 60 * 1000; // 30 minutes
 
   /**
    * Get or create an S3 adapter for a connection
    */
-  getOrCreate(connectionId: string, config: S3ConnectionConfig): S3Adapter {
+  getOrCreate(connectionId: string, config: S3ConnectionConfig, privateApproved = false): S3Adapter {
     const existing = this.cache.get(connectionId);
 
-    if (existing) {
+    if (existing?.endpoint === config.endpoint && existing.privateApproved === privateApproved) {
       existing.lastUsed = Date.now();
       logger.debug('S3 Cache: Using cached client', { connectionId });
       return existing.adapter;
     }
 
     logger.debug('S3 Cache: Creating new client', { connectionId });
-    const adapter = new S3Adapter(config, true);
-    this.cache.set(connectionId, { adapter, lastUsed: Date.now() });
+    this.remove(connectionId);
+    const adapter = new S3Adapter(config, true, privateApproved);
+    this.cache.set(connectionId, { adapter, lastUsed: Date.now(), endpoint: config.endpoint, privateApproved });
 
     // Cleanup old entries
     this.cleanup();
