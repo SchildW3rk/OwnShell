@@ -208,3 +208,38 @@ test('hostile folder: foreign ids, swapped files, symlinks, conflict copies', as
     done();
   }
 });
+
+test('a deleted shared key stays for personal hosts; hosts wait for keys that are still on the way', async () => {
+  const { folder, meta, key, a, b, done } = await setup();
+  const team = meta.teamId;
+  try {
+    await a.db.insertInto('keys').values({ id: uuid(40), label: 'team key', type: 'ed25519', public_key: 'p', private_key_encrypted: a.crypto.encrypt('TEAMKEY'), passphrase_encrypted: null, team_vault_id: team, created_at: T, updated_at: T } as never).execute();
+    await a.sync();
+    await b.sync();
+    // B uses the shared key for a personal host; A deletes the key from the team.
+    await addHost(b, 41, 'b-personal', null, { auth_type: 'key', password_encrypted: null, key_id: uuid(40) });
+    await a.db.deleteFrom('keys').where('id', '=', uuid(40)).execute();
+    await a.sync();
+    await b.sync();
+    const personal = await b.db.selectFrom('hosts').select('key_id').where('id', '=', uuid(41)).executeTakeFirstOrThrow();
+    assert.equal(personal.key_id, uuid(40));
+    const kept = await b.db.selectFrom('keys').select(['team_vault_id', 'private_key_encrypted']).where('id', '=', uuid(40)).executeTakeFirstOrThrow();
+    assert.equal(kept.team_vault_id, null);
+    assert.equal(b.crypto.decrypt(kept.private_key_encrypted), 'TEAMKEY');
+    assert.deepEqual(await b.sync(), { received: 0, sent: 0, deleted: 0, ignoredFiles: 0, issues: [] });
+
+    // A host file arrives before its key file (sync tools deliver in any order).
+    const hostFields = { label: 'needs-key', hostname: 'k.example', port: 22, username: 'root', auth_type: 'key' as const, password: null, key_id: uuid(42), jump_host_id: null, connection_type: 'ssh' as const, persistent_session: 0 as const };
+    await writeItem(folder, team, key, { kind: 'host', id: uuid(43), rev: uuid(901), updatedAt: T + 5, fields: hostFields });
+    const early = await b.sync();
+    assert.deepEqual(early.issues.map((i) => i.reason), ['missing-ref']);
+    assert.equal(await b.db.selectFrom('hosts').select('id').where('id', '=', uuid(43)).executeTakeFirst(), undefined);
+    await writeItem(folder, team, key, { kind: 'key', id: uuid(42), rev: uuid(902), updatedAt: T + 5, fields: { label: 'late key', type: 'ed25519', public_key: 'p', private_key: 'LATE', passphrase: null } });
+    const late = await b.sync();
+    assert.equal(late.received, 2);
+    assert.equal((await b.db.selectFrom('hosts').select('key_id').where('id', '=', uuid(43)).executeTakeFirstOrThrow()).key_id, uuid(42));
+    assert.deepEqual(await b.sync(), { received: 0, sent: 0, deleted: 0, ignoredFiles: 0, issues: [] });
+  } finally {
+    done();
+  }
+});

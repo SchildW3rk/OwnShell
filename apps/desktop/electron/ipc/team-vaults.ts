@@ -10,7 +10,7 @@ import { z } from 'zod';
 import type { Database, TeamItemKind } from '@ownshell/core';
 import { cryptoManager } from '../security/crypto';
 import { createMeta, readMeta, unlockMeta } from '../team-vault/format';
-import { syncTeamVault, type MasterCrypto, type SyncResult } from '../team-vault/sync';
+import { removeTeamKeys, syncTeamVault, withTeamLock, type MasterCrypto, type SyncResult } from '../team-vault/sync';
 import { logger } from '../logger';
 import { safeHandle } from './safe-ipc';
 import { noPayloadSchema } from './schemas/common';
@@ -135,15 +135,18 @@ export function setupTeamVaultHandlers(db: Kysely<Database>, getWindow: () => Br
     'team-vaults:leave',
     z.object({ id: idSchema, removeCopies: z.boolean() }),
     async (_event, { id, removeCopies }) => {
-      await db.transaction().execute(async (trx) => {
-        if (removeCopies) {
-          for (const table of ['hosts', 'snippets', 'vault_credentials', 'keys'] as const) {
-            await trx.deleteFrom(table as 'hosts').where('team_vault_id', '=', id).execute();
+      await withTeamLock(() =>
+        db.transaction().execute(async (trx) => {
+          if (removeCopies) {
+            for (const table of ['hosts', 'snippets', 'vault_credentials'] as const) {
+              await trx.deleteFrom(table as 'hosts').where('team_vault_id', '=', id).execute();
+            }
+            await removeTeamKeys(trx, id);
           }
-        }
-        // ON DELETE SET NULL turns kept copies into personal items; state rows cascade.
-        await trx.deleteFrom('team_vaults').where('id', '=', id).execute();
-      });
+          // ON DELETE SET NULL turns kept copies into personal items; state rows cascade.
+          await trx.deleteFrom('team_vaults').where('id', '=', id).execute();
+        })
+      );
       notifyChanged();
     }
   );
@@ -167,11 +170,9 @@ export function setupTeamVaultHandlers(db: Kysely<Database>, getWindow: () => Br
           if (key?.team_vault_id !== teamId) throw new Error('team:share-key-first');
         }
       }
-      await db
-        .updateTable(TABLE[kind as TeamItemKind] as 'hosts')
-        .set({ team_vault_id: teamId })
-        .where('id', '=', id)
-        .execute();
+      await withTeamLock(() =>
+        db.updateTable(TABLE[kind as TeamItemKind] as 'hosts').set({ team_vault_id: teamId }).where('id', '=', id).execute()
+      );
       notifyChanged();
       if (teamId) void syncTeam(db, teamId).catch(() => {});
     }

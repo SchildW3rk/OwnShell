@@ -179,15 +179,45 @@ function rowValues(crypto: MasterCrypto, kind: TeamItemKind, fields: TeamFields[
   }
 }
 
+let teamLock: Promise<unknown> = Promise.resolve();
+
+/**
+ * Runs `fn` after every earlier team operation finished, including a sync's file writes.
+ * Sync, leave, share, backup restore and master password reset all take it, so none of
+ * them can interleave with files still being published.
+ */
+export function withTeamLock<T>(fn: () => Promise<T>): Promise<T> {
+  const run = teamLock.then(fn, fn);
+  teamLock = run.catch(() => undefined);
+  return run;
+}
+
 const running = new Map<string, Promise<SyncResult>>();
 
-/** One sync per team at a time; a second call waits for the running one. */
+/** One sync per team at a time; a second call gets the running one. */
 export function syncTeamVault(db: Kysely<Database>, crypto: MasterCrypto, team: Team, key: Buffer): Promise<SyncResult> {
   const current = running.get(team.id);
   if (current) return current;
-  const run = doSync(db, crypto, team, key).finally(() => running.delete(team.id));
+  const run = withTeamLock(() => doSync(db, crypto, team, key)).finally(() => running.delete(team.id));
   running.set(team.id, run);
   return run;
+}
+
+/**
+ * Removes shared keys of a team, except keys still used by hosts outside it: those become
+ * personal copies, so ON DELETE SET NULL never silently breaks a personal host.
+ */
+export async function removeTeamKeys(db: Trx, teamId: string, keyId?: string): Promise<number> {
+  let detach = db.updateTable('keys').set({ team_vault_id: null }).where('team_vault_id', '=', teamId)
+    .where('id', 'in', db.selectFrom('hosts').select('key_id').where('key_id', 'is not', null).where((eb) => eb.or([eb('team_vault_id', 'is', null), eb('team_vault_id', '!=', teamId)])) as never);
+  let remove = db.deleteFrom('keys').where('team_vault_id', '=', teamId);
+  if (keyId) {
+    detach = detach.where('id', '=', keyId);
+    remove = remove.where('id', '=', keyId);
+  }
+  await detach.execute();
+  const deleted = await remove.executeTakeFirst();
+  return Number(deleted.numDeletedRows ?? 0);
 }
 
 async function doSync(db: Kysely<Database>, crypto: MasterCrypto, team: Team, key: Buffer): Promise<SyncResult> {
@@ -233,13 +263,16 @@ async function doSync(db: Kysely<Database>, crypto: MasterCrypto, team: Team, ke
       const apply = async (payload: TeamPayload, exists: boolean): Promise<boolean> => {
         const values = rowValues(crypto, kind, payload.fields!);
         if (kind === 'host') {
+          // A sync tool may deliver a host before its key or jump host: wait for them
+          // instead of storing (and later publishing) the host without the reference.
           const jump = values.jump_host_id as string | null;
+          const jumpComing = !!jump && (teamHosts.has(jump) || (remote.items.has(`host:${jump}`) && !remote.items.get(`host:${jump}`)!.deleted));
+          if ((values.key_id && !teamKeys.has(values.key_id as string)) || (jump && !jumpComing)) {
+            result.issues.push({ reason: 'missing-ref', kind, id: payload.id, label: rowLabel(kind, payload.fields) });
+            return false;
+          }
           values.jump_host_id = null;
           if (jump) pendingJumps.push({ id: payload.id, jump });
-          if (values.key_id && !teamKeys.has(values.key_id as string)) {
-            values.key_id = null;
-            result.issues.push({ reason: 'missing-ref', kind, id: payload.id, label: rowLabel(kind, payload.fields) });
-          }
         }
         if (exists) {
           await trx
@@ -271,7 +304,8 @@ async function doSync(db: Kysely<Database>, crypto: MasterCrypto, team: Team, ke
       };
 
       const remove = async (itemId: string) => {
-        await trx.deleteFrom(TABLE[kind] as 'hosts').where('id', '=', itemId).where('team_vault_id', '=', team.id).execute();
+        if (kind === 'key') await removeTeamKeys(trx, team.id, itemId);
+        else await trx.deleteFrom(TABLE[kind] as 'hosts').where('id', '=', itemId).where('team_vault_id', '=', team.id).execute();
         result.deleted += 1;
       };
 
@@ -324,8 +358,7 @@ async function doSync(db: Kysely<Database>, crypto: MasterCrypto, team: Team, ke
             if (file.deleted) {
               await remove(itemId);
               await setState(kind, itemId, file.rev, null);
-            } else {
-              await apply(file, true);
+            } else if (await apply(file, true)) {
               await setState(kind, itemId, file.rev, null);
             }
           } else if (file.deleted) {
@@ -336,8 +369,7 @@ async function doSync(db: Kysely<Database>, crypto: MasterCrypto, team: Team, ke
             queueWrite(row, rowHash!);
           } else {
             if (state) result.issues.push({ reason: 'remote-won', kind, id: itemId, label });
-            await apply(file, true);
-            await setState(kind, itemId, file.rev, null);
+            if (await apply(file, true)) await setState(kind, itemId, file.rev, null);
           }
         }
       }
@@ -347,7 +379,9 @@ async function doSync(db: Kysely<Database>, crypto: MasterCrypto, team: Team, ke
         if (target && jump !== hostId) {
           await trx.updateTable('hosts').set({ jump_host_id: jump }).where('id', '=', hostId).where('team_vault_id', '=', team.id).execute();
         } else {
+          // Jump host did not make it in (e.g. its id is taken): retry this host next time.
           result.issues.push({ reason: 'missing-ref', kind: 'host', id: hostId });
+          await setState('host', hostId, 'pending', null);
         }
       }
 

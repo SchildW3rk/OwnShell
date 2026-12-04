@@ -26,6 +26,7 @@ import {
 } from '@ownshell/core';
 import { Kysely } from 'kysely';
 import { logger } from '../logger';
+import { withTeamLock } from '../team-vault/sync';
 
 /**
  * Crypto Manager Class
@@ -156,7 +157,8 @@ class CryptoManager {
 
       // One transaction: a crash must never leave new credentials next to secrets
       // that are still encrypted with the old (unrecoverable) key.
-      await db.transaction().execute(async (trx) => {
+      // Team lock: no team vault sync may publish files while secrets are being reset.
+      await withTeamLock(() => db.transaction().execute(async (trx) => {
         const settings = new SettingsQueries(trx);
         const now = Date.now();
         await settings.set({ key: SETTINGS_KEYS.MASTER_KEY_SALT, value: newSalt, updated_at: now });
@@ -173,7 +175,7 @@ class CryptoManager {
         // Clear all encrypted data (we can't decrypt it with the new key).
         // This is the "soft" approach - keep metadata, clear secrets.
         await clearEncryptedData(trx, encrypt('', newMasterKey));
-      });
+      }));
 
       // Store new master key in memory only after the reset is committed
       this.lock();

@@ -42,6 +42,7 @@ import { cryptoManager } from '../security/crypto';
 import { decodePayload, encodePayload, type NoteCrypto } from '../ipc/operational-notes';
 import { caCertificateFingerprint } from '../db-explorer/connection/tls-options';
 import { logger } from '../logger';
+import { withTeamLock } from '../team-vault/sync';
 import {
   VaultData,
   VaultEnvironment,
@@ -287,7 +288,8 @@ export class BackupManager {
     }
 
     // Run entire restore in a transaction
-    await this.db.transaction().execute(async (trx) => {
+    // Never while a team vault sync is publishing files (see withTeamLock).
+    await withTeamLock(() => this.db.transaction().execute(async (trx) => {
       logger.info('Transaction started');
 
       // `PRAGMA foreign_keys = OFF` is a no-op inside a transaction. Defer the checks to
@@ -575,7 +577,7 @@ export class BackupManager {
       await trx.deleteFrom('team_vault_items').execute();
 
       logger.info('Vault restore complete');
-    });
+    }));
   }
 
   /**
