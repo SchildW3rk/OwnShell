@@ -124,15 +124,7 @@ export function registerHostHandlers(hostQueries: HostQueries): void {
         throw new Error('Provide a new SSH password when changing the connection target');
       }
 
-      // A different server address means a different host key: forget the stored one.
-      if (
-        existing &&
-        ((update.hostname ?? existing.hostname) !== existing.hostname ||
-          (update.port ?? existing.port) !== existing.port)
-      ) {
-        update.host_key_fingerprint = null;
-      }
-
+      // A different server address clears the stored host key in this same update statement.
       await hostQueries.update(id, update);
 
       logger.info('Host updated successfully', { id });

@@ -10,7 +10,7 @@ import {
   hostKeyRefusal,
   watchHandshake,
 } from '../electron/ssh/host-key';
-import { initHostKeyStore, loadHostKeyCheck } from '../electron/ssh/host-key-store';
+import { initHostKeyStore, loadHostKeyCheck, loadHostRoute } from '../electron/ssh/host-key-store';
 import { SSH_ALGORITHMS, legacyAlgorithmMessage } from '../electron/ssh/ssh2-compat';
 import { hostKeyArgs } from '../electron/ipc/native-ssh';
 
@@ -80,6 +80,7 @@ const route = (id: string) => {
 initHostKeyStore({
   getById: async (id: string) => (hosts.has(id) ? { ...hosts.get(id)! } : undefined),
   getRoute: async (id: string) => route(id),
+  getRouteSnapshot: async (id: string) => route(id).map((hop) => ({ ...hosts.get(hop.id)! })),
   claimHostKey: async (id: string, fingerprint: string, shown: unknown, isCancelled: () => boolean) => {
     const host = hosts.get(id)!;
     if (host.host_key_fingerprint) return host.host_key_fingerprint;
@@ -98,7 +99,7 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function connect(key: string, address = 'prod.example:22') {
-  const check = await loadHostKeyCheck('h1');
+  const check = loadHostKeyCheck(await loadHostRoute('h1'));
   const verified = new Promise<boolean>((resolve) =>
     createHostVerifier(check, address)(Buffer.from(key), resolve)
   );
@@ -152,7 +153,7 @@ test('concurrent connections with the same key share one prompt', async () => {
 
 test('a key stored by another connection meanwhile wins over a different pending key', async () => {
   reset();
-  const check = await loadHostKeyCheck('h1'); // loaded before anything was stored
+  const check = loadHostKeyCheck(await loadHostRoute('h1')); // loaded before anything was stored
   h1().host_key_fingerprint = hostKeyFingerprint(Buffer.from('real'));
   const verified = await new Promise<boolean>((resolve) =>
     createHostVerifier(check, 'prod.example:22')(Buffer.from('evil'), resolve)
@@ -258,6 +259,20 @@ test('jump route edited while the prompt is open: the key is not stored', async 
   assert.equal(h1().host_key_fingerprint, null);
 });
 
+test('jump host edited between the route snapshot and the prompt: refused without asking', async () => {
+  reset();
+  h1().jump_host_id = 'j1';
+  const route = await loadHostRoute('h1'); // the connection is built from this
+  hosts.get('j1')!.hostname = 'evil-bastion.example';
+  const check = loadHostKeyCheck(route);
+  const verified = new Promise<boolean>((resolve) =>
+    createHostVerifier(check, 'prod.example:22')(Buffer.from('real'), resolve)
+  );
+  assert.equal(await verified, false);
+  assert.equal(prompts.length, 0);
+  assert.equal(h1().host_key_fingerprint, null);
+});
+
 test('handshake to an address the host no longer has: refused without asking', async () => {
   reset();
   const { verified } = await connect('real', 'old.example:22');
@@ -286,7 +301,7 @@ test('the connection deadline waits for the prompt, then restarts', async () => 
 test('deadline without a prompt still expires and closes nothing it should not', async () => {
   reset();
   const client = new EventEmitter();
-  const check = await loadHostKeyCheck('h1');
+  const check = loadHostKeyCheck(await loadHostRoute('h1'));
   let timedOut = false;
   watchHandshake(client, check, 20, () => (timedOut = true));
   await sleep(50);

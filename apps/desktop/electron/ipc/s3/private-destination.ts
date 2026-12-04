@@ -1,5 +1,6 @@
-import { SETTINGS_KEYS, type SettingsQueries } from '@ownshell/core';
+import type { SettingsQueries } from '@ownshell/core';
 import { BrowserWindow, dialog, type MessageBoxOptions } from 'electron';
+import { nativeDialogLanguage } from '../dialog-language';
 import { privateDestination as en } from '../../../src/i18n/locales/en/common.json';
 import { privateDestination as de } from '../../../src/i18n/locales/de/common.json';
 
@@ -9,7 +10,7 @@ export async function confirmPrivateDestination(
   settings?: Pick<SettingsQueries, 'get'>,
   parent?: BrowserWindow | null
 ): Promise<boolean> {
-  const labels = (await settings?.get(SETTINGS_KEYS.LANGUAGE)) === 'de' ? de : en;
+  const labels = (await nativeDialogLanguage(settings)) === 'de' ? de : en;
   const options: MessageBoxOptions = {
     type: 'warning',
     message: labels[service],

@@ -3,8 +3,8 @@
  * variables), every variable scope in lookup order, and the history entry afterwards.
  */
 
-import { SETTINGS_KEYS, SettingsQueries, type ApiCollectionsTable, type ApiRequestsTable, type Database } from '@ownshell/core';
-import { app, BrowserWindow, dialog, type MessageBoxOptions } from 'electron';
+import { SettingsQueries, type ApiCollectionsTable, type ApiRequestsTable, type Database } from '@ownshell/core';
+import { BrowserWindow, dialog, type MessageBoxOptions } from 'electron';
 import { api as de } from '../../../src/i18n/locales/de/common.json';
 import { api as en } from '../../../src/i18n/locales/en/common.json';
 import type { Kysely } from 'kysely';
@@ -22,18 +22,19 @@ import {
 import type { HttpRequestConfig, HttpResponse } from '../../http/types';
 import { logger } from '../../logger';
 import { cryptoManager } from '../../security/crypto';
+import { nativeDialogLanguage } from '../dialog-language';
 
 async function getDecryptedVariables(
   db: Kysely<Database>,
   environmentId: string,
   publicOnly: boolean
-): Promise<{ variables: Record<string, string>; secretKeys: Set<string>; locked: boolean }> {
+): Promise<{ variables: Record<string, string>; secretKeys: Set<string>; locked: boolean; label?: string }> {
   const secretKeys = new Set<string>();
   const locked = publicOnly || !cryptoManager.isUnlocked();
 
   const environment = await db
     .selectFrom('vault_environments')
-    .select('variables')
+    .select(['variables', 'name'])
     .where('id', '=', environmentId)
     .executeTakeFirst();
   if (!environment) {
@@ -50,13 +51,21 @@ async function getDecryptedVariables(
     secretKeys.add(variable.key);
     if (locked) continue;
     try {
-      variables[variable.key] = cryptoManager.decryptData(variable.value_encrypted);
+      const value = cryptoManager.decryptData(variable.value_encrypted);
+      variables[variable.key] = value;
+      // Vault environments lack a secret flag. Only the conventional credential-free base URL keys are public when sending.
+      if (isPlainVaultBaseUrl(variable.key, value)) secretKeys.delete(variable.key);
     } catch {
       // Left unresolved on purpose: prepareRequest reports it as a missing variable.
       logger.error('Failed to decrypt environment variable', { key: variable.key });
     }
   }
-  return { variables, secretKeys, locked };
+  return { variables, secretKeys, locked, label: environment.name };
+}
+
+function isPlainVaultBaseUrl(key: string, value: string): boolean {
+  if (!/^(?:API_)?BASE_URL$/i.test(key) || !/^https?:\/\/[^/]/i.test(value) || /[?#@\\\s]/.test(value)) return false;
+  return !!URL.parse(value);
 }
 
 export interface ChainEntry {
@@ -126,9 +135,8 @@ export async function confirmAuthDestination(
   origin?: string,
   importing = false
 ): Promise<void> {
-  const storedLanguage = await new SettingsQueries(db).get(SETTINGS_KEYS.LANGUAGE);
-  const language = storedLanguage ?? app.getLocale?.() ?? 'en';
-  const labels = (language.toLowerCase().startsWith('de') ? de : en).confirmAuthDestination;
+  const language = await nativeDialogLanguage(new SettingsQueries(db));
+  const labels = (language === 'de' ? de : en).confirmAuthDestination;
   const { response } = await dialog.showMessageBox({
     type: 'warning',
     message: importing ? labels.messageForImport : origin ? labels.message : labels.messageForFolder,
@@ -151,7 +159,7 @@ export async function confirmSecretVariables(
   direct = false
 ): Promise<void> {
   const settings = new SettingsQueries(db);
-  const language = await settings.get(SETTINGS_KEYS.LANGUAGE);
+  const language = await nativeDialogLanguage(settings);
   const labels = (language === 'de' ? de : en).confirmSecretVariables;
   const hostId = direct ? null : config.networkHostId;
   const host = hostId && await db.selectFrom('hosts').select('hostname').where('id', '=', hostId).executeTakeFirst();
@@ -162,7 +170,12 @@ export async function confirmSecretVariables(
       ...new Set(urls.map((url) => url.origin)),
       hostId ? `SSH: ${host && host.hostname || hostId}` : labels.direct,
       ...(!direct && config.verifyTls === false ? [labels.insecure] : []),
-      ...new Set(used.map(({ scope }) => labels.scopes[scope])),
+      ...new Set(used.map(({ name, scope, scopeId, scopeLabel }) => [
+        labels.scopes[scope],
+        JSON.stringify(name),
+        scopeLabel && JSON.stringify(scopeLabel),
+        scopeId && JSON.stringify(scopeId),
+      ].filter(Boolean).join(' · '))),
     ].join('\n'),
     buttons: [labels.cancel, labels.allow],
     defaultId: 0,

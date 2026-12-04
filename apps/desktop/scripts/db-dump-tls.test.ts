@@ -47,7 +47,7 @@ test('postgres verify uses verify-full with the CA in a temp file, no-verify onl
 
 test('mysql flags work for MySQL and MariaDB clients', () => {
   const verify = buildLocalRestoreCommand(cfg({ type: 'mysql', connectionMode: 'local', sslMode: 'require', sslCa: PEM }), '/tmp/x/ca.pem');
-  assert.deepEqual(verify.args.slice(6, 10), ['--loose-ssl-mode=VERIFY_IDENTITY', '--loose-ssl', '--loose-ssl-verify-server-cert', '--ssl-ca=/tmp/x/ca.pem']);
+  assert.deepEqual(verify.args.slice(8, 12), ['--loose-ssl-mode=VERIFY_IDENTITY', '--loose-ssl', '--loose-ssl-verify-server-cert', '--ssl-ca=/tmp/x/ca.pem']);
   const noVerify = buildDumpCommand(cfg({ type: 'mysql', sslMode: 'require-no-verify' }), 3306, {});
   assert.match(noVerify, /mysqldump --protocol=TCP '--loose-ssl-mode=REQUIRED' '--loose-ssl' '--loose-skip-ssl-verify-server-cert' -h/);
   const clear = buildClearCommand({ ...cfg({ type: 'mysql', sslMode: 'require', sslCa: PEM }), port: 3306, mode: 'drop' }) ?? '';
@@ -142,10 +142,10 @@ test('strictPipe fails when either side fails (gzip error, corrupt archive)', ()
 test('MySQL tools always use TCP so localhost cannot fall back to an unencrypted Unix socket', () => {
   const my = cfg({ type: 'mysql', host: 'localhost', port: 3307, connectionMode: 'local', sslMode: 'require', sslCa: PEM });
   assert.match(buildDumpCommand(my, 3307, {}), /mysqldump --protocol=TCP /);
-  assert.match(buildRestoreCommand(my, 3307, true), /mysql --protocol=TCP /);
-  assert.equal(buildLocalRestoreCommand(my, '/tmp/ca.pem').args[0], '--protocol=TCP');
+  assert.match(buildRestoreCommand(my, 3307, true), /mysql --no-defaults --protocol=TCP /);
+  assert.deepEqual(buildLocalRestoreCommand(my, '/tmp/ca.pem').args.slice(0, 2), ['--no-defaults', '--protocol=TCP']);
   const clear = buildClearCommand({ ...my, port: 3307, mode: 'drop' }) ?? '';
-  assert.equal((clear.match(/mysql --protocol=TCP /g) ?? []).length, 3);
+  assert.equal((clear.match(/mysql --no-defaults --protocol=TCP /g) ?? []).length, 3);
 });
 
 test('local runner logs no raw arguments (docker exec carries MYSQL_PWD=…)', () => {

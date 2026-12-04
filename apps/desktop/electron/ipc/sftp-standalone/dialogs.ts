@@ -1,13 +1,27 @@
-import { dialog } from 'electron';
+import { BrowserWindow, dialog } from 'electron';
+import { transfers as de } from '../../../src/i18n/locales/de/common.json';
+import { transfers as en } from '../../../src/i18n/locales/en/common.json';
+import { nativeDialogLanguage } from '../dialog-language';
+import { grantLocalTransferPath } from '../../sftp/bulk-transfer/local-grants';
 import { logger } from '../../logger';
 import { safeHandle } from '../safe-ipc';
 import { errorResponse, getErrorMessage } from './helpers';
-import { localDirectorySchema, openDialogSchema, saveDialogSchema } from './schemas';
+import { droppedFilesSchema, localDirectorySchema, openDialogSchema, saveDialogSchema } from './schemas';
 import * as os from 'os';
 import * as path from 'path';
 
 export function registerSFTPDialogHandlers(): void {
-  safeHandle('sftp:show-save-dialog', saveDialogSchema, async (_event, params) => {
+  // Only the isolated preload can submit paths from Electron-backed File objects on this channel.
+  safeHandle('sftp:grant-dropped-files', droppedFilesSchema, async (event, paths) => {
+    try {
+      const files = await Promise.all(paths.map((file) => grantLocalTransferPath(event.sender, file, 'upload')));
+      return { success: true, files };
+    } catch (error) {
+      return errorResponse(error);
+    }
+  });
+
+  safeHandle('sftp:show-save-dialog', saveDialogSchema, async (event, params) => {
     try {
       const defaultPath = params.defaultPath
         ? path.join(os.homedir(), 'Downloads', path.basename(params.defaultPath))
@@ -18,6 +32,9 @@ export function registerSFTPDialogHandlers(): void {
         defaultPath,
       });
 
+      if (!result.canceled && result.filePath) {
+        await grantLocalTransferPath(event.sender, result.filePath, 'download', false);
+      }
       return {
         success: true,
         canceled: result.canceled,
@@ -28,11 +45,12 @@ export function registerSFTPDialogHandlers(): void {
     }
   });
 
-  safeHandle('sftp:show-open-dialog', openDialogSchema, async (_event, params) => {
+  safeHandle('sftp:show-open-dialog', openDialogSchema, async (event, params) => {
     try {
       const properties: Array<'openFile' | 'openDirectory' | 'multiSelections'> = [];
 
-      if (params.directories) {
+      const directories = params.directories || params.transferFolder;
+      if (directories) {
         properties.push('openDirectory');
       } else {
         properties.push('openFile');
@@ -42,10 +60,18 @@ export function registerSFTPDialogHandlers(): void {
         properties.push('multiSelections');
       }
 
-      const result = await dialog.showOpenDialog({
-        title: params.title || 'Select Files',
-        properties,
-      });
+      const title = params.transferFolder
+        ? ((await nativeDialogLanguage()) === 'de' ? de : en).chooseLocalFolder
+        : params.title || 'Select Files';
+      const options = { title, properties };
+      const window = BrowserWindow.fromWebContents?.(event.sender);
+      const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
+      if (!result.canceled) {
+        await Promise.all(result.filePaths.map(async (file) => {
+          await grantLocalTransferPath(event.sender, file, 'upload', !!directories);
+          if (params.transferFolder) await grantLocalTransferPath(event.sender, file, 'download', true);
+        }));
+      }
 
       return {
         success: true,

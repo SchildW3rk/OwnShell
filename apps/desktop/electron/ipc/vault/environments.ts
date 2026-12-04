@@ -291,25 +291,6 @@ async function handleDeployToSFTP(
         throw new Error('Host not found in database');
       }
 
-      // Get SSH key if auth_type is 'key'
-      let privateKeyEncrypted: string | null = null;
-      let passphraseEncrypted: string | null = null;
-
-      if (host.auth_type === 'key' && host.key_id) {
-        const sshKey = await db
-          .selectFrom('keys')
-          .select(['private_key_encrypted', 'passphrase_encrypted'])
-          .where('id', '=', host.key_id)
-          .executeTakeFirst();
-
-        if (sshKey) {
-          privateKeyEncrypted = sshKey.private_key_encrypted;
-          passphraseEncrypted = sshKey.passphrase_encrypted;
-        } else {
-          throw new Error('SSH key not found in database');
-        }
-      }
-
       // Establish SFTP connection
       try {
         const newConnectionId = await sftpConnectionManager.connect({
@@ -318,9 +299,6 @@ async function handleDeployToSFTP(
           port: host.port,
           username: host.username,
           authType: host.auth_type,
-          passwordEncrypted: host.password_encrypted,
-          privateKeyEncrypted,
-          passphraseEncrypted,
           jumpHostId: host.jump_host_id,
         });
 

@@ -52,7 +52,7 @@ Yes, including chains of several jump hosts. See [Jump hosts](/features/ssh#jump
 
 ### Can I use ssh-agent?
 
-No. Use password authentication or import your private key into **Vault → SSH Keys**.
+Not in the built-in SSH client: use password authentication or import your private key into **Vault → SSH Keys**. The native terminal runs your own `ssh` command and uses your OpenSSH setup, including ssh-agent.
 
 ### Can I import hosts from another tool?
 

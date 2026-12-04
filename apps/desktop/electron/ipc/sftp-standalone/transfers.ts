@@ -14,27 +14,27 @@ import {
 } from './schemas';
 
 export function registerSFTPTransferHandlers(): void {
-  safeHandle('sftp:transfer:add', transferItemSchema, async (_event, params) => {
+  safeHandle('sftp:transfer:add', transferItemSchema, async (event, params) => {
     try {
-      const transferId = await bulkTransferEngine.addToQueue(params);
+      const transferId = await bulkTransferEngine.addToQueue(event.sender, params);
       return { success: true, transferId };
     } catch (error) {
       return errorResponse(error);
     }
   });
 
-  safeHandle('sftp:transfer:add-bulk', transferAddBulkSchema, async (_event, params) => {
+  safeHandle('sftp:transfer:add-bulk', transferAddBulkSchema, async (event, params) => {
     try {
-      const transferIds = await bulkTransferEngine.addBulkToQueue(params.items);
+      const transferIds = await bulkTransferEngine.addBulkToQueue(event.sender, params.items);
       return { success: true, transferIds };
     } catch (error) {
       return errorResponse(error);
     }
   });
 
-  safeHandle('sftp:transfer:add-directory', transferAddDirectorySchema, async (_event, params) => {
+  safeHandle('sftp:transfer:add-directory', transferAddDirectorySchema, async (event, params) => {
     try {
-      const transferIds = await bulkTransferEngine.addDirectoryToQueue({
+      const transferIds = await bulkTransferEngine.addDirectoryToQueue(event.sender, {
         hostId: params.hostId,
         type: params.type,
         localPath: params.localPath,

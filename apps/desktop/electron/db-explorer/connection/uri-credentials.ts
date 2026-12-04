@@ -126,3 +126,16 @@ export function assertNoSecretUriOptions(split: SplitUri): void {
     );
   }
 }
+
+/**
+ * The connection string as the renderer may see it: no user info, no secret option. A string
+ * that cannot be split is hidden (null), since it could hold a password in an unknown place.
+ */
+export function connectionUriForRenderer(uri: string | null | undefined): string | null {
+  if (!uri) return null;
+  try {
+    return splitUriCredentials(uri).uri;
+  } catch {
+    return null;
+  }
+}

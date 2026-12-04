@@ -8,7 +8,8 @@ import { Kysely, SqliteDialect } from 'kysely';
 import { HostQueries, type Database } from '@ownshell/core';
 import { runIncrementalMigrations } from '../electron/db/incremental-migrations';
 import { createHostVerifier } from '../electron/ssh/host-key';
-import { initHostKeyStore, loadHostKeyCheck } from '../electron/ssh/host-key-store';
+import { initHostKeyStore, loadHostKeyCheck, loadHostRoute } from '../electron/ssh/host-key-store';
+import { buildJumpChain } from '../electron/ipc/ssh/jump-chain';
 
 function createDb(): Kysely<Database> {
   const sqlite = new DatabaseSync(':memory:');
@@ -139,7 +140,7 @@ test('host edited after the user trusted the key, before the write: key not stor
     return claim(...args);
   };
   initHostKeyStore(queries);
-  const check = await loadHostKeyCheck('h1');
+  const check = loadHostKeyCheck(await loadHostRoute('h1'));
   const verified = new Promise<boolean>((resolve) =>
     createHostVerifier(check, 'prod.example:22')(Buffer.from('real'), resolve)
   );
@@ -154,4 +155,108 @@ test('host edited after the user trusted the key, before the write: key not stor
   );
   assert.equal(await verified, false);
   assert.equal(await fingerprint(queries), null);
+});
+
+function showPrompts() {
+  const prompts: { requestId: string; address: string }[] = [];
+  (electron.BrowserWindow as unknown as { getAllWindows: () => unknown[] }).getAllWindows = () => [
+    {
+      isDestroyed: () => false,
+      isVisible: () => true,
+      webContents: {
+        isDestroyed: () => false,
+        send: (channel: string, payload: { requestId: string; address: string }) => {
+          if (channel === 'ssh:host-key:prompt') prompts.push(payload);
+        },
+      },
+    },
+  ];
+  const handlers = (electron as unknown as { __testIpcMainHandlers: Map<string, Function> })
+    .__testIpcMainHandlers;
+  const frame = { url: 'ownshell://app/index.html' };
+  const trust = (requestId: string) =>
+    handlers.get('ssh:host-key:answer')!(
+      { senderFrame: frame, sender: { mainFrame: frame } },
+      { requestId, trust: true }
+    );
+  return { prompts, trust };
+}
+const noKeys = async () => null;
+
+test('jump chain and host key checks come from one route snapshot', async () => {
+  const queries = await setup();
+  initHostKeyStore(queries);
+  const route = await loadHostRoute('h1');
+  // Edit after the snapshot, before the chain is built and before any handshake.
+  await queries.update('j1', { hostname: 'evil-bastion.example' });
+  const chain = await buildJumpChain(route, noKeys);
+  assert.deepEqual(
+    chain.map((hop) => [hop.host, hop.hostKey.hostId]),
+    [['bastion.example', 'j1']]
+  );
+  // The bastion hop's check belongs to the snapshot, which no longer matches: no prompt, no pin.
+  const { prompts } = showPrompts();
+  const verified = new Promise<boolean>((resolve) =>
+    createHostVerifier(chain[0].hostKey, 'bastion.example:22')(Buffer.from('real'), resolve)
+  );
+  assert.equal(await verified, false);
+  assert.equal(prompts.length, 0);
+  assert.equal(await fingerprint(queries, 'j1'), null);
+});
+
+test('jump host edited after its key was trusted, before the write: key not stored', async () => {
+  const queries = await setup();
+  const claim = queries.claimHostKey.bind(queries);
+  queries.claimHostKey = async (...args) => {
+    await queries.update('j1', { username: 'root' });
+    return claim(...args);
+  };
+  initHostKeyStore(queries);
+  const [hop] = await buildJumpChain(await loadHostRoute('h1'), noKeys);
+  const { prompts, trust } = showPrompts();
+  const verified = new Promise<boolean>((resolve) =>
+    createHostVerifier(hop.hostKey, 'bastion.example:22')(Buffer.from('real'), resolve)
+  );
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(prompts.length, 1);
+  await trust(prompts[0].requestId);
+  assert.equal(await verified, false);
+  assert.equal(await fingerprint(queries, 'j1'), null);
+});
+
+test('unchanged route: the jump host key is stored after the user trusts it', async () => {
+  const queries = await setup();
+  initHostKeyStore(queries);
+  const [hop] = await buildJumpChain(await loadHostRoute('h1'), noKeys);
+  const { prompts, trust } = showPrompts();
+  const verified = new Promise<boolean>((resolve) =>
+    createHostVerifier(hop.hostKey, 'bastion.example:22')(Buffer.from('real'), resolve)
+  );
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  await trust(prompts[0].requestId);
+  assert.equal(await verified, true);
+  assert.ok(await fingerprint(queries, 'j1'));
+});
+
+test('route snapshot refuses a looping jump host or an unknown host', async () => {
+  const queries = await setup();
+  initHostKeyStore(queries);
+  await queries.update('j1', { jump_host_id: 'h1' });
+  await assert.rejects(loadHostRoute('h1'), /Circular jump host reference detected: h1 -> j1 -> h1/);
+  await assert.rejects(loadHostRoute('nope'), /SSH host not found/);
+});
+
+test('host update clears the pin in the same statement only when the address changes', async () => {
+  const queries = await setup();
+  const pin = () => queries.update('h1', { host_key_fingerprint: 'SHA256:a' });
+  await pin();
+  await queries.update('h1', { hostname: 'prod.example', port: 22, username: 'root' });
+  assert.equal(await fingerprint(queries), 'SHA256:a'); // same address: kept
+  await queries.update('h1', { port: 2222 });
+  assert.equal(await fingerprint(queries), null);
+  await pin();
+  await queries.update('h1', { hostname: 'other.example' });
+  assert.equal(await fingerprint(queries), null);
+  const host = await queries.getById('h1');
+  assert.deepEqual([host?.hostname, host?.port], ['other.example', 2222]);
 });

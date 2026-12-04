@@ -1,25 +1,28 @@
 import type { ISSHSFTP } from '@ownshell/core';
 import * as fs from 'fs';
 import * as path from 'path';
+import { resolveLocalTransferPath, type LocalTransferGrant } from './local-grants';
 import type { QueueTransferInput } from './types';
 
 export async function collectLocalFiles(
   localDir: string,
   remoteDir: string,
   hostId: string,
-  items: QueueTransferInput[]
+  items: QueueTransferInput[],
+  grant: LocalTransferGrant
 ): Promise<void> {
   // Errors propagate: a folder we cannot read must fail the enqueue, not silently shrink it.
-  const entries = await fs.promises.readdir(localDir, { withFileTypes: true });
+  const directory = await resolveLocalTransferPath(grant, localDir, true);
+  const entries = await fs.promises.readdir(directory, { withFileTypes: true });
 
   for (const entry of entries) {
     const localPath = path.join(localDir, entry.name);
     const remotePath = path.posix.join(remoteDir, entry.name);
 
     if (entry.isDirectory()) {
-      await collectLocalFiles(localPath, remotePath, hostId, items);
+      await collectLocalFiles(localPath, remotePath, hostId, items, grant);
     } else if (entry.isFile()) {
-      const stats = await fs.promises.stat(localPath);
+      const stats = await fs.promises.stat(await resolveLocalTransferPath(grant, localPath));
       items.push({
         hostId,
         type: 'upload',

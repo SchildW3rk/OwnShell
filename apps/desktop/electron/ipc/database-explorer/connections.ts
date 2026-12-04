@@ -1,5 +1,6 @@
 import { v4 as uuidv4 } from 'uuid';
-import type { DBConnectionsTable, SettingsQueries } from '@ownshell/core';
+import type { Database, DBConnectionsTable, SettingsQueries } from '@ownshell/core';
+import type { Kysely } from 'kysely';
 import { promises as fs } from 'node:fs';
 import { BrowserWindow, dialog } from 'electron';
 import { z } from 'zod';
@@ -12,8 +13,10 @@ import {
 import {
   applyUriCredentials,
   assertNoSecretUriOptions,
+  connectionUriForRenderer,
   MongoUriOptionError,
   splitUriCredentials,
+  type SplitUri,
 } from '../../db-explorer/connection/uri-credentials';
 import { localPtyManager } from '../../pty/local-pty-manager';
 import { cryptoManager } from '../../security/crypto';
@@ -36,7 +39,52 @@ function toRendererConnection<T extends Partial<DBConnectionsTable>>(
 ): Omit<T, 'ssl_ca_encrypted'> {
   const rest = { ...connection };
   delete rest.ssl_ca_encrypted;
+  // Rows saved by older versions can still hold a password or secret option in the string.
+  if ('connection_uri' in rest) rest.connection_uri = connectionUriForRenderer(rest.connection_uri);
   return rest;
+}
+
+/**
+ * Moves secrets out of connection strings saved by older versions: a URI password goes to the
+ * encrypted column (a password already stored there wins), the user name to its column if empty.
+ * Secret options and strings that cannot be split are dropped: there is no encrypted column for
+ * them, and the driver could not use an unsplittable string either. Idempotent (a clean string
+ * splits to itself) and atomic. Returns the names of profiles that lost something, to tell the user.
+ */
+export async function migrateLegacyConnectionUris(db: Kysely<Database>): Promise<string[]> {
+  if (!cryptoManager.isUnlocked()) return [];
+  const changedProfiles: string[] = [];
+  await db.transaction().execute(async (trx) => {
+    const rows = await trx
+      .selectFrom('db_connections')
+      .select(['id', 'name', 'connection_uri', 'username', 'password_encrypted'])
+      .where('connection_uri', 'is not', null)
+      .execute();
+    for (const row of rows) {
+      let split: SplitUri | null = null;
+      try {
+        split = splitUriCredentials(row.connection_uri as string);
+      } catch {
+        logger.warn('Removed a stored connection string that is not valid', { id: row.id });
+      }
+      if (split?.uri === row.connection_uri) continue;
+      const patch: { connection_uri: string | null; username?: string; password_encrypted?: string } = {
+        connection_uri: split?.uri ?? null,
+      };
+      if (split?.username && !row.username) patch.username = split.username;
+      if (split?.password && !row.password_encrypted) {
+        patch.password_encrypted = cryptoManager.encryptData(split.password);
+      } else if (split?.password) {
+        logger.warn('Removed a password from a stored connection string, kept the saved password', { id: row.id });
+      }
+      if (split?.secretOptions.length) {
+        logger.warn('Removed secret options from a stored connection string', { id: row.id, options: split.secretOptions });
+      }
+      if (!split || split.secretOptions.length) changedProfiles.push(row.name);
+      await trx.updateTable('db_connections').set(patch).where('id', '=', row.id).execute();
+    }
+  });
+  return changedProfiles;
 }
 
 /** Profile columns an open session or shell was started with. */
@@ -44,7 +92,7 @@ const SESSION_COLUMNS = [
   'type', 'host', 'port', 'database', 'username', 'connection_uri', 'connection_mode',
   'ssh_host_id', 'ssh_tunnel_enabled', 'ssl_mode', 'ssl_enabled', 'ssl_ca_fingerprint',
   'read_only', 'auth_database', 'replica_set', 'direct_connection', 'read_preference',
-  'file_path', 'is_remote', 'remote_host_id',
+  'file_path', 'is_remote', 'remote_host_id', 'execution_mode', 'docker_container',
 ] as const satisfies readonly (keyof DBConnectionsTable)[];
 
 /** Shell PTYs started per profile. shortcut: ids of exited shells stay until the profile changes (kill ignores them), prune on PTY exit if this grows. */
@@ -275,9 +323,14 @@ export function setupDBConnectionHandlers(
    */
   safeHandle('db:dbconnections:create-shell-pty', createDbShellPtySchema, async (_event, params) => {
     try {
+      const revision = dbConnectionManager.configRevision(params.connectionId);
       const connection = await dbConnectionQueries.getById(params.connectionId);
       if (!connection) {
         return { success: false, error: 'Connection configuration not found' };
+      }
+      // The profile changed while it was read: the update already ended its shells, so no stale one.
+      if (dbConnectionManager.configRevision(params.connectionId) !== revision) {
+        return { success: false, code: 'PROFILE_CHANGED', error: 'The connection profile changed. Try again.' };
       }
 
       const result = buildShellLaunch(connection);

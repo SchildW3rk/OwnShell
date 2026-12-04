@@ -10,7 +10,7 @@ import {
   stdinSecret,
 } from './command-builders';
 import { formatBytes } from './format';
-import { SQLFilterTransform } from './sql-filter';
+import { SQLFilterTransform, sqlRestoreError } from './sql-filter';
 import type { DumpCommandOptions, ProgressCallback } from './types';
 
 export async function exportViaSSH(
@@ -112,7 +112,7 @@ export async function importViaSSH(
   );
 
   if (result.exitCode !== 0) {
-    throw new Error(result.stderr || `Import failed with exit code ${result.exitCode}`);
+    throw sqlRestoreError(config.type, result.stderr, result.exitCode);
   }
 
   onProgress?.({

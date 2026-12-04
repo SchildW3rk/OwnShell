@@ -17,7 +17,6 @@ export function registerSFTPConnectionHandlers(hostQueries: HostQueries): void {
         port: host.port,
         username: host.username,
         authType: host.auth_type,
-        passwordEncrypted: host.password_encrypted,
         jumpHostId: host.jump_host_id,
       };
       const connectionId = await sftpConnectionManager.connect(config);

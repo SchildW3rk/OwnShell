@@ -33,6 +33,8 @@ type ConnectionMode = 'local' | 'ssh';
  */
 export class DBConnectionManager {
   private connections: Map<string, ActiveConnection> = new Map();
+  /** Bumped whenever a profile's sessions are ended because it changed or was deleted. */
+  private configRevisions = new Map<string, number>();
   private mainWindow: BrowserWindow | null = null;
 
   /**
@@ -42,10 +44,19 @@ export class DBConnectionManager {
     this.mainWindow = window;
   }
 
+  /** Read before loading a profile and pass to connect(), which refuses if the profile changed since. */
+  configRevision(configId: string): number {
+    return this.configRevisions.get(configId) ?? 0;
+  }
+
   /**
    * Connect to a database.
    */
-  async connect(config: DBConnectionConfig, sshSessionId?: string): Promise<string> {
+  async connect(
+    config: DBConnectionConfig,
+    sshSessionId?: string,
+    revision = this.configRevision(config.id)
+  ): Promise<string> {
     const connectionId = uuidv4();
     const connectionMode = (config.connectionMode ||
       (config.sshTunnelEnabled ? 'ssh' : 'local')) as ConnectionMode;
@@ -89,6 +100,10 @@ export class DBConnectionManager {
       const isConnected = await adapter.testConnection();
       if (!isConnected) {
         throw new DBConnectionError('Connection test failed', 'CONNECTION_TEST_FAILED');
+      }
+      // The profile was changed or deleted while connecting: this adapter may use the old settings.
+      if (this.configRevision(config.id) !== revision) {
+        throw new DBConnectionError('The connection profile changed while connecting. Connect again.', 'PROFILE_CHANGED');
       }
 
       connection.status = 'connected';
@@ -288,6 +303,7 @@ export class DBConnectionManager {
    * target or credentials changed: a reconnect is the only way they apply.
    */
   async disconnectForConfig(configId: string): Promise<number> {
+    this.configRevisions.set(configId, this.configRevision(configId) + 1);
     const connectionIds = Array.from(this.connections.values())
       .filter((connection) => connection.configId === configId)
       .map((connection) => connection.id);
@@ -398,8 +414,9 @@ export class DBConnectionManager {
       }
     }
 
+    // Close an adapter that did connect (failed test, profile changed meanwhile).
+    await connection.adapter?.disconnect().catch(() => undefined);
     if (connection.tempDir) {
-      await connection.adapter?.disconnect().catch(() => undefined);
       await removeRemoteSqliteCopy(connection.tempDir);
     }
 

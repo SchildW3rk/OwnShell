@@ -1,4 +1,4 @@
-import type { IpcRenderer, IpcRendererEvent } from 'electron';
+import { webUtils, type IpcRenderer, type IpcRendererEvent } from 'electron';
 
 export interface SftpTransferProgressEvent {
   transferId: string;
@@ -62,8 +62,17 @@ export function createSftpStandaloneApi(ipcRenderer: IpcRenderer) {
     // File dialogs
     showSaveDialog: (params?: { defaultPath?: string; title?: string }) =>
       ipcRenderer.invoke('sftp:show-save-dialog', params || {}),
-    showOpenDialog: (params?: { title?: string; multiple?: boolean; directories?: boolean }) =>
+    showOpenDialog: (params?: { title?: string; multiple?: boolean; directories?: boolean; transferFolder?: boolean }) =>
       ipcRenderer.invoke('sftp:show-open-dialog', params || {}),
+
+    grantDroppedFiles: async (files: File[]): Promise<{
+      success: boolean;
+      files?: Array<{ path: string; isDirectory: boolean; size: number }>;
+      error?: { message: string };
+    }> => {
+      const paths = files.slice(0, 500).map((file) => webUtils.getPathForFile(file)).filter(Boolean);
+      return paths.length ? ipcRenderer.invoke('sftp:grant-dropped-files', paths) : { success: false };
+    },
 
     // Local filesystem operations (for standalone browser dual-pane)
     listLocalDirectory: (path: string) =>

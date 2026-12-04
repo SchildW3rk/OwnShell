@@ -27,6 +27,7 @@ export interface ResolvedOAuth {
   scopes: string;
   audience: string;
   clientAuth: OAuthClientAuth;
+  variableSources?: Array<[string, string, string | undefined]>;
 }
 
 export interface CachedToken {
@@ -71,7 +72,9 @@ export function pkceChallenge(verifier: string): string {
 /** Identifies the config a cached token was issued for; secrets are not part of it. */
 export function tokenFingerprint(config: ResolvedOAuth, resourceOrigin?: string): string {
   const parts = [config.grantType, config.tokenUrl, config.authUrl, config.clientId, config.scopes, config.audience, resourceOrigin];
-  return createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+  return createHash('sha256').update(JSON.stringify(config.variableSources?.length
+    ? [...parts, config.variableSources]
+    : parts)).digest('hex');
 }
 
 function oauthError(detail: string): ApiRequestError {

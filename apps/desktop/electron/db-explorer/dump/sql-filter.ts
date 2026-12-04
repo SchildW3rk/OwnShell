@@ -61,6 +61,19 @@ const PG_STRIPPED = [
   /^ALTER\b.*\sOWNER TO (?:[A-Za-z_][\w$]*|"(?:[^"]|"")*");$/i,
   /^SET transaction_timeout = 0;$/i,
 ];
+/*
+ * psql takes standard_conforming_strings (as the server last reported it) when it starts scanning a
+ * line, and a literal keeps the reading it opened with, also over later lines. When the
+ * dump declared it on (pg_dump always writes the exact line below), the filter sends PG_SCS_PIN on
+ * its own line before a statement whose first line holds `'...\'` in a plain literal (a COMMENT or
+ * value ending in a backslash): psql then reads that line, and the following lines until a
+ * statement ends, with the setting on, however dynamic SQL may have changed it, and so does the
+ * filter. It only repeats what the dump declared. Without the declaration, in E'' literals and on
+ * lines psql scans after another statement ran, `\'` is still rejected.
+ */
+const PG_SCS_ON = /^SET\s+(?:SESSION\s+)?standard_conforming_strings\s*(?:=|TO)\s*(?:on|'on'|true)\s*;$/i;
+const PG_SCS_CHANGE = /standard_conforming_strings|\bRESET\s+ALL\b|\bDISCARD\b/i;
+const PG_SCS_PIN = 'SET standard_conforming_strings = on;';
 const PG_COPY_FROM_STDIN = /^[ \t\r\f]*COPY[ \t\r\f][\s\S]*[ \t\r\f]FROM[ \t\r\f]+STDIN[ \t\r\f]*;$/i;
 
 /**
@@ -68,9 +81,9 @@ const PG_COPY_FROM_STDIN = /^[ \t\r\f]*COPY[ \t\r\f][\s\S]*[ \t\r\f]FROM[ \t\r\f
  * 'e' (E'...') always reads backslash escapes, 'u' (U&'...') and 'bx' (B'...', X'...') never do.
  * In 'plain' and 'e' literals a quote right after a backslash ends the literal or not depending
  * on standard_conforming_strings and the client encoding. The dump can change both, also from
- * dynamic SQL the filter cannot follow, so such a literal is rejected. Any other quote ends (or,
- * doubled, continues) the literal in every mode and encoding: no multibyte client encoding has
- * `'` as a trailing byte.
+ * dynamic SQL the filter cannot follow (set_config, DO, functions, triggers), so such a literal
+ * is rejected, with one exception: see PG_SCS_PIN. Any other quote ends (or, doubled, continues)
+ * the literal in every mode and encoding: no multibyte client encoding has `'` as a trailing byte.
  */
 type PgQuote = 'plain' | 'e' | 'u' | 'bx';
 
@@ -93,6 +106,10 @@ class PostgresLineFilter implements LineFilter {
   private identifierCount = 0;
   private statementTokens = 0;
   private quote: PgQuote = 'plain';
+  /** The dump set standard_conforming_strings = on and nothing visibly changed it since. */
+  private scsOn = false;
+  /** psql scans this line with standard_conforming_strings on: PG_SCS_PIN ran and no statement since. */
+  private pinned = false;
 
   line(text: string): string[] {
     if (text.includes('\0')) reject('NUL byte');
@@ -103,12 +120,19 @@ class PostgresLineFilter implements LineFilter {
       }
       return [text];
     }
-    // These lines are short; the length cap keeps the patterns linear on huge lines.
+    // These lines are short; the length cap keeps the patterns linear on huge lines. An empty
+    // line keeps psql's line numbers (in its error messages) equal to the file's.
     if (this.state === 'code' && text.length < 4096 && PG_STRIPPED.some((pattern) => pattern.test(text.trim()))) {
-      return [];
+      return [''];
     }
 
     const startsInCode = this.state === 'code';
+    const startsClean = startsInCode && this.statementTokens === 0 && this.parenDepth === 0 && this.beginDepth === 0;
+    if (PG_SCS_CHANGE.test(text)) this.scsOn = startsClean && PG_SCS_ON.test(text.trim());
+    // PG_SCS_PIN can go right before this line.
+    const canPin = startsClean && this.scsOn;
+    let pinHere = false;
+    let ended = false;
     const s = `${text}\n`;
     let lineTokens = 0;
     let copy = false;
@@ -143,7 +167,11 @@ class PostgresLineFilter implements LineFilter {
           let j = m.index;
           while (s[j] === '\\') j++;
           if (s[j] === "'" && (this.quote === 'plain' || this.quote === 'e')) {
-            throw new Rejected('backslash before a quote', 'db.importBackslashQuote');
+            if (this.quote === 'e' || !(this.pinned || canPin)) {
+              throw new Rejected('backslash before a quote', 'db.importBackslashQuote');
+            }
+            // standard_conforming_strings is on: the backslashes are data, the quote is a quote.
+            pinHere = !this.pinned;
           }
           i = j;
         }
@@ -218,19 +246,28 @@ class PostgresLineFilter implements LineFilter {
           if (this.parenDepth === 0 && this.beginDepth === 0) {
             this.statementTokens = 0;
             this.identifierCount = 0;
+            ended = true;
             if (copy) {
               if (s.slice(i).trim() !== '' || !PG_COPY_FROM_STDIN.test(text.slice(0, i))) {
                 reject('COPY other than COPY ... FROM stdin');
               }
               this.copyData = true;
-              return [text];
+              return this.finishLine(text, pinHere, ended);
             }
           }
         } else i++;
       }
     }
     if (copy) reject('COPY other than COPY ... FROM stdin');
-    return [text];
+    // A literal that goes on to the next line may hold `\'` there too.
+    if (canPin && !ended && this.state === 'quote' && this.quote === 'plain') pinHere = !this.pinned;
+    return this.finishLine(text, pinHere, ended);
+  }
+
+  /** psql runs the statements that ended on this line before it scans the next one. */
+  private finishLine(text: string, pinHere: boolean, ended: boolean): string[] {
+    this.pinned = (this.pinned || pinHere) && !ended;
+    return pinHere ? [PG_SCS_PIN, text] : [text];
   }
 
   /** Mirrors psql's BEGIN ... END tracking; returns true when the word starts a COPY. */
@@ -345,6 +382,8 @@ class MysqlLineFilter implements LineFilter {
   private truncated = false;
   /** The statement names sql_mode outside string literals. */
   private sqlMode = false;
+  /** A `;` outside string literals that is not the delimiter: the server may run a second statement. */
+  private semicolon = false;
   /** Last non-space character added, to spot quoted user variables (@'name'). */
   private prev = '';
   /** The open quote is an identifier or a variable name, not data. */
@@ -469,14 +508,16 @@ class MysqlLineFilter implements LineFilter {
     if (piece.length > room) this.truncated = true;
     if (room > 0) this.statement += piece.slice(0, room);
     if (code && /sql_mode/i.test(piece)) this.sqlMode = true;
+    if (code && piece.includes(';')) this.semicolon = true;
     if (/\S/.test(piece)) this.prev = piece[piece.length - 1];
   }
 
   private endStatement(): void {
-    const { statement: raw, truncated, sqlMode } = this;
+    const { statement: raw, truncated, sqlMode, semicolon } = this;
     this.statement = '';
     this.truncated = false;
     this.sqlMode = false;
+    this.semicolon = false;
     this.prev = '';
     // At the delimiter the client checks whether the statement is one of its commands.
     const name = mysqlCommandName(raw);
@@ -492,7 +533,11 @@ class MysqlLineFilter implements LineFilter {
     // LOAD DATA/XML LOCAL makes the client send a file the server names; --local-infile=0 is the
     // second layer. mysqldump never writes LOAD statements.
     if (/^LOAD\b/.test(sql)) reject('LOAD DATA');
-    if (sqlMode) {
+    // A sql_mode column (CREATE TABLE, INSERT, ...) is no setting: a single statement that starts
+    // with these words outside any comment cannot change the session's sql_mode (stored routines
+    // and triggers it fires restore theirs).
+    const dataStatement = !semicolon && /^(?:INSERT|REPLACE|(?:CREATE|ALTER)\s+TABLE)\b/i.test(raw);
+    if (sqlMode && !dataStatement) {
       const modes = [...sql.matchAll(/'([^']*)'/g)].flatMap((m) => m[1].split(','));
       if (truncated || !MYSQL_MODE_STATEMENT.test(sql) || modes.some((mode) => MYSQL_UNSAFE_MODES.has(mode.trim()))) {
         reject('sql_mode change');
@@ -586,6 +631,24 @@ export class SQLFilterTransform extends Transform {
     if (out.length > 0) this.push(Buffer.from(out.join('\n') + (newline ? '\n' : ''), 'latin1'));
     callback();
   }
+}
+
+/**
+ * psql (ON_ERROR_STOP=1: exit code 3) or mysql (`ERROR <code> (<state>) at line <n>`) stopped at an
+ * SQL error. Its message can quote row data, so it goes only to the user (i18n param `detail`); the
+ * log message holds the code and line. psql reading stdin prints no line number. Any other failure
+ * (connection, login, missing tool) keeps the client's text.
+ */
+export function sqlRestoreError(type: string, stderr: string, exitCode: number | null): Error {
+  const pg = type === 'postgres' && exitCode === 3;
+  const my = type === 'mysql' ? /^ERROR (\d+) \(([0-9A-Z]{5})\) at line (\d+)/m.exec(stderr) : null;
+  if (!pg && !my) return new Error(stderr || `Import failed with exit code ${exitCode}`);
+  const where = my ? `line ${my[3]}, ${my[1]} ${my[2]}` : 'psql';
+  return new SqlImportError(
+    `Import stopped by an SQL error (${where}, exit code ${exitCode})`,
+    pg ? 'db.importSqlErrorPostgres' : 'db.importSqlError',
+    { detail: stderr.trim().slice(0, 2000) }
+  );
 }
 
 /** Runs the whole dump through the filter without importing, so a rejected file changes nothing. */

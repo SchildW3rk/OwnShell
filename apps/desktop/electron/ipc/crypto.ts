@@ -14,6 +14,7 @@ import { AutoLockManager } from '../security/auto-lock';
 import { logger } from '../logger';
 import { safeHandle, safeHandleArgs } from './safe-ipc';
 import { encryptLegacyAuthSecrets } from './api-client/oauth';
+import { migrateLegacyConnectionUris } from './database-explorer/connections';
 import { cancelOAuthRequests } from '../http/oauth';
 import { s3ClientCache } from '../s3/s3-adapter';
 
@@ -139,13 +140,19 @@ export function setupCryptoHandlers(mainWindow: BrowserWindow, db: Kysely<Databa
         await encryptLegacyAuthSecrets(db).catch((error) =>
           logger.warn('Could not encrypt legacy API auth secrets', error)
         );
+        // Same for passwords and secret options in database connection strings.
+        const cleanedDbProfiles = await migrateLegacyConnectionUris(db).catch((error) => {
+          logger.warn('Could not move secrets out of stored database connection strings', error);
+          return [];
+        });
         // Locked during the migration: report failure, the lock handler already wiped the key.
         if (generation !== cryptoManager.getLockGeneration()) {
           throw new Error('App was locked while unlocking');
         }
 
         logger.info('App unlocked successfully');
-        return { success: true };
+        // Shown once: the next unlock finds nothing left to remove.
+        return cleanedDbProfiles.length ? { success: true, cleanedDbProfiles } : { success: true };
       } else {
         logger.warn('Unlock failed - invalid password');
         return { success: false, error: 'Invalid password' };

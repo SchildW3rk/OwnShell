@@ -2,6 +2,7 @@ import type { DBConnectionConfig } from '@ownshell/core';
 import { shellQuote } from '../../utils/shell-quote';
 import {
   dockerSecretFlag,
+  MYSQL_NO_DEFAULTS,
   shellTls,
   toolHost,
   withCaFile,
@@ -45,7 +46,7 @@ export function buildClearCommand(options: {
     }
 
     case 'mysql': {
-      const mysqlBase = `mysql --protocol=TCP${tls.args} -h ${host} -P ${shellQuote(port)} -u ${shellQuote(username || 'root')} ${shellQuote(database || 'mysql')}`;
+      const mysqlBase = `mysql ${MYSQL_NO_DEFAULTS} --protocol=TCP${tls.args} -h ${host} -P ${shellQuote(port)} -u ${shellQuote(username || 'root')} ${shellQuote(database || 'mysql')}`;
       const databaseSql = (database || 'mysql').replace(/'/g, "''");
       const action = mode === 'truncate' ? 'TRUNCATE TABLE ' : 'DROP TABLE IF EXISTS ';
       const sql = `SET FOREIGN_KEY_CHECKS=0; SELECT CONCAT('${action}', table_name, ';') FROM information_schema.tables WHERE table_schema='${databaseSql}';`;

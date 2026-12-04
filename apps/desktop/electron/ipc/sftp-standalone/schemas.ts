@@ -65,6 +65,8 @@ export const setParallelSchema = z.object({
   max: z.number().finite().int().positive().max(16),
 });
 
+export const droppedFilesSchema = z.array(sftpPathSchema).min(1).max(500);
+
 export const saveDialogSchema = z.object({
   defaultPath: z.string().max(4096).optional(),
   title: z.string().max(255).optional(),
@@ -74,6 +76,7 @@ export const openDialogSchema = z.object({
   title: z.string().max(255).optional(),
   multiple: z.boolean().optional(),
   directories: z.boolean().optional(),
+  transferFolder: z.boolean().optional(),
 });
 
 export const localDirectorySchema = z.object({

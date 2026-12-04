@@ -113,6 +113,13 @@ export const useAuthStore = create<AuthState>((set) => ({
 
       if (result.success) {
         set({ isLocked: false, isLoading: false });
+        if (result.cleanedDbProfiles?.length) {
+          // Loaded on demand: the toast library needs a DOM when it is imported.
+          const profiles = result.cleanedDbProfiles.join(', ');
+          void Promise.all([import('react-hot-toast'), import('../i18n')]).then(([{ default: toast }, { i18n }]) =>
+            toast(i18n.t('db.connectionUriSecretsRemoved', { profiles }), { duration: 15000 })
+          );
+        }
         return true;
       } else {
         set({

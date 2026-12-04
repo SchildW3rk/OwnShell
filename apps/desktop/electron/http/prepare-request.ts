@@ -82,12 +82,14 @@ export interface VariableScope {
   variables: Record<string, string>;
   id?: string;
   secretKeys?: ReadonlySet<string>;
+  label?: string;
 }
 
 export interface SecretVariableUse {
   name: string;
   scope: VariableScopeName;
   scopeId?: string;
+  scopeLabel?: string;
 }
 
 /** Built-in dynamic values; anything else starting with `$` is an unknown variable. */
@@ -379,7 +381,7 @@ async function assembleRequest(
   };
   const used: SecretVariableUse[] = [];
   const unapprovedSecrets: SecretVariableUse[] = [];
-  const interpolate = (text: string, savedAuthField = false, redactSecret = false): string =>
+  const interpolate = (text: string, redactSecret = false): string =>
     text.replace(/\{\{([^}]+)\}\}/g, (match, rawName: string) => {
       const name = rawName.trim();
       const scope = scopes.find((entry) => entry.secretKeys?.has(name) || Object.prototype.hasOwnProperty.call(entry.variables, name));
@@ -387,9 +389,9 @@ async function assembleRequest(
         if (keepPlaceholders) return match;
         if (Object.prototype.hasOwnProperty.call(scope.variables, name)) {
           if (redactSecret) return 'ownshell-redacted-variable';
-          const use = { name, scope: scope.scope, scopeId: scope.id };
+          const use = { name, scope: scope.scope, scopeId: scope.id, ...(scope.label && { scopeLabel: scope.label }) };
           used.push(use);
-          if (!savedAuthField || !context.validateAuthDestination) unapprovedSecrets.push(use);
+          unapprovedSecrets.push(use);
           return scope.variables[name];
         }
         missing.add(name);
@@ -416,7 +418,7 @@ async function assembleRequest(
   const urlTemplate = input.url.trim();
   const urlText = interpolate(urlTemplate);
   if (used.length) {
-    const redacted = URL.parse(interpolate(urlTemplate, false, true));
+    const redacted = URL.parse(interpolate(urlTemplate, true));
     const actual = URL.parse(urlText);
     if (!redacted || !actual || redacted.origin.includes('ownshell-redacted-variable') ||
         redacted.origin !== actual.origin || actual.username || actual.password) {
@@ -436,7 +438,7 @@ async function assembleRequest(
   }
   // Auth secrets (also inherited ones) never leave as plain text in a placeholder export.
   const secret = (value: string, name: string) =>
-    keepPlaceholders ? placeholderFor(interpolate(value), name) : interpolate(value, true);
+    keepPlaceholders ? placeholderFor(interpolate(value), name) : interpolate(value);
 
   const auth = resolveAuth(input.authType, input.authConfig, context.authChain);
   let authHeaderNames: string[] | undefined;
@@ -472,6 +474,7 @@ async function assembleRequest(
         headers['Authorization'] = `${prefix} {{oauthAccessToken}}`;
         break;
       }
+      context.validateAuthDestination?.(urlText, headers);
       const oauthStart = unapprovedSecrets.length;
       const endpointStart = used.length;
       const tokenUrl = interpolate(auth.config.tokenUrl ?? '').trim();
@@ -484,7 +487,7 @@ async function assembleRequest(
         tokenUrl,
         authUrl,
         clientId: interpolate(auth.config.clientId ?? '').trim(),
-        clientSecret: interpolate(auth.config.clientSecret ?? '', true),
+        clientSecret: interpolate(auth.config.clientSecret ?? ''),
         scopes: interpolate(auth.config.scopes ?? '').trim(),
         audience: interpolate(auth.config.audience ?? '').trim(),
         clientAuth: auth.config.clientAuth === 'body' ? 'body' : 'basic',
@@ -499,6 +502,7 @@ async function assembleRequest(
           throw new ApiRequestError('AUTH_DESTINATION_CHANGED', 'OAuth secret variables require HTTPS endpoints');
         }
         await approveSecretVariables(context, urls as URL[], oauthSecrets, true);
+        resolved.variableSources = oauthSecrets.map(({ scope, scopeId, name }) => [scope, name, scopeId]);
       }
       const token = context.oauthToken ? await context.oauthToken(resolved, auth.sourceId, urlText) : undefined;
       headers['Authorization'] = `${prefix} ${token ?? '{{oauthAccessToken}}'}`;

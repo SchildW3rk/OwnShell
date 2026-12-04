@@ -5,15 +5,15 @@ import { cryptoManager } from '../../security/crypto';
 import { logger } from '../../logger';
 import { sshSessionManager } from '../../ssh/session-manager';
 import { sshWorkerManager } from '../../ssh/worker-manager';
-import { loadHostKeyCheck } from '../../ssh/host-key-store';
+import { loadHostKeyCheck, loadHostRoute } from '../../ssh/host-key-store';
 import { safeHandle } from '../safe-ipc';
 import { sshConnectSchema } from '../schemas/ssh';
 import { SSHAuthenticationError, SSHConnectionError, SSHTimeoutError } from '@ownshell/core';
-import type { GetHostById, GetKeyById } from './types';
+import type { GetKeyById } from './types';
 import type { SSHIPCContext } from './context';
 
 export function setupSSHConnectionHandlers(ctx: SSHIPCContext) {
-  const { mainWindow, hostQueries, keyQueries, buildJumpChain, useWorkerThreads } = ctx;
+  const { mainWindow, keyQueries, buildJumpChain, useWorkerThreads } = ctx;
   const USE_WORKER_THREADS = useWorkerThreads;
   /**
    * Connect to SSH server and open shell
@@ -30,8 +30,9 @@ export function setupSSHConnectionHandlers(ctx: SSHIPCContext) {
           throw new SSHConnectionError('App is locked. Please unlock to connect.');
         }
 
-        const host = await hostQueries.getById(hostId);
-        if (!host) throw new SSHConnectionError('SSH host not found');
+        // One snapshot of the host and its jump hosts: the connection and every host key check use it.
+        const route = await loadHostRoute(hostId);
+        const host = route[0];
         const params = {
           hostId,
           hostname: host.hostname,
@@ -58,23 +59,6 @@ export function setupSSHConnectionHandlers(ctx: SSHIPCContext) {
         if (params.jumpHostId) {
           logger.info('Building jump host chain', { jumpHostId: params.jumpHostId });
 
-          // Define functions to fetch host and key data
-          const getHostById: GetHostById = async (id: string) => {
-            const host = await hostQueries.getById(id);
-            if (!host) return null;
-            return {
-              id: host.id,
-              label: host.label,
-              hostname: host.hostname,
-              port: host.port,
-              username: host.username,
-              auth_type: host.auth_type as 'password' | 'key',
-              password_encrypted: host.password_encrypted,
-              key_id: host.key_id,
-              jump_host_id: host.jump_host_id,
-            };
-          };
-
           const getKeyById: GetKeyById = async (id: string) => {
             const key = await keyQueries.getById(id);
             if (!key) return null;
@@ -84,7 +68,7 @@ export function setupSSHConnectionHandlers(ctx: SSHIPCContext) {
             };
           };
 
-          jumpChain = await buildJumpChain(params.jumpHostId, getHostById, getKeyById);
+          jumpChain = await buildJumpChain(route, getKeyById);
 
           logger.info('Jump host chain built', {
             chainLength: jumpChain.length,
@@ -102,7 +86,7 @@ export function setupSSHConnectionHandlers(ctx: SSHIPCContext) {
           passphrase,
           readyTimeout: 20000, // 20 seconds
           keepaliveInterval: 10000, // 10 seconds
-          hostKey: await loadHostKeyCheck(params.hostId),
+          hostKey: loadHostKeyCheck(route),
         };
 
         // Worker Threads path (v1.21.0): Use isolated Worker for SSH connection

@@ -1,4 +1,4 @@
-import type { Kysely } from 'kysely';
+import { sql, type Kysely } from 'kysely';
 import type {
   Database,
   HostUpdate,
@@ -14,6 +14,16 @@ export type HostRouteHop = Pick<
   HostsTable,
   'id' | 'hostname' | 'port' | 'username' | 'jump_host_id'
 >;
+
+/** The route fields of `hosts`, in the order getRoute and claimHostKey compare them. */
+export const toHostRoute = (hosts: HostRouteHop[]): HostRouteHop[] =>
+  hosts.map(({ id, hostname, port, username, jump_host_id }) => ({
+    id,
+    hostname,
+    port,
+    username,
+    jump_host_id,
+  }));
 
 /**
  * Host-related database operations
@@ -47,17 +57,47 @@ export class HostQueries {
   }
 
   async update(id: string, update: HostUpdate): Promise<void> {
-    await this.db.updateTable('hosts').set(update).where('id', '=', id).execute();
+    // A new address means a new host key: the pin is cleared in the same statement, compared
+    // with the row as it is at write time (SET sees the old values).
+    const moves =
+      update.host_key_fingerprint === undefined &&
+      (update.hostname !== undefined || update.port !== undefined);
+    await this.db
+      .updateTable('hosts')
+      .set(
+        moves
+          ? {
+              ...update,
+              host_key_fingerprint: sql<string | null>`CASE WHEN hostname IS ${
+                update.hostname ?? sql.ref('hostname')
+              } AND port IS ${update.port ?? sql.ref('port')} THEN host_key_fingerprint END`,
+            }
+          : update
+      )
+      .where('id', '=', id)
+      .execute();
   }
 
   /** The host followed by its jump hosts as stored now (stops at a loop or a missing host). */
   async getRoute(id: string, db: Kysely<Database> = this.db): Promise<HostRouteHop[]> {
-    const route: HostRouteHop[] = [];
+    return toHostRoute(await this.readRoute(id, db));
+  }
+
+  /**
+   * Full rows of the host and its jump hosts, read in one transaction: one consistent state to
+   * build a connection and its host key checks from.
+   */
+  async getRouteSnapshot(id: string): Promise<HostsTable[]> {
+    return this.db.transaction().execute((trx) => this.readRoute(id, trx));
+  }
+
+  private async readRoute(id: string, db: Kysely<Database>): Promise<HostsTable[]> {
+    const route: HostsTable[] = [];
     let next: string | null = id;
     while (next && !route.some((hop) => hop.id === next)) {
-      const hop: HostRouteHop | undefined = await db
+      const hop: HostsTable | undefined = await db
         .selectFrom('hosts')
-        .select(['id', 'hostname', 'port', 'username', 'jump_host_id'])
+        .selectAll()
         .where('id', '=', next)
         .executeTakeFirst();
       if (!hop) break;

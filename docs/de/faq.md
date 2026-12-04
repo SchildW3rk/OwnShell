@@ -52,7 +52,7 @@ Ja, auch Ketten aus mehreren Jump-Hosts. Siehe [Jump-Hosts](/de/features/ssh#jum
 
 ### Kann ich ssh-agent nutzen?
 
-Nein. Nutze Passwort-Authentifizierung oder importiere deinen privaten Schlüssel unter **Tresor → SSH-Schlüssel**.
+Nicht im eingebauten SSH-Client: Nutze Passwort-Authentifizierung oder importiere deinen privaten Schlüssel unter **Tresor → SSH-Schlüssel**. Das native Terminal startet deinen eigenen `ssh`-Befehl und nutzt dein OpenSSH-Setup, auch ssh-agent.
 
 ### Kann ich Hosts aus einem anderen Tool importieren?
 

@@ -18,8 +18,9 @@ import {
   stdinSecret,
   type DumpConfig,
 } from '../electron/db-explorer/dump/command-builders';
-import { assertSafeSqlDump, SQLFilterTransform, type DumpDialect } from '../electron/db-explorer/dump/sql-filter';
+import { assertSafeSqlDump, SQLFilterTransform, sqlRestoreError, type DumpDialect } from '../electron/db-explorer/dump/sql-filter';
 import { applySqliteScript, SqlImportError, type SqliteHandle } from '../electron/db-explorer/dump/sqlite-runner';
+import { buildClearCommand } from '../electron/db-explorer/dump/clear-command-builder';
 
 async function filter(
   dialect: DumpDialect,
@@ -96,8 +97,8 @@ const PG_DUMP = [
   '',
 ].join('\n');
 
-test('a pg_dump plain dump passes unchanged, apart from stripped lines', async () => {
-  const expected = PG_DUMP.replace(/^(\\restrict|\\unrestrict|ALTER FUNCTION).*\n/gm, '');
+test('a pg_dump plain dump passes unchanged, apart from stripped lines (left empty, so line numbers stay)', async () => {
+  const expected = PG_DUMP.replace(/^(\\restrict|\\unrestrict|ALTER FUNCTION).*$/gm, '');
   for (const size of [1, 7, 4096]) assert.equal(await filter('postgres', PG_DUMP, size), expected);
 
   // Owner changes for any object and pg_dump 17's transaction_timeout go; look-alikes stay.
@@ -107,7 +108,7 @@ test('a pg_dump plain dump passes unchanged, apart from stripped lines', async (
     'ALTER MATERIALIZED VIEW public.m OWNER TO app_owner;',
     'SET transaction_timeout = 0;',
   ].join('\n');
-  assert.equal(await filter('postgres', `${owners}\nSELECT 1;\n`), 'SELECT 1;\n');
+  assert.equal(await filter('postgres', `${owners}\nSELECT 1;\n`), '\n\n\n\nSELECT 1;\n');
   const kept = "ALTER TABLE t ADD COLUMN note text DEFAULT 'OWNER TO x';\nSET transaction_timeout = 5;\n";
   assert.equal(await filter('postgres', kept), kept);
 });
@@ -196,6 +197,60 @@ test('PostgreSQL literals are never rewritten; a backslash right before a quote 
   // A dump that turns standard_conforming_strings off is fine: no literal it may hold is read differently.
   const legacy = "SET standard_conforming_strings = off;\nINSERT INTO t VALUES ('C:\\\\temp');\n";
   assert.equal(await filter('postgres', legacy), legacy);
+});
+
+test('PostgreSQL: a plain literal ending in a backslash passes when the dump declared standard_conforming_strings = on', async () => {
+  const PIN = 'SET standard_conforming_strings = on;';
+  const head = "SET client_encoding = 'UTF8';\nSET standard_conforming_strings = on;\nSELECT pg_catalog.set_config('search_path', '', false);\n";
+  // As pg_dump 17 writes a COMMENT ending in a backslash; the data is unchanged, the setting is
+  // repeated on its own line right before, so psql scans the line with it on.
+  const comment = "COMMENT ON TABLE public.t IS 'C:\\temp\\';\n";
+  assert.equal(await filter('postgres', head + comment), `${head}${PIN}\n${comment}`);
+  const values = "INSERT INTO public.t VALUES (1, 'a\\', 'b\\\\', 'it''s\\''s');\n";
+  assert.equal(await filter('postgres', head + values), `${head}${PIN}\n${values}`);
+  // A literal that started on the statement's first line may go on over more lines.
+  const multi = "COMMENT ON COLUMN public.t.c IS 'line 1\nline 2\\';\nSELECT 1;\n";
+  assert.equal(await filter('postgres', head + multi), `${head}${PIN}\n${multi}`);
+  // Read with the setting on, `\` is data and the quote ends the literal: what follows is code.
+  await assertRejected('postgres', `${head}SELECT 'a\\' ; \\! id ' ;\n`, 4);
+
+  const refused = [
+    // No declaration: the server default decides.
+    "SET x = 1;\nSELECT 'C:\\';\n",
+    // E'' literals depend on the client encoding.
+    `${head}SELECT E'\\\\'' ;\n`,
+    // Turned off (or reset) again, or mentioned anywhere else.
+    `${head}SET standard_conforming_strings = off;\nSELECT 'C:\\';\n`,
+    `${head}RESET ALL;\nSELECT 'C:\\';\n`,
+    `${head}SET standard_conforming_strings = on; SELECT 'C:\\';\n`,
+    // psql scans the next line after the first statement ran, which may have changed the setting.
+    `${head}SELECT set_config('standard_conforming_strings', 'off', false); SELECT 'a\nb\\' ; \\! id ';\n`,
+    `${head}SELECT 1 +\n'a\\';\n`,
+  ];
+  for (const sql of refused) await assertRejected('postgres', sql, undefined, 'db.importBackslashQuote');
+});
+
+test('SQL errors from psql or mysql reach the user with a hint; the log message carries no row data', () => {
+  // psql 17 reading stdin with ON_ERROR_STOP=1 (exit code 3).
+  const psql = 'ERROR:  duplicate key value violates unique constraint "e_pkey"\nDETAIL:  Key (email)=(alice@example.com) already exists.\n';
+  const pgError = sqlRestoreError('postgres', psql, 3);
+  assert.ok(pgError instanceof SqlImportError);
+  assert.equal(pgError.i18nKey, 'db.importSqlErrorPostgres');
+  assert.deepEqual(pgError.i18nParams, { detail: psql.trim() });
+  assert.equal(pgError.message, 'Import stopped by an SQL error (psql, exit code 3)');
+
+  const mysql = "ERROR 1062 (23000) at line 7: Duplicate entry 'alice@example.com' for key 'email'\n";
+  const myError = sqlRestoreError('mysql', mysql, 1);
+  assert.ok(myError instanceof SqlImportError);
+  assert.equal(myError.i18nKey, 'db.importSqlError');
+  assert.equal(myError.message, 'Import stopped by an SQL error (line 7, 1062 23000, exit code 1)');
+  assert.doesNotMatch(pgError.message + myError.message, /alice/);
+
+  // Not an SQL error in the dump (connection, login): the client's text as before.
+  const login = 'psql: error: connection to server failed: FATAL:  password authentication failed';
+  assert.equal(sqlRestoreError('postgres', login, 2).message, login);
+  assert.ok(!(sqlRestoreError('postgres', 'ERROR:  x', 1) instanceof SqlImportError));
+  assert.ok(!(sqlRestoreError('mysql', "ERROR 1045 (28000): Access denied for user 'x'", 1) instanceof SqlImportError));
 });
 
 const MYSQL_DUMP = [
@@ -299,6 +354,37 @@ test('MySQL/MariaDB dumps with client commands are rejected', async () => {
   await assertRejected('mysql', latin1('\xef\xbb\xbfsystem touch /tmp/x\n'), 1);
 });
 
+test('MySQL: a column named sql_mode is no sql_mode change; SET forms and statement tricks still are', async () => {
+  // As mysqldump 8.4 writes a table with such a column (also with --complete-insert).
+  const table = [
+    'DROP TABLE IF EXISTS `settings`;',
+    'CREATE TABLE `settings` (',
+    '  `id` int NOT NULL,',
+    '  `sql_mode` varchar(255) DEFAULT NULL,',
+    '  PRIMARY KEY (`id`)',
+    ') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;',
+    "INSERT INTO `settings` VALUES (1,'ANSI_QUOTES'),(2,NULL);",
+    "INSERT INTO `settings` (`id`, `sql_mode`) VALUES (3,'NO_BACKSLASH_ESCAPES');",
+    "REPLACE INTO settings (id, sql_mode) VALUES (4, 'x');",
+    'ALTER TABLE `settings` ADD COLUMN `old_sql_mode` text;',
+    '',
+  ].join('\n');
+  assert.equal((await filter('mysql', table)).split('\n').slice(1).join('\n'), table);
+
+  const attacks = [
+    'SET `sql_mode` = \'ANSI_QUOTES\';',
+    'SET @@SESSION.sql_mode = \'ANSI_QUOTES\';',
+    'SET LOCAL sql_mode = \'ANSI_QUOTES\';',
+    "/*!99999 INSERT */ SET sql_mode='ANSI_QUOTES';",
+    "/*!40101 INSERT INTO t VALUES (1) */; SET sql_mode='ANSI';",
+    // With another delimiter, the server runs a second statement after a `;`.
+    "DELIMITER ;;\nINSERT INTO t VALUES (1); SET `sql_mode` = 'ANSI_QUOTES';;",
+    "UPDATE t SET sql_mode = 'ANSI';",
+    "CREATE PROCEDURE p() SET sql_mode = 'ANSI_QUOTES';",
+  ];
+  for (const attack of attacks) await assertRejected('mysql', `SELECT 0;\n${attack}\n`);
+});
+
 test('MySQL rows that mention sql_mode or start with a BOM import unchanged', async () => {
   const rows = "INSERT INTO `t` VALUES (1,'SET sql_mode=NO_BACKSLASH_ESCAPES; sql_mode docs'),(2,\"@@sql_mode\"),(3,'LOAD DATA LOCAL');\n";
   assert.equal((await filter('mysql', rows)).split('\n').slice(1).join('\n'), rows);
@@ -354,6 +440,21 @@ test('SQLite import checks the text it executes: a BOM or U+00A0 cannot hide ATT
     assert.throws(() => applySqliteScript(handle, `INSERT INTO t VALUES (1);\uFEFFATTACH DATABASE '${other}' AS o;`), /ATTACH/);
     assert.throws(() => applySqliteScript(handle, `INSERT INTO t VALUES (1);\n\uFEFF\uFEFFattach '${other}' AS o;`), /ATTACH/);
     assert.throws(() => applySqliteScript(handle, `SELECT 1 /* x */\uFEFF;\uFEFFDETACH o;`), /DETACH/);
+    // sqlite3 .dump of an FTS table (3.54); refused on purpose, with its own message.
+    const fts = [
+      '/* WARNING: Script requires that SQLITE_DBCONFIG_DEFENSIVE be disabled */',
+      'PRAGMA foreign_keys=OFF;',
+      'BEGIN TRANSACTION;',
+      "INSERT INTO t VALUES(1);",
+      'PRAGMA writable_schema=ON;',
+      "INSERT INTO sqlite_schema(type,name,tbl_name,rootpage,sql)VALUES('table','docs','docs',0,'CREATE VIRTUAL TABLE docs USING fts5(body)');",
+      'PRAGMA writable_schema=OFF;',
+      'COMMIT;',
+    ].join('\n');
+    assert.throws(
+      () => applySqliteScript(handle, fts),
+      (error: unknown) => error instanceof SqlImportError && error.i18nKey === 'db.importSqliteWritableSchema'
+    );
     // EXPLAIN PRAGMA still applies the pragma while SQLite prepares it.
     assert.throws(() => applySqliteScript(handle, 'EXPLAIN PRAGMA writable_schema=ON;'), /EXPLAIN/);
     assert.equal(fs.existsSync(other), false);
@@ -438,14 +539,22 @@ test('MongoDB passwords never reach a command line: the URI goes into a private 
 test('mysql restores turn off client commands, LOCAL INFILE and reconnects where the client has them', () => {
   const my = mongo({ type: 'mysql', password: 'x' });
   const lockdown = [
+    '--no-defaults',
     '--protocol=TCP',
     '--loose-sandbox',
     '--loose-system-command=0',
     '--local-infile=0',
     '--loose-skip-reconnect',
     '--default-character-set=utf8mb4',
+    '--skip-force',
   ];
   assert.ok(buildRestoreCommand(my, 3306, false).includes(`mysql ${lockdown.join(' ')} `));
+  // No option file may turn force or load-data-local-dir back on, in a container either.
+  const docker = mongo({ type: 'mysql', password: 'x', executionMode: 'docker', dockerContainer: 'db' });
+  assert.match(buildRestoreCommand(docker, 3306, false), /'mysql --no-defaults --protocol=TCP /);
+  assert.deepEqual(buildLocalRestoreCommand(docker).args.slice(0, 5), ['exec', '-i', '-e', 'MYSQL_PWD', 'db']);
+  assert.deepEqual(buildLocalRestoreCommand(docker).args.slice(5, 7), ['mysql', '--no-defaults']);
+  assert.match(buildClearCommand({ type: 'mysql', port: 3306, mode: 'drop', database: 'app' })!, /^mysql --no-defaults /);
   assert.deepEqual(buildLocalRestoreCommand(my).args.slice(0, lockdown.length), lockdown);
 });
 

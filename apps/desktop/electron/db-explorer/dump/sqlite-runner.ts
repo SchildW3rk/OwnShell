@@ -247,6 +247,14 @@ export function applySqliteScript(
     statements.pop();
   }
   const forbidden = statements.find((statement) => FORBIDDEN_STATEMENTS.has(statement.words[0]));
+  // sqlite3's .dump writes virtual tables (FTS, R*Tree) as rows of sqlite_schema under this pragma.
+  if (forbidden && statements.some(({ words }) => words[0] === 'PRAGMA' && words.includes('WRITABLE_SCHEMA'))) {
+    throw new SqlImportError(
+      'Import rejected: PRAGMA writable_schema (sqlite3 .dump of FTS or other virtual tables) is not allowed in a SQL import',
+      'db.importSqliteWritableSchema',
+      {}
+    );
+  }
   if (forbidden) {
     throw new SqlImportError(
       `Import rejected: ${forbidden.words[0]} statements are not allowed in a SQL import`,

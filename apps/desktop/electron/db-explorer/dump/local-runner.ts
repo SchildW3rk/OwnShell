@@ -13,7 +13,7 @@ import {
   type DumpConfig,
 } from './command-builders';
 import { formatBytes } from './format';
-import { SQLFilterTransform } from './sql-filter';
+import { SQLFilterTransform, sqlRestoreError } from './sql-filter';
 import { checkLocalTools } from './tool-checker';
 import type { DumpCommandOptions, ProgressCallback } from './types';
 
@@ -166,11 +166,10 @@ export async function importLocal(
       const MAX_STDERR = 100 * 1024;
       let stderr = '';
       child.stderr.on('data', (data: Buffer) => {
-        const chunk = data.toString();
+        // Not logged: SQL errors can quote row data (see sqlRestoreError).
         if (stderr.length < MAX_STDERR) {
-          stderr += chunk;
+          stderr += data.toString();
         }
-        logger.debug('Import stderr', { chunk: chunk.trim() });
       });
 
       const sqlFilter =
@@ -213,8 +212,8 @@ export async function importLocal(
         logger.info('Import process closed', { code, signal, stderrLength: stderr.length });
 
         if (code !== 0) {
-          logger.error('Import failed', { code, signal, stderr: stderr.slice(0, 1000) });
-          reject(new Error(stderr || `Import failed with exit code ${code}`));
+          logger.error('Import failed', { code, signal });
+          reject(sqlRestoreError(config.type, stderr, code));
           return;
         }
 

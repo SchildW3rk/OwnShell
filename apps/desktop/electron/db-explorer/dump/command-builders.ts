@@ -97,7 +97,7 @@ export function strictPipe(left: string, right: string): string {
  * server asks for one. --loose-skip-reconnect: a new session would drop the filter's sql_mode reset.
  * utf8mb4 pins how the client splits bytes into characters (a GBK/SJIS default from an option
  * file could hide a backslash or quote inside a multibyte character), so it reads the dump the
- * way the filter does. Without --force the client stops at the first SQL error.
+ * way the filter does. --skip-force: the client stops at the first SQL error.
  */
 const MYSQL_CLIENT_LOCKDOWN = [
   '--loose-sandbox',
@@ -105,7 +105,15 @@ const MYSQL_CLIENT_LOCKDOWN = [
   '--local-infile=0',
   '--loose-skip-reconnect',
   '--default-character-set=utf8mb4',
+  '--skip-force',
 ];
+
+/**
+ * Must be the first argument: no option file (~/.my.cnf, /etc/my.cnf, the container's
+ * /etc/mysql/*) may turn force or load-data-local-dir back on or add other options. Everything
+ * the client needs (host, port, user, TLS, CA) is passed explicitly; the password comes from MYSQL_PWD.
+ */
+export const MYSQL_NO_DEFAULTS = '--no-defaults';
 
 /**
  * psql restores stop at the first error (ON_ERROR_STOP=1): the target may just have been cleared,
@@ -288,7 +296,7 @@ export function buildRestoreCommand(config: DumpConfig, port: number, compressed
     }
 
     case 'mysql': {
-      dbCmd = `mysql --protocol=TCP ${MYSQL_CLIENT_LOCKDOWN.join(' ')}${tls.args} -h ${host} -P ${shellQuote(port)} -u ${shellQuote(username || 'root')} ${shellQuote(database || 'mysql')}`;
+      dbCmd = `mysql ${MYSQL_NO_DEFAULTS} --protocol=TCP ${MYSQL_CLIENT_LOCKDOWN.join(' ')}${tls.args} -h ${host} -P ${shellQuote(port)} -u ${shellQuote(username || 'root')} ${shellQuote(database || 'mysql')}`;
       break;
     }
 
@@ -441,6 +449,7 @@ export function buildLocalRestoreCommand(
     case 'mysql':
       baseCommand = 'mysql';
       baseArgs = [
+        MYSQL_NO_DEFAULTS,
         '--protocol=TCP',
         ...MYSQL_CLIENT_LOCKDOWN,
         ...cliTls(config, caPath).args,

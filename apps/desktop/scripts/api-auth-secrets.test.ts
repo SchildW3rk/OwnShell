@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { __testIpcMainHandlers, dialog } from 'electron';
+import { __testIpcMainHandlers, app, dialog } from 'electron';
 import { Kysely, SqliteDialect } from 'kysely';
 import type { Database } from '@ownshell/core';
 import { BackupManager } from '../electron/backup/backup-manager';
@@ -18,7 +18,8 @@ import { prepareForSend, registerApiExecutionHandlers } from '../electron/ipc/ap
 import { createTokenStore, registerApiOAuthHandlers } from '../electron/ipc/api-client/oauth';
 import type { HttpRequestConfig } from '../electron/http/types';
 import { registerApiCollectionHandlers } from '../electron/ipc/api-client/collections';
-import { exportCurl } from '../electron/ipc/api-client/request-context';
+import { confirmSecretVariables, exportCurl } from '../electron/ipc/api-client/request-context';
+import { setupVaultEnvironmentHandlers } from '../electron/ipc/vault/environments';
 import { registerApiRequestHandlers } from '../electron/ipc/api-client/requests';
 import { cryptoManager } from '../electron/security/crypto';
 
@@ -440,12 +441,75 @@ test('vault-backed auth requires a saved reference and origin, and permits path 
   const config = { ...sendConfig(request, null), authType: 'bearer' as const, authConfig, environmentId: 'auth-env' };
   const result = await sentHeaders(db, { ...config, url: 'https://api.test/another-path' });
   assert.equal(result.headers.Authorization, 'Bearer vault-value');
+  assert.match(confirm.mock.calls.at(-1)?.arguments[0].detail ?? '', /"secret".*"auth-env"/);
+  assert.doesNotMatch(confirm.mock.calls.at(-1)?.arguments[0].detail ?? '', /vault-value/);
+  await db.insertInto('vault_environments').values({
+    id: 'alternate-env', name: 'Alternate', project: 'Test', created_at: 1, updated_at: 1, favorite: 0,
+    variables: JSON.stringify([{ key: 'secret', value_encrypted: cryptoManager.encryptData('alternate-value') }]),
+  }).execute();
+  allow = false;
+  await assert.rejects(sentHeaders(db, { ...config, environmentId: 'alternate-env' }), { code: 'AUTH_DESTINATION_CHANGED' });
+  assert.match(confirm.mock.calls.at(-1)?.arguments[0].detail ?? '', /"secret".*"alternate-env"/);
+  allow = true;
+  assert.equal((await sentHeaders(db, { ...config, environmentId: 'alternate-env' })).headers.Authorization, 'Bearer alternate-value');
+  await invoke('api:variables:set', { collectionId: null, variables: [{ key: 'secret', value: 'global-value', enabled: true, secret: true }] });
+  allow = false;
+  await assert.rejects(sentHeaders(db, { ...config, environmentId: null }), { code: 'AUTH_DESTINATION_CHANGED' });
+  assert.match(confirm.mock.calls.at(-1)?.arguments[0].detail ?? '', /Global variables.*"secret"/);
+  allow = true;
   await assert.rejects(sentHeaders(db, { ...config, url: 'https://different.test/another-path' }), { code: 'AUTH_DESTINATION_CHANGED' });
   await assert.rejects(sentHeaders(db, { ...config, requestId: null }), { code: 'AUTH_DESTINATION_CHANGED' });
   allow = false;
   await assert.rejects(invoke('api:requests:update', request.id, { url: 'https://different.test/data' }), {
     code: 'AUTH_DESTINATION_CHANGED',
   });
+});
+
+test('vault base URLs resolve without prompting, and credential URLs stay protected', async (t) => {
+  const { db, invoke } = await setup();
+  t.after(() => db.destroy());
+  const confirm = t.mock.method(dialog, 'showMessageBox', async () => ({ response: 0 }));
+  await db.insertInto('vault_environments').values([
+    {
+      id: 'plain-env', name: 'Plain', project: 'Test', created_at: 1, updated_at: 1, favorite: 0,
+      variables: JSON.stringify([{ key: 'BASE_URL', value_encrypted: cryptoManager.encryptData('https://api.test/v1') }]),
+    },
+    {
+      id: 'private-env', name: 'Private', project: 'Test', created_at: 1, updated_at: 1, favorite: 0,
+      variables: JSON.stringify([{ key: 'BASE_URL', value_encrypted: cryptoManager.encryptData('https://user:pass@api.test') }]),
+    },
+  ]).execute();
+  const request = await invoke('api:requests:create', { name: 'Plain URL', url: '{{BASE_URL}}/items' });
+  const config = { ...sendConfig(request, null), url: '{{BASE_URL}}/items', environmentId: 'plain-env' };
+  assert.equal((await sentHeaders(db, config)).url, 'https://api.test/v1/items');
+  await assert.rejects(sentHeaders(db, { ...config, environmentId: 'private-env' }), { code: 'AUTH_DESTINATION_CHANGED' });
+  assert.equal(confirm.mock.callCount(), 0);
+  assert.match(await exportCurl(db, config, true), /\{\{BASE_URL\}\}/);
+});
+
+test('vault display IPC requires unlock and deliberately returns plaintext for display', async (t) => {
+  const { db, invoke } = await setup();
+  t.after(() => db.destroy());
+  setupVaultEnvironmentHandlers(db);
+  const env = await invoke('vault:environments:create', {
+    name: 'Display', project: 'Test', description: null, host_id: null, default_remote_path: null,
+    variables: [{ key: 'TEST', value: 'fixture' }],
+  });
+  assert.doesNotMatch(JSON.stringify(env), /fixture/);
+  assert.deepEqual(await invoke('vault:environments:decrypt-variables', env.id), [{ key: 'TEST', value: 'fixture' }]);
+  cryptoManager.lock();
+  await assert.rejects(invoke('vault:environments:decrypt-variables', env.id), /locked/);
+});
+
+test('API secret confirmation follows the native system language', async (t) => {
+  const { db } = await setup();
+  t.after(() => db.destroy());
+  t.mock.method(app, 'getPreferredSystemLanguages', () => ['de-AT']);
+  const confirm = t.mock.method(dialog, 'showMessageBox', async () => ({ response: 1 }));
+  await confirmSecretVariables(db, {} as HttpRequestConfig, [new URL('https://api.test')], [
+    { name: 'TOKEN', scope: 'environment', scopeId: 'environment-id' },
+  ]);
+  assert.match(confirm.mock.calls[0].arguments[0].detail, /Tresor-Umgebung|Vault-Umgebung/);
 });
 
 test('an OAuth vault variable uses the exact saved token endpoint', async (t) => {
@@ -473,6 +537,19 @@ test('an OAuth vault variable uses the exact saved token endpoint', async (t) =>
   }), { ok: true });
   assert.equal(fetch.mock.callCount(), 1);
   assert.equal(String(fetch.mock.calls[0].arguments[0]), authConfig.tokenUrl);
+  await assert.rejects(sentHeaders(db, { ...config, url: 'https://other.test/data' }), {
+    code: 'AUTH_DESTINATION_CHANGED',
+  });
+  assert.equal(fetch.mock.callCount(), 1);
+
+  await db.insertInto('vault_environments').values({
+    id: 'alternate-env', name: 'Alternate', project: 'Test', created_at: 1, updated_at: 1, favorite: 0,
+    variables: JSON.stringify([{ key: 'secret', value_encrypted: cryptoManager.encryptData('alternate-value') }]),
+  }).execute();
+  fetch.mock.mockImplementation(async () => new Response(JSON.stringify({ access_token: 'alternate-token' })));
+  const result = await sentHeaders(db, { ...config, environmentId: 'alternate-env' });
+  assert.equal(result.headers.Authorization, 'Bearer alternate-token');
+  assert.equal(fetch.mock.callCount(), 2);
 });
 
 test('saved variables outside Auth require native approval in each send path and never resolve in curl', async (t) => {

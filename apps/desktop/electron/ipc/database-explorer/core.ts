@@ -28,6 +28,8 @@ export function setupDBExplorerCoreHandlers(ctx: DBExplorerHandlerContext) {
           sshSessionId: params.sshSessionId,
         });
 
+        // Before the read: connect() refuses if the profile changes after this point.
+        const revision = dbConnectionManager.configRevision(params.configId);
         // Get stored connection config
         const stored = await dbConnectionQueries.getById(params.configId);
         if (!stored) {
@@ -76,7 +78,7 @@ export function setupDBExplorerCoreHandlers(ctx: DBExplorerHandlerContext) {
         }
 
         // Connect
-        const connectionId = await dbConnectionManager.connect(config, params.sshSessionId);
+        const connectionId = await dbConnectionManager.connect(config, params.sshSessionId, revision);
 
         return { success: true, connectionId };
       } catch (error) {

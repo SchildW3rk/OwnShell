@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import type { BrowserWindow } from 'electron';
 import { __testIpcMainHandlers } from 'electron';
-import { setupDBConnectionHandlers } from '../electron/ipc/database-explorer/connections';
+import { Kysely, SqliteDialect } from 'kysely';
+import type { Database } from '@ownshell/core';
+import { runIncrementalMigrations } from '../electron/db/incremental-migrations';
+import { migrateLegacyConnectionUris, setupDBConnectionHandlers } from '../electron/ipc/database-explorer/connections';
+import { setupDBExplorerCoreHandlers } from '../electron/ipc/database-explorer/core';
 import type { DBExplorerHandlerContext } from '../electron/ipc/database-explorer/context';
 import { dbConnectionManager } from '../electron/db-explorer/connection-manager';
 import { cryptoManager } from '../electron/security/crypto';
@@ -36,6 +43,15 @@ test('changing a live profile to read-only ends its open sessions; cosmetic edit
   assert.deepEqual(await update('p1', { name: 'Production', color: '#f00', host: 'db.test' }), { success: true });
   assert.doesNotThrow(() => dbConnectionManager.assertWritable('s1'));
 
+  // Dumps run with the profile's execution mode, so changing it ends the session too.
+  assert.deepEqual(await update('p2', { executionMode: 'docker', dockerContainer: 'pg' }), { success: true });
+  assert.throws(() => dbConnectionManager.assertWritable('s2'), { code: 'CONNECTION_NOT_FOUND' });
+  live.set('s2', {
+    id: 's2', configId: 'p2', type: 'postgres', readOnly: false, status: 'connected',
+    adapter: { disconnect: async () => undefined, isConnected: () => true },
+  });
+  sent.length = 0;
+
   assert.deepEqual(await update('p1', { readOnly: true }), { success: true });
   assert.throws(() => dbConnectionManager.assertWritable('s1'), { code: 'CONNECTION_NOT_FOUND' });
   assert.deepEqual(sent.map(({ connectionId, status }) => [connectionId, status]), [['s1', 'disconnected']]);
@@ -46,4 +62,143 @@ test('changing a live profile to read-only ends its open sessions; cosmetic edit
   assert.deepEqual(await update('p2', { password: 'changed' }), { success: true });
   assert.throws(() => dbConnectionManager.assertWritable('s2'), { code: 'CONNECTION_NOT_FOUND' });
   live.clear();
+});
+
+function createTestDb(): Kysely<Database> {
+  const sqlite = new DatabaseSync(':memory:');
+  const initSource = readFileSync(path.join(__dirname, '../electron/db/init.ts'), 'utf8');
+  const inline = /function getInlineMigration\(\): string \{\s*return `([\s\S]*?)`;/.exec(initSource);
+  assert.ok(inline, 'inline migration not found in init.ts');
+  sqlite.exec(inline[1].replace(/\$\{Date\.now\(\)\}/g, String(Date.now())));
+  runIncrementalMigrations(sqlite as never);
+  return new Kysely<Database>({
+    dialect: new SqliteDialect({
+      database: {
+        close: () => sqlite.close(),
+        prepare(sql: string) {
+          const statement = sqlite.prepare(sql);
+          return {
+            reader: statement.columns().length > 0,
+            all: (params: ReadonlyArray<unknown>) => statement.all(...(params as never[])),
+            run: (params: ReadonlyArray<unknown>) => statement.run(...(params as never[])),
+            iterate: (params: ReadonlyArray<unknown>) => statement.iterate(...(params as never[])),
+          };
+        },
+      },
+    }),
+  });
+}
+
+test('unlock moves secrets out of connection strings saved by older versions, once', async (t) => {
+  t.mock.method(cryptoManager, 'isUnlocked', () => true);
+  t.mock.method(cryptoManager, 'encryptData', (value: string) => `enc:${value}`);
+  const db = createTestDb();
+  const row = (id: string, connection_uri: string, extra: Record<string, unknown> = {}) => ({
+    id, name: `Profile ${id}`, type: 'mongodb', connection_uri, connection_mode: 'local',
+    created_at: 1, updated_at: 1, ...extra,
+  });
+  await db.insertInto('db_connections').values([
+    // Multi-host: the old WHATWG parser could not split it.
+    row('a', 'mongodb://alice:s%40cret@h1:27017,h2:27017/app?replicaSet=rs0'),
+    row('b', 'mongodb://bob:uri-pass@h1/app', { username: 'bob', password_encrypted: 'enc:kept' }),
+    row('c', 'mongodb://h1/app?proxyHost=p&proxyPassword=pp&authMechanismProperties=AWS_SESSION_TOKEN:tok'),
+    row('d', 'mongodb://u:p4ss@'),
+    row('e', 'mongodb://h1/app?replicaSet=rs0'),
+  ] as never).execute();
+
+  assert.deepEqual(await migrateLegacyConnectionUris(db), ['Profile c', 'Profile d']);
+  const rows = Object.fromEntries(
+    (await db.selectFrom('db_connections').selectAll().execute()).map((r) => [r.id, r])
+  );
+  assert.equal(rows.a.connection_uri, 'mongodb://h1:27017,h2:27017/app?replicaSet=rs0');
+  assert.equal(rows.a.username, 'alice');
+  assert.equal(rows.a.password_encrypted, 'enc:s@cret');
+  // A stored password wins over the one in the string; the string is stripped anyway.
+  assert.equal(rows.b.connection_uri, 'mongodb://h1/app');
+  assert.equal(rows.b.password_encrypted, 'enc:kept');
+  assert.equal(rows.c.connection_uri, 'mongodb://h1/app?proxyHost=p');
+  assert.equal(rows.d.connection_uri, null);
+  assert.equal(rows.e.connection_uri, 'mongodb://h1/app?replicaSet=rs0');
+  assert.doesNotMatch(JSON.stringify(Object.values(rows).map((r) => r.connection_uri)), /cret|uri-pass|p4ss|proxyPassword|tok/);
+
+  // Idempotent: nothing left to do, so no second notice.
+  assert.deepEqual(await migrateLegacyConnectionUris(db), []);
+  assert.deepEqual(
+    (await db.selectFrom('db_connections').select('updated_at').execute()).map((r) => r.updated_at),
+    [1, 1, 1, 1, 1]
+  );
+});
+
+test('the renderer never gets a password or secret option from a stored connection string', async () => {
+  const stored = {
+    id: 'm1', name: 'Mongo', type: 'mongodb', ssl_ca_encrypted: 'enc:ca',
+    connection_uri: 'mongodb://u:p4ss@h1,h2/app?proxyPassword=pp&replicaSet=rs0',
+  };
+  setupDBConnectionHandlers({
+    dbConnectionQueries: { getAll: async () => [stored], getById: async () => stored },
+  } as unknown as DBExplorerHandlerContext);
+  const call = (channel: string, ...args: unknown[]) => __testIpcMainHandlers.get(channel)(event, ...args);
+  const { connections: [listed] } = await call('db:dbconnections:get-all');
+  const { connection: single } = await call('db:dbconnections:get-by-id', 'm1');
+  for (const connection of [listed, single]) {
+    assert.equal(connection.connection_uri, 'mongodb://h1,h2/app?replicaSet=rs0');
+    assert.equal(connection.ssl_ca_encrypted, undefined);
+  }
+  stored.connection_uri = 'mongodb://u:p4ss@';
+  assert.equal((await call('db:dbconnections:get-by-id', 'm1')).connection.connection_uri, null);
+});
+
+test('a connect that read the profile before a change refuses to register its adapter', async (t) => {
+  t.mock.method(cryptoManager, 'decryptData', (value: string) => value);
+  const rows: Record<string, Record<string, unknown>> = {
+    p9: { id: 'p9', name: 'Race', type: 'postgres', host: 'old.test', port: 5432, read_only: 0, connection_mode: 'local' },
+  };
+  let releaseRead: () => void = () => undefined;
+  let delayRead = false;
+  const ctx = {
+    dbConnectionQueries: {
+      getById: async (id: string) => {
+        const snapshot = { ...rows[id] };
+        // Injected delay: the connect read finishes after the update below.
+        if (delayRead) await new Promise<void>((resolve) => { releaseRead = resolve; });
+        return snapshot;
+      },
+      update: async (id: string, patch: Record<string, unknown>) => Object.assign(rows[id], patch),
+    },
+  } as unknown as DBExplorerHandlerContext;
+  setupDBConnectionHandlers(ctx);
+  setupDBExplorerCoreHandlers(ctx);
+  const call = (channel: string, ...args: unknown[]) => __testIpcMainHandlers.get(channel)(event, ...args);
+
+  const hosts: unknown[] = [];
+  let closed = 0;
+  t.mock.method(dbConnectionManager as never, 'createAdapterForConnection', async (config: { host: string }) => {
+    hosts.push(config.host);
+    return {
+      connect: async () => undefined,
+      testConnection: async () => true,
+      disconnect: async () => { closed += 1; },
+      isConnected: () => true,
+    };
+  });
+  const live = (dbConnectionManager as unknown as { connections: Map<string, unknown> }).connections;
+
+  delayRead = true;
+  const racing = call('dbexplorer:connect', { configId: 'p9' });
+  await new Promise((resolve) => setImmediate(resolve));
+  delayRead = false;
+  assert.deepEqual(await call('db:dbconnections:update', 'p9', { host: 'new.test' }), { success: true });
+  releaseRead();
+  const result = await racing;
+  assert.equal(result.success, false);
+  assert.equal(result.code, 'PROFILE_CHANGED');
+  assert.deepEqual(hosts, ['old.test']);
+  assert.equal(closed, 1, 'the adapter opened with the old settings is closed');
+  assert.equal(live.size, 0);
+
+  // Without a concurrent change the next connect uses the new settings.
+  const next = await call('dbexplorer:connect', { configId: 'p9' });
+  assert.equal(next.success, true);
+  assert.deepEqual(hosts, ['old.test', 'new.test']);
+  await dbConnectionManager.disconnect(next.connectionId);
 });
