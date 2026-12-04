@@ -14,7 +14,7 @@ import { addHost, createDb, master, uuid } from './team-test-helpers';
 async function startHub() {
   const dir = mkdtempSync(path.join(tmpdir(), 'ownshell-hub-'));
   const tls = loadCertificate(dir);
-  const hub = createHub({ dataDir: dir, name: 'test hub', port: 0, tls });
+  const hub = createHub({ dataDir: dir, name: 'test hub', port: 0, addresses: ['127.0.0.1', 'localhost'], tls });
   await new Promise<void>((resolve) => hub.server.listen(0, '127.0.0.1', resolve));
   const url = `https://127.0.0.1:${(hub.server.address() as AddressInfo).port}`;
   const stop = () => {
@@ -41,6 +41,10 @@ test('team server: owner, approval, read-only, write, conflict copy, removal wit
     await assert.rejects(claimHub(b.db, b.crypto, { url: hub.url, fp: hub.fp, setupCode: hub.setupCode, teamName: 'Mine' }), /team:claimed/);
 
     const invite = (await hubMembers(a.db, a.crypto, id)).invite;
+    assert.match(invite, /&alt=localhost$/, 'the invite carries the other addresses of the server');
+    // Away from the office: the first address does not answer, the second one (e.g. VPN) does.
+    const away = invite.replace('127.0.0.1', '192.0.2.1');
+    assert.equal((await probeHub(away)).url, hub.url.replace('127.0.0.1', 'localhost'));
     const probe = await probeHub(invite);
     assert.equal(probe.info.claimed, true);
     assert.equal(probe.info.teamName, 'Ops');

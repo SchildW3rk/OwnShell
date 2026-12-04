@@ -347,13 +347,23 @@ export function joinCode(device: { sign: string; box: string }, certFingerprint:
 // ---------------------------------------------------------------------------------------
 // Invite links: ownshell-team://host:port?fp=<certificate sha256>
 
-export function inviteLink(url: string, certFingerprint: string): string {
+/** Invite for other devices: the address, more addresses of the same server (e.g. its VPN address) and the certificate. */
+export function inviteLink(url: string, certFingerprint: string, alternatives: string[] = []): string {
   const { host } = new URL(url);
-  return `ownshell-team://${host}?fp=${certFingerprint}`;
+  const alt = alternatives.map((u) => new URL(u).hostname).join(',');
+  return `ownshell-team://${host}?fp=${certFingerprint}${alt ? `&alt=${alt}` : ''}`;
+}
+
+const hostPattern = /^[A-Za-z0-9.-]{1,253}$/;
+
+/** Other addresses of the same server as URLs with its port, without the one already used. */
+export function alternativeUrls(url: string, addresses: string[] | undefined): string[] {
+  const { hostname, port } = new URL(url);
+  return [...new Set(addresses ?? [])].filter((a) => hostPattern.test(a) && a !== hostname).slice(0, 8).map((a) => `https://${a}:${port || DEFAULT_PORT}`);
 }
 
 /** Accepts an invite link, https://host:port or host[:port]. */
-export function parseInvite(text: string): { url: string; fp: string | null } | null {
+export function parseInvite(text: string): { url: string; fp: string | null; alternatives: string[] } | null {
   const raw = text.trim();
   if (!raw || raw.length > 500) return null;
   try {
@@ -361,7 +371,8 @@ export function parseInvite(text: string): { url: string; fp: string | null } | 
     if (parsed.protocol !== 'https:' || !parsed.hostname || parsed.username || parsed.password) return null;
     const fp = parsed.searchParams.get('fp');
     if (fp !== null && !/^[A-Za-z0-9_-]{43}$/.test(fp)) return null;
-    return { url: `https://${parsed.hostname.includes(':') && !parsed.hostname.startsWith('[') ? `[${parsed.hostname}]` : parsed.hostname}:${parsed.port || DEFAULT_PORT}`, fp };
+    const url = `https://${parsed.hostname.includes(':') && !parsed.hostname.startsWith('[') ? `[${parsed.hostname}]` : parsed.hostname}:${parsed.port || DEFAULT_PORT}`;
+    return { url, fp, alternatives: alternativeUrls(url, parsed.searchParams.get('alt')?.split(',')) };
   } catch {
     return null;
   }
@@ -377,6 +388,7 @@ export const infoSchema = z.object({
   org: uuid.nullable(),
   root: key32.nullable(),
   teamName: z.string().max(100).nullable(),
+  addresses: z.array(z.string().max(253)).max(8).optional(), // every address of this server, e.g. LAN and VPN
 });
 export type HubInfo = z.infer<typeof infoSchema>;
 
@@ -402,6 +414,7 @@ export const syncResponseSchema = z.object({
   policy: signedPolicySchema,
   items: z.array(wireItemSchema).max(MAX_ITEMS),
   requests: z.array(joinRequestSchema).max(MAX_PENDING),
+  addresses: z.array(z.string().max(253)).max(8).optional(),
 });
 export type SyncResponse = z.infer<typeof syncResponseSchema>;
 

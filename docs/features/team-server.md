@@ -38,7 +38,7 @@ docker compose exec wireguard /app/show-peer phone
 
 - `VPN_HOST` is the public address or name of the machine; forward UDP port **51820** to it in your router. Without `VPN_HOST`, the public IP is detected.
 - The second command shows a **QR code**. Scan it with the WireGuard app on the phone or laptop. `VPN_PEERS` (default `phone,laptop`) sets which devices get a configuration; `show-peer laptop` shows the next one.
-- Over the VPN the team server is at **10.13.13.1**: in OwnShell, enter `10.13.13.1` under **Connect by address or invite link**. Only that address goes through the tunnel; the rest of the device's traffic does not.
+- Over the VPN the team server is at **10.13.13.1**. The invite link and QR code contain this address too, so a device that is away from the office uses it on its own. Only that address goes through the tunnel; the rest of the device's traffic does not.
 - The VPN keys live in the Docker volume `ownshell-vpn`.
 
 ## Set up the team

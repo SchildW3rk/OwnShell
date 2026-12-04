@@ -97,7 +97,7 @@ export function openStore(file: string) {
 
 // ---------------------------------------------------------------------------------------
 
-export function createHub(options: { dataDir: string; name: string; port: number; address?: string | null; tls: { key: string; cert: string; fp: string } }) {
+export function createHub(options: { dataDir: string; name: string; port: number; address?: string | null; addresses?: string[]; tls: { key: string; cert: string; fp: string } }) {
   const store = openStore(path.join(options.dataDir, 'hub.db'));
   const { db } = store;
   const fp = options.tls.fp;
@@ -120,7 +120,7 @@ export function createHub(options: { dataDir: string; name: string; port: number
 
   const info = (): HubInfo => {
     const p = policy();
-    return { ownshellHub: 1, name: options.name, claimed: !!p, org: p?.org ?? null, root: p?.root ?? null, teamName: p?.name ?? null };
+    return { ownshellHub: 1, name: options.name, claimed: !!p, org: p?.org ?? null, root: p?.root ?? null, teamName: p?.name ?? null, addresses: options.addresses };
   };
 
   /** Verifies the request signature; returns the member, pending or removed device that sent it. */
@@ -193,7 +193,7 @@ export function createHub(options: { dataDir: string; name: string; port: number
       ? (db.prepare('SELECT body FROM requests WHERE created_at >= ? ORDER BY created_at').all(Date.now() - PENDING_TTL_MS) as Array<{ body: string }>).map((r) => JSON.parse(r.body) as JoinRequest)
       : [];
     const items = currentItems().map((row) => ({ ...(JSON.parse(row.body) as WireItem), rev: String(row.rev) }));
-    return { policy: signedPolicy()!, items, requests };
+    return { policy: signedPolicy()!, items, requests, addresses: options.addresses };
   }
 
   function putItem(member: Member, body: string) {

@@ -23,6 +23,7 @@ export interface HubEndpoint {
   url: string; // https://host:port
   cert: string; // PEM of the pinned certificate
   fp: string; // sha256 of the certificate, base64url
+  alternatives?: string[]; // other addresses of the same server, e.g. its VPN address
 }
 
 export interface DeviceAuth {
@@ -62,8 +63,57 @@ export function fetchCertificate(url: string): Promise<{ cert: string; fp: strin
   });
 }
 
-/** Status 409 'conflict' and 403 'forbidden' are returned to the caller; other errors throw team:<code>. */
-export function hubRequest<T>(
+function reachable(url: string, timeoutMs = 3000): Promise<void> {
+  const { host, port } = target(url);
+  return new Promise((resolve, reject) => {
+    const socket = net.connect({ host, port, timeout: timeoutMs }, () => {
+      socket.destroy();
+      resolve();
+    });
+    socket.on('error', reject);
+    socket.on('timeout', () => {
+      socket.destroy();
+      reject(new Error('timeout'));
+    });
+  });
+}
+
+// Address that answered last per server (by certificate), e.g. the VPN address while away.
+const lastWorking = new Map<string, string>();
+
+async function pickUrl(endpoint: HubEndpoint): Promise<string> {
+  const urls = [endpoint.url, ...(endpoint.alternatives ?? [])];
+  if (urls.length === 1) return endpoint.url;
+  const known = lastWorking.get(endpoint.fp);
+  if (known && urls.includes(known)) return known;
+  const url = await Promise.any(urls.map((u) => reachable(u).then(() => u))).catch(() => endpoint.url);
+  lastWorking.set(endpoint.fp, url);
+  return url;
+}
+
+/**
+ * Status 409 'conflict' and 403 'forbidden' are returned to the caller; other errors throw team:<code>.
+ * Any address of the server is fine: the certificate is pinned, not the address.
+ */
+export async function hubRequest<T>(
+  endpoint: HubEndpoint,
+  method: 'GET' | 'POST' | 'PUT',
+  path: string,
+  options: { body?: unknown; auth?: DeviceAuth; headers?: (body: string) => Record<string, string> } = {}
+): Promise<T> {
+  const url = await pickUrl(endpoint);
+  try {
+    return await requestAt<T>({ ...endpoint, url }, method, path, options);
+  } catch (error) {
+    if ((error as Error).message !== 'team:unreachable' || !endpoint.alternatives?.length) throw error;
+    lastWorking.delete(endpoint.fp); // the network changed: look again
+    const next = await pickUrl(endpoint);
+    if (next === url) throw error;
+    return requestAt<T>({ ...endpoint, url: next }, method, path, options);
+  }
+}
+
+function requestAt<T>(
   endpoint: HubEndpoint,
   method: 'GET' | 'POST' | 'PUT',
   path: string,

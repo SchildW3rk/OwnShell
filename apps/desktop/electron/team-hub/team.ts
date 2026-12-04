@@ -12,6 +12,7 @@ import {
   KINDS,
   MAX_MEMBERS,
   allows,
+  alternativeUrls,
   checkItem,
   claimProof,
   infoSchema,
@@ -48,6 +49,7 @@ import { fetchCertificate, hubRequest, type HubEndpoint } from './client';
 
 export interface HubConfig {
   url: string;
+  alternatives?: string[]; // other addresses of the server, e.g. its VPN address
   cert: string;
   fp: string;
   org: string;
@@ -77,7 +79,7 @@ const contentSchema = z.object({
   fields: z.unknown(),
 });
 
-const endpoint = (cfg: HubConfig): HubEndpoint => ({ url: cfg.url, cert: cfg.cert, fp: cfg.fp });
+const endpoint = (cfg: HubConfig): HubEndpoint => ({ url: cfg.url, cert: cfg.cert, fp: cfg.fp, alternatives: cfg.alternatives });
 const auth = (cfg: HubConfig) => ({ device: cfg.device, sign: cfg.sign });
 const emptyResult = (status: HubConfig['status']): HubSyncResult => ({
   received: 0, sent: 0, deleted: 0, ignoredFiles: 0, issues: [], conflicts: 0, status, requests: 0,
@@ -114,10 +116,18 @@ async function pinned(url: string, fp: string): Promise<HubEndpoint> {
 export async function probeHub(address: string) {
   const invite = parseInvite(address);
   if (!invite) throw new Error('team:bad-address');
-  const seen = await fetchCertificate(invite.url);
-  if (invite.fp && invite.fp !== seen.fp) throw new Error('team:wrong-server');
-  const info = infoSchema.parse(await hubRequest({ url: invite.url, cert: seen.cert, fp: seen.fp }, 'GET', '/v1/info'));
-  return { url: invite.url, fp: seen.fp, info };
+  // Away from the office the first address may not answer, but the VPN address in the invite does.
+  const urls = invite.fp ? [invite.url, ...invite.alternatives] : [invite.url];
+  const attempt = async (u: string) => {
+    const cert = await fetchCertificate(u);
+    if (invite.fp && invite.fp !== cert.fp) throw new Error('team:wrong-server');
+    return { url: u, seen: cert };
+  };
+  const { url, seen } = await Promise.any(urls.map(attempt)).catch((error: AggregateError) => {
+    throw error.errors[0] as Error;
+  });
+  const info = infoSchema.parse(await hubRequest({ url, cert: seen.cert, fp: seen.fp }, 'GET', '/v1/info'));
+  return { url, fp: seen.fp, info };
 }
 
 async function existingTeam(db: Kysely<Database>, crypto: MasterCrypto, org: string): Promise<void> {
@@ -153,8 +163,9 @@ export async function claimHub(
     body: { policy: signPolicy(root, policy) },
     headers: (body) => ({ 'x-ownshell-proof': claimProof(input.setupCode, ep.fp, body) }),
   });
+  const info = infoSchema.parse(await hubRequest(ep, 'GET', '/v1/info'));
   const cfg: HubConfig = {
-    ...ep, org, root: root.pub, device, deviceName, sign, box, rootKey: root, hashKey: randomBytes(32).toString('base64url'),
+    ...ep, alternatives: alternativeUrls(ep.url, info.addresses), org, root: root.pub, device, deviceName, sign, box, rootKey: root, hashKey: randomBytes(32).toString('base64url'),
     policyVersion: 1, status: 'member', permission: 'admin', joinCode: '',
   };
   await insertTeam(db, crypto, input.teamName, cfg);
@@ -179,7 +190,7 @@ export async function joinHub(
   await hubRequest(ep, 'POST', '/v1/join', { body: { device, name: deviceName, sign: sign.pub, box: box.pub } });
   const code = joinCode({ sign: sign.pub, box: box.pub }, ep.fp, info.root, info.org);
   const cfg: HubConfig = {
-    ...ep, org: info.org, root: info.root, device, deviceName, sign, box, hashKey: randomBytes(32).toString('base64url'),
+    ...ep, alternatives: alternativeUrls(ep.url, info.addresses), org: info.org, root: info.root, device, deviceName, sign, box, hashKey: randomBytes(32).toString('base64url'),
     policyVersion: 0, status: 'pending', permission: null, joinCode: code,
   };
   await insertTeam(db, crypto, info.teamName ?? info.name, cfg);
@@ -303,6 +314,7 @@ async function syncOnce(db: Kysely<Database>, crypto: MasterCrypto, teamId: stri
   });
   cfg.policyVersion = policy.version;
   cfg.permission = me.permission;
+  if (response.addresses) cfg.alternatives = alternativeUrls(cfg.url, response.addresses);
   await saveConfig(db, crypto, teamId, cfg, { name: policy.name });
   return { ...result, status: 'member', requests: response.requests.length };
 }
@@ -338,7 +350,7 @@ export function hubMembers(db: Kysely<Database>, crypto: MasterCrypto, teamId: s
     const { cfg, policy, response } = session;
     return {
       isAdmin: !!cfg.rootKey,
-      invite: inviteLink(cfg.url, cfg.fp),
+      invite: inviteLink(cfg.url, cfg.fp, cfg.alternatives),
       hasRecovery: !!cfg.hasRecovery,
       members: policy.members.filter((m) => !m.recovery).map((m) => ({ device: m.device, name: m.name, permission: m.permission, self: m.device === cfg.device })),
       requests: cfg.rootKey ? response.requests.map((r) => ({ device: r.device, name: r.name, code: joinCode(r, cfg.fp, cfg.root, cfg.org) })) : [],
@@ -494,7 +506,7 @@ export async function restoreHub(
   };
   await hubRequest(ep, 'POST', '/v1/policy', { body: { policy: signPolicy(rootKey, next) }, auth: recovery });
   const cfg: HubConfig = {
-    ...ep, org: policy.org, root: policy.root, device, deviceName, sign, box, rootKey, hasRecovery: true,
+    ...ep, alternatives: alternativeUrls(ep.url, info.addresses), org: policy.org, root: policy.root, device, deviceName, sign, box, rootKey, hasRecovery: true,
     hashKey: randomBytes(32).toString('base64url'), policyVersion: next.version, status: 'member', permission: 'admin', joinCode: '',
   };
   await insertTeam(db, crypto, policy.name, cfg);
