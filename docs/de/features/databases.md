@@ -29,8 +29,9 @@ Wähle einen gespeicherten SSH-Host, und OwnShell leitet einen lokalen Port auf 
 
 Schalte **Read-only** pro Verbindung ein, um Produktivdaten zu schützen:
 
-- **SQL**: Die Datenbank setzt es durch. PostgreSQL führt jede Abfrage als einzelne Anweisung in einer Read-only-Transaktion aus; MySQL und MariaDB setzen Session und Transaktion auf read-only und nehmen jeweils nur eine Anweisung an; SQLite-Dateien werden schreibgeschützt geöffnet. Zusätzlich läuft nur eine einzelne `SELECT`-, `WITH`-, `SHOW`-, `DESCRIBE`- oder `EXPLAIN`-Anweisung, ohne schreibende Schlüsselwörter oder Funktionen, die Dateien schreiben oder Servereinstellungen ändern (etwa `INTO OUTFILE`, `LOAD_FILE` oder `set_config`).
-- Zeilen bearbeiten, einfügen und löschen, Schemaänderungen und Importe sind blockiert.
+- **SQL** (Abfrage-Editor): Die Datenbank setzt es durch. PostgreSQL führt jede Abfrage als einzelne Anweisung in einer Read-only-Transaktion aus; MySQL und MariaDB setzen Session und Transaktion auf read-only und nehmen jeweils nur eine Anweisung an; SQLite-Dateien werden schreibgeschützt geöffnet. Zusätzlich läuft nur eine einzelne `SELECT`-, `WITH`-, `SHOW`-, `DESCRIBE`- oder `EXPLAIN`-Anweisung, ohne schreibende Schlüsselwörter oder Funktionen, die Dateien schreiben oder Servereinstellungen ändern (etwa `INTO OUTFILE`, `LOAD_FILE` oder `set_config`).
+- Zeilen bearbeiten, einfügen und löschen, Schemaänderungen und Importe sind blockiert, und die Kommandozeilen-Shell der Datenbank lässt sich nicht öffnen.
+- Den stärksten Schutz bietet ein Datenbank-Benutzer, der nur Leserechte hat; nutze einen solchen für Produktionsdaten.
 - **MongoDB**: Schreibvorgänge auf Dokumente und Collections sind blockiert; Aggregationen mit `$out` oder `$merge` sind blockiert.
 - **Redis**: Alle Schreiboperationen sind blockiert.
 - Exporte funktionieren weiterhin.
