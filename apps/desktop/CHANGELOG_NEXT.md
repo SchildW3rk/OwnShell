@@ -1,3 +1,34 @@
+## OwnShell 2.2.1
+
+Security release. An independent review found 21 issues; all are fixed. Details: [Security](https://ownshell.app/docs/advanced/security).
+
+### Database imports
+- Importing a `.sql` file can no longer run commands on your Mac, in a container or on the server you restore to. PostgreSQL, MySQL and MariaDB dumps are checked before anything is changed; files with client commands (`\!`, `system`, `\copy … program`, `\i` and similar) or `COPY … PROGRAM` are refused with the line number. Normal `pg_dump` and `mysqldump` files import as before.
+- PostgreSQL imports now stop at a failed `COPY` instead of reporting success with partial data.
+- SQLite imports check exactly the text SQLite runs (a hidden byte-order mark could slip `ATTACH` through).
+- MongoDB backups and restores no longer put the password in the process list (needs MongoDB Database Tools 100.3 or newer when a password is set).
+
+### SSH
+- The first time you connect to a server, OwnShell shows its fingerprint and waits for you to confirm before it sends a password or key. This applies to terminals, file transfer, tunnels, Docker, databases over SSH and every jump host.
+- The system terminal now checks the server key OwnShell stored (needs OpenSSH 8.5+, included in macOS 12 and later).
+- Outdated algorithms (SHA-1 key exchange, DSA keys, CBC ciphers) are no longer offered. Very old servers that need them get a clear message.
+
+### Read-only database connections
+- Read-only mode is now enforced by the database itself (read-only transactions, one statement per query), not only by a text check. A read-only database user is still the strongest option.
+
+### Vault and backups
+- Your master password is now protected with scrypt at a much higher cost. Existing vaults are upgraded automatically the next time you unlock; unlocking takes a fraction of a second longer. After the upgrade, 2.2.0 can no longer open the vault, and 2.2.0 cannot import backups made with 2.2.1.
+- The vault file is readable only by your user account, and deleted secrets are overwritten.
+- Backup files larger than 64 MB or that unpack to more than 256 MB are refused instead of crashing the app.
+- Restoring a backup stores database passwords encrypted, as a normal save does. A MongoDB connection string with several hosts no longer keeps its password in plain text.
+
+### Saved credentials
+- Saved API tokens, passwords and OAuth client secrets are only sent to the address they were saved for. A request that inherits them and points somewhere new asks first.
+- “Copy as curl” uses placeholders instead of your saved secrets.
+- Host passwords are no longer handed to the app window; they stay in the background process and are used only to connect.
+- Testing S3 and MongoDB connections needs an unlocked app. Cloud metadata addresses are always blocked; local HTTP endpoints (e.g. MinIO) still work for saved connections.
+- Locking clears cached S3 connections and stops pending OAuth sign-ins.
+
 ## OwnShell 2.2
 
 ### Saved views
