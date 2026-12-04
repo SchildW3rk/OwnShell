@@ -1,37 +1,45 @@
 ## OwnShell 2.2.1
 
-Security release. An independent review found 21 issues; they are fixed, and the fixes were reviewed again independently. Details: [Security](https://ownshell.app/docs/advanced/security).
+Security release. An independent review found 21 issues; this release addresses them, and the fixes were reviewed again independently. The limits that remain are listed on the Security page. Details: [Security](https://ownshell.app/docs/advanced/security).
 
 ### Database imports
 - Importing a `.sql` file can no longer run commands on your Mac, in a container or on the server you restore to. PostgreSQL, MySQL and MariaDB dumps are checked before anything is changed; files with client commands (`\!`, `system`, `\copy … program`, `\i` and similar) or `COPY … PROGRAM` are refused with the line number. Normal `pg_dump` and `mysqldump` files import as before. Lines longer than 128 MB are refused.
-- PostgreSQL imports now stop at the first SQL error and show it, instead of reporting success with partial data. Dumps made on another server may need `pg_dump --no-owner --no-acl` if they grant rights to roles that do not exist here (ownership lines are skipped automatically).
-- Strings with a backslash right before a quote (`'…\'…'`) are refused, because PostgreSQL can read them in two ways. Re-export such data with `pg_dump` in the default COPY format.
+- An import still runs SQL with the rights of the database user you connect as. Only import dumps from sources you trust.
+- PostgreSQL and MySQL imports now stop at the first SQL error and show it, with a note that the statements before it were already applied, instead of reporting success with partial data. Dumps made on another server may need `pg_dump --no-owner --no-acl` if they grant rights to roles that do not exist here (ownership lines are skipped automatically).
+- Strings with a backslash right before a quote (`'…\'…'`) can be read in two ways. In `pg_dump` files (default COPY format or `--inserts`) OwnShell fixes the reading so they import normally; in other files, and with `--rows-per-insert`, they are refused.
+- Dumps that switch the client to an encoding such as SJIS, BIG5 or GBK are refused: in those encodings psql can read a quote differently than the check does. UTF8 and single-byte encodings such as LATIN1 import normally.
+- MySQL dumps with a column named `sql_mode` import normally.
+- SQLite dumps with `PRAGMA writable_schema` (the `sqlite3` tool writes it for full-text search tables) are refused, with a message that says why.
+- MySQL and MariaDB imports ignore client option files (`~/.my.cnf`), so they cannot switch the safety options off.
 - The file is checked and imported from a private copy, so changing it during the import has no effect.
 - SQLite imports check exactly the text SQLite runs (a hidden byte-order mark could slip `ATTACH` through).
 - MongoDB backups and restores no longer put the password in the process list (needs MongoDB Database Tools 100.3 or newer when a password is set). The MongoDB shell (`mongosh`) now asks for the password itself instead of receiving it on the command line.
 
 ### SSH
 - The first time you connect to a server, OwnShell shows its fingerprint and waits (up to two minutes) for you to confirm before it sends a password or key. This applies to terminals, file transfer, tunnels, Docker, databases over SSH and every jump host.
-- The system terminal now checks the server key OwnShell stored (needs OpenSSH 8.5+, included in macOS 12 and later). Shared connections (`ControlMaster`) can no longer skip that check.
+- The system terminal now checks the server key OwnShell stored (needs OpenSSH 8.5+, included in macOS 12 and later). Shared connections (`ControlMaster`) can no longer skip that check. Keys stored by older versions stay valid.
+- The confirmed server address, the connection and the stored key always use the same host and jump-host settings, even if you edit a host while connecting. Changing a host's address or port resets its stored key.
 - The built-in SSH no longer offers outdated algorithms (SHA-1 key exchange, DSA keys, CBC ciphers). Very old servers that need them get a clear message.
 
 ### Read-only database connections
-- Read-only mode is now enforced by the database itself (read-only transactions, one statement per query), not only by a text check. Read-only connections cannot open the database's command-line shell. Switching a connection to read-only (or changing its server or credentials) disconnects its open sessions, so the new setting applies right away. A read-only database user is still the strongest option.
+- Read-only mode is now enforced by the database itself (read-only transactions, one statement per query), not only by a text check. Read-only connections cannot open the database's command-line shell. Switching a connection to read-only (or changing its server or credentials) disconnects its open sessions, so the new setting applies right away; this now also applies to the execution mode and Docker container, and a connection that was still being opened during the change is refused. A read-only database user is still the strongest option.
 
 ### Vault and backups
 - Your master password is now protected with scrypt at a much higher cost. Existing vaults are upgraded automatically the next time you unlock; unlocking takes a little longer (about 0.3 s on an Apple silicon Mac). After the upgrade, 2.2.0 can no longer open the vault, and 2.2.0 cannot import backups made with 2.2.1.
 - The vault file is readable only by your user account, and SQLite overwrites deleted secrets in the database file.
 - Backup files larger than 64 MB or that unpack to more than 256 MB are refused instead of crashing the app.
-- Restoring a backup stores database passwords encrypted, as a normal save does. A MongoDB connection string with several hosts no longer keeps its password in plain text.
-- MongoDB connection strings with secret options (`proxyPassword`, `tlsCertificateKeyFilePassword`, `AWS_SESSION_TOKEN`) can no longer be saved. If you saved one before, remove the option and enter it again where your tool expects it.
+- Restoring a backup stores database passwords encrypted, as a normal save does. A MongoDB connection string with several hosts no longer keeps its password in plain text. Connection strings saved by older versions are cleaned up when you unlock: the password moves to the encrypted field, and the app window never receives passwords from connection strings.
+- MongoDB connection strings with secret options (`proxyPassword`, `tlsCertificateKeyFilePassword`, `AWS_SESSION_TOKEN`) can no longer be saved. If you saved one before, OwnShell removes the option when you unlock and tells you which profiles were affected.
 
 ### Saved credentials
-- Saved API tokens, passwords and API keys (also from vault variables) are only sent to the server they were saved for (same scheme, host and port). A request that inherits them, or uses a secret variable in a header, parameter or body, and points somewhere new asks first. Redirects to another server are not followed with secrets.
+- Saved API tokens, passwords and API keys (also from vault variables) are only sent to the server they were saved for (same scheme, host and port). A request that inherits them, or uses a secret variable in a header, parameter or body, and points somewhere new asks first. It asks again when the value comes from another variable or vault environment. Vault values count as secrets, except `BASE_URL` and `API_BASE_URL` holding a plain web address. Redirects to another server are not followed with secrets.
 - OAuth client secrets go only to their saved token endpoint; OAuth tokens are discarded when the request's server changes.
 - “Copy as curl” uses placeholders instead of your saved secrets.
 - Host passwords are no longer handed to the app window; they stay in the background process and are used only to connect.
 - Testing S3 and MongoDB connections needs an unlocked app. Cloud metadata addresses are always blocked. The first time a saved connection reaches a private or local address (for example MinIO on your network), OwnShell asks you; plain HTTP works only for such saved connections. The answer is tied to the addresses the name resolved to; if they change, OwnShell asks again.
-- Locking clears cached S3 connections, stops pending OAuth sign-ins and clears loaded data from the window; views reload after unlocking.
+- SFTP transfers only read and write local files and folders you picked in a dialog or dragged into the window.
+- Security dialogs from the background process (server key, private addresses, secret variables) use your system language when you have not chosen one.
+- Locking clears cached S3 connections, stops pending OAuth sign-ins and clears loaded data from the window; views reload after unlocking. Open terminals and connections stay open.
 
 ## OwnShell 2.2
 

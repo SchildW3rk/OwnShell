@@ -11,9 +11,10 @@ import { SqlImportError } from './sqlite-runner';
  * the user. These filters mirror how each client tokenizes its input and reject any dump that
  * could reach a client command, on every import path (local, SSH, Docker). Where the client
  * could read the input in more than one way (server settings like standard_conforming_strings
- * or NO_BACKSLASH_ESCAPES, client encodings), the ambiguous construct is rejected; the filter
- * never changes the dump's data. Data is decoded as latin1 so every byte passes through
- * unchanged, and no single line may grow past SQL_FILTER_LIMITS.maxLineBytes.
+ * or NO_BACKSLASH_ESCAPES, client encodings), the setting is pinned on a line of its own or the
+ * ambiguous construct is rejected; the filter never changes the dump's data. Data is decoded as
+ * latin1 so every byte passes through unchanged, and no single line may grow past
+ * SQL_FILTER_LIMITS.maxLineBytes.
  */
 
 export type DumpDialect = 'postgres' | 'mysql';
@@ -74,16 +75,41 @@ const PG_STRIPPED = [
 const PG_SCS_ON = /^SET\s+(?:SESSION\s+)?standard_conforming_strings\s*(?:=|TO)\s*(?:on|'on'|true)\s*;$/i;
 const PG_SCS_CHANGE = /standard_conforming_strings|\bRESET\s+ALL\b|\bDISCARD\b/i;
 const PG_SCS_PIN = 'SET standard_conforming_strings = on;';
+/*
+ * psql scans a line in the client encoding the server last reported. In SJIS, BIG5, GBK, GB18030,
+ * UHC, JOHAB and SHIFT_JIS_2004 (client-only encodings) it takes any byte after a lead byte as part
+ * of the character, also a quote or backslash: `\x81'` hides the quote. Server encodings scan byte
+ * by byte, like this filter, and ASCII-only lines read the same in every encoding. So the filter
+ * sends `SET client_encoding = '<declared encoding, UTF8 if none>';` on its own line before a
+ * statement's first line when that line holds a non-ASCII byte or the statement goes on to later
+ * lines; psql scans until the statement ends in that encoding, whatever dynamic SQL set before. A dump that
+ * declares a client-only encoding is rejected, and so is non-ASCII text psql scans after another
+ * statement ran on the same line (no pin can go there). The data is not checked for valid UTF-8:
+ * psql scans it byte by byte either way, and the server rejects invalid bytes.
+ */
+const PG_ENCODING_SET = /^SET\s+(?:SESSION\s+)?(?:client_encoding\s*(?:=|TO)\s*|NAMES\b\s*)('?)([\w-]*)\1\s*;$/i;
+// Server encodings and their aliases, as PostgreSQL compares them (lower case, letters and digits).
+const PG_SAFE_ENCODINGS = new Set([
+  'sqlascii', 'utf8', 'unicode', 'eucjp', 'euccn', 'euckr', 'euctw', 'eucjis2004', 'muleinternal',
+  'latin1', 'latin2', 'latin3', 'latin4', 'latin5', 'latin6', 'latin7', 'latin8', 'latin9', 'latin10',
+  'iso88591', 'iso88592', 'iso88593', 'iso88594', 'iso88595', 'iso88596', 'iso88597', 'iso88598',
+  'iso88599', 'iso885910', 'iso885913', 'iso885914', 'iso885915', 'iso885916',
+  'win1250', 'win1251', 'win1252', 'win1253', 'win1254', 'win1255', 'win1256', 'win1257', 'win1258',
+  'windows1250', 'windows1251', 'windows1252', 'windows1253', 'windows1254', 'windows1255',
+  'windows1256', 'windows1257', 'windows1258', 'win866', 'windows866', 'win874', 'windows874',
+  'alt', 'win', 'abc', 'tcvn', 'tcvn5712', 'vscii', 'koi8', 'koi8r', 'koi8u',
+]);
+const PG_NON_ASCII = /[\x80-\xff]/;
 const PG_COPY_FROM_STDIN = /^[ \t\r\f]*COPY[ \t\r\f][\s\S]*[ \t\r\f]FROM[ \t\r\f]+STDIN[ \t\r\f]*;$/i;
 
 /**
  * How psql scans a quoted literal: 'plain' ('...' and N'...') depends on standard_conforming_strings,
  * 'e' (E'...') always reads backslash escapes, 'u' (U&'...') and 'bx' (B'...', X'...') never do.
  * In 'plain' and 'e' literals a quote right after a backslash ends the literal or not depending
- * on standard_conforming_strings and the client encoding. The dump can change both, also from
- * dynamic SQL the filter cannot follow (set_config, DO, functions, triggers), so such a literal
- * is rejected, with one exception: see PG_SCS_PIN. Any other quote ends (or, doubled, continues)
- * the literal in every mode and encoding: no multibyte client encoding has `'` as a trailing byte.
+ * on standard_conforming_strings. The dump can change it, also from dynamic SQL the filter cannot
+ * follow (set_config, DO, functions, triggers), so such a literal is rejected, with one exception:
+ * see PG_SCS_PIN. Any other quote ends (or, doubled, continues) the literal in every mode; the
+ * client encoding is pinned (see PG_ENCODING_SET).
  */
 type PgQuote = 'plain' | 'e' | 'u' | 'bx';
 
@@ -110,6 +136,10 @@ class PostgresLineFilter implements LineFilter {
   private scsOn = false;
   /** psql scans this line with standard_conforming_strings on: PG_SCS_PIN ran and no statement since. */
   private pinned = false;
+  /** The client encoding the dump declared, repeated by the pin. */
+  private encoding = 'UTF8';
+  /** psql scans this line in `encoding`: the pin ran and no statement since. */
+  private encodingPinned = false;
 
   line(text: string): string[] {
     if (text.includes('\0')) reject('NUL byte');
@@ -129,6 +159,13 @@ class PostgresLineFilter implements LineFilter {
     const startsInCode = this.state === 'code';
     const startsClean = startsInCode && this.statementTokens === 0 && this.parenDepth === 0 && this.beginDepth === 0;
     if (PG_SCS_CHANGE.test(text)) this.scsOn = startsClean && PG_SCS_ON.test(text.trim());
+    const declared = startsClean && text.length < 4096 ? PG_ENCODING_SET.exec(text.trim()) : null;
+    if (declared) {
+      if (!PG_SAFE_ENCODINGS.has(declared[2].toLowerCase().replace(/[^a-z0-9]/g, ''))) {
+        throw new Rejected('client-only encoding', 'db.importClientEncoding');
+      }
+      this.encoding = declared[2];
+    }
     // PG_SCS_PIN can go right before this line.
     const canPin = startsClean && this.scsOn;
     let pinHere = false;
@@ -252,7 +289,7 @@ class PostgresLineFilter implements LineFilter {
                 reject('COPY other than COPY ... FROM stdin');
               }
               this.copyData = true;
-              return this.finishLine(text, pinHere, ended);
+              return this.finishLine(text, pinHere, ended, startsClean);
             }
           }
         } else i++;
@@ -261,13 +298,22 @@ class PostgresLineFilter implements LineFilter {
     if (copy) reject('COPY other than COPY ... FROM stdin');
     // A literal that goes on to the next line may hold `\'` there too.
     if (canPin && !ended && this.state === 'quote' && this.quote === 'plain') pinHere = !this.pinned;
-    return this.finishLine(text, pinHere, ended);
+    return this.finishLine(text, pinHere, ended, startsClean);
   }
 
-  /** psql runs the statements that ended on this line before it scans the next one. */
-  private finishLine(text: string, pinHere: boolean, ended: boolean): string[] {
-    this.pinned = (this.pinned || pinHere) && !ended;
-    return pinHere ? [PG_SCS_PIN, text] : [text];
+  /**
+   * Adds the pin line (encoding, and PG_SCS_PIN when `scsPin`) where needed. psql runs the
+   * statements that ended on this line before it scans the next one.
+   */
+  private finishLine(text: string, scsPin: boolean, ended: boolean, startsClean: boolean): string[] {
+    const endsClean = this.state === 'code' && this.statementTokens === 0 && this.parenDepth === 0 && this.beginDepth === 0;
+    const encodingPin = !this.encodingPinned && (PG_NON_ASCII.test(text) || (startsClean && !ended && !endsClean));
+    if (encodingPin && !startsClean) throw new Rejected('non-ASCII text after a statement', 'db.importEncodingLine');
+    const pin = scsPin || encodingPin;
+    this.encodingPinned = (this.encodingPinned || pin) && !ended;
+    this.pinned = (this.pinned || scsPin) && !ended;
+    if (!pin) return [text];
+    return [`SET client_encoding = '${this.encoding}';${scsPin ? ` ${PG_SCS_PIN}` : ''}`, text];
   }
 
   /** Mirrors psql's BEGIN ... END tracking; returns true when the word starts a COPY. */
@@ -363,7 +409,8 @@ function mysqlCommandName(text: string): string {
  * a client command name (compared with the clients' latin1 folding). The session starts without
  * NO_BACKSLASH_ESCAPES/ANSI_QUOTES and the dump may not turn them on, so the client keeps reading
  * strings the way this filter does. The client runs with --default-character-set=utf8mb4 (see
- * command-builders), so no multibyte character can hide a backslash or quote from it.
+ * command-builders), so no multibyte character can hide a backslash or quote from it; only its
+ * `charset` command changes that, SET NAMES / character_set_client do not (mysql 8.4, MariaDB 11.4).
  *
  * Older clients ignore --loose-sandbox / --loose-system-command=0; that is fine because this
  * filter alone keeps every client command and LOAD DATA LOCAL out, the switches are only a

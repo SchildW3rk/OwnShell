@@ -97,8 +97,14 @@ const PG_DUMP = [
   '',
 ].join('\n');
 
-test('a pg_dump plain dump passes unchanged, apart from stripped lines (left empty, so line numbers stay)', async () => {
-  const expected = PG_DUMP.replace(/^(\\restrict|\\unrestrict|ALTER FUNCTION).*$/gm, '');
+/** Sent before a statement that spans lines or holds non-ASCII text: psql scans it in this encoding. */
+const ENC_PIN = "SET client_encoding = 'UTF8';";
+
+test('a pg_dump plain dump passes unchanged, apart from stripped lines (left empty, so line numbers stay) and encoding pins', async () => {
+  const expected = PG_DUMP.replace(/^(\\restrict|\\unrestrict|ALTER FUNCTION).*$/gm, '').replace(
+    /^CREATE (FUNCTION|TABLE)/gm,
+    `${ENC_PIN}\n$&`
+  );
   for (const size of [1, 7, 4096]) assert.equal(await filter('postgres', PG_DUMP, size), expected);
 
   // Owner changes for any object and pg_dump 17's transaction_timeout go; look-alikes stay.
@@ -168,7 +174,7 @@ test('PostgreSQL: `copy` is a plain word except at the start of a statement', as
     'SELECT copy FROM public.docs; SELECT 1 AS copy;',
     '',
   ].join('\n');
-  assert.equal(await filter('postgres', sql), sql);
+  assert.equal(await filter('postgres', sql), `${ENC_PIN}\n${sql}`);
 });
 
 test('PostgreSQL literals are never rewritten; a backslash right before a quote is refused in every mode', async () => {
@@ -200,7 +206,7 @@ test('PostgreSQL literals are never rewritten; a backslash right before a quote 
 });
 
 test('PostgreSQL: a plain literal ending in a backslash passes when the dump declared standard_conforming_strings = on', async () => {
-  const PIN = 'SET standard_conforming_strings = on;';
+  const PIN = `${ENC_PIN} SET standard_conforming_strings = on;`;
   const head = "SET client_encoding = 'UTF8';\nSET standard_conforming_strings = on;\nSELECT pg_catalog.set_config('search_path', '', false);\n";
   // As pg_dump 17 writes a COMMENT ending in a backslash; the data is unchanged, the setting is
   // repeated on its own line right before, so psql scans the line with it on.
@@ -228,6 +234,54 @@ test('PostgreSQL: a plain literal ending in a backslash passes when the dump dec
     `${head}SELECT 1 +\n'a\\';\n`,
   ];
   for (const sql of refused) await assertRejected('postgres', sql, undefined, 'db.importBackslashQuote');
+});
+
+test('PostgreSQL: psql scans non-ASCII lines in the declared server encoding; client-only encodings are refused', async () => {
+  // psql in SJIS/BIG5/GBK/... reads 0x81 and the quote as one character: the quote vanishes and \echo runs.
+  const payload = "SELECT 1 AS \x81' \\echo PWNED ';";
+  for (const declare of [
+    "SET client_encoding = 'SJIS';",
+    "SET client_encoding = 'BIG5';",
+    "SET client_encoding = 'GBK';",
+    "SET client_encoding = 'GB18030';",
+    "SET client_encoding = 'UHC';",
+    "SET client_encoding = 'JOHAB';",
+    "SET client_encoding = 'SHIFT_JIS_2004';",
+    "set client_encoding to 'win932';",
+    'SET SESSION client_encoding = mskanji;',
+    "SET NAMES 'big5';",
+    'SET client_encoding = DEFAULT;',
+  ]) {
+    await assertRejected('postgres', latin1(`SET x = 1;\n${declare}\n${payload}\n`), 2, 'db.importClientEncoding');
+  }
+
+  // A change the filter cannot see (dynamic SQL) is overridden: the pin runs right before the line.
+  const dynamic = `SELECT set_config('client_encoding', 'SJIS', false);\n${payload}\n`;
+  assert.equal(await filter('postgres', latin1(dynamic)), dynamic.replace('SELECT 1', `${ENC_PIN}\nSELECT 1`));
+  // The pin repeats the server encoding the dump declared (pg_dump of a LATIN1 database).
+  const latin = "SET client_encoding = 'LATIN1';\nINSERT INTO t VALUES ('caf\xe9');\n";
+  assert.equal(await filter('postgres', latin1(latin)), latin.replace('INSERT', "SET client_encoding = 'LATIN1';\nINSERT"));
+  // A statement that goes on to later lines is pinned on its first line; COPY data and ASCII-only
+  // one-line statements are left alone.
+  const utf8 = [
+    "SET client_encoding = 'UTF8';",
+    'CREATE TABLE t (',
+    '    "näme" text',
+    ');',
+    'COPY t FROM stdin;',
+    'Grüße',
+    '\\.',
+    "COMMENT ON TABLE t IS 'Grüße';",
+    'SELECT 1;',
+    '',
+  ].join('\n');
+  const pinned = utf8.replace('CREATE', `${ENC_PIN}\nCREATE`).replace('COMMENT', `${ENC_PIN}\nCOMMENT`);
+  assert.equal(Buffer.from(await filter('postgres', utf8, 3), 'latin1').toString('utf8'), pinned);
+
+  // psql scans the rest of a line, and the lines after it, in the encoding a statement that ended
+  // there may have set: no pin can go in between.
+  const midLine = `SELECT set_config('client_encoding', 'SJIS', false); SELECT 1 AS\n \x81' \\echo PWNED ';\n`;
+  await assertRejected('postgres', latin1(midLine), 2, 'db.importEncodingLine');
 });
 
 test('SQL errors from psql or mysql reach the user with a hint; the log message carries no row data', () => {
