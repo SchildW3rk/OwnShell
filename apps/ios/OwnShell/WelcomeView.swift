@@ -5,6 +5,7 @@ import VisionKit
 /// Join a team: scan the QR code from Members on a Mac, or paste the invite link.
 struct WelcomeView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
     @State private var link = ""
     @State private var scanning = false
 
@@ -45,7 +46,11 @@ struct WelcomeView: View {
                     Section { Text(message).foregroundStyle(.red) }
                 }
             }
-            .navigationTitle("OwnShell")
+            .navigationTitle("main.joinTeam")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("common.cancel") { model.pendingInvite = nil; dismiss() } }
+            }
             .sheet(isPresented: $scanning) {
                 QRScanner { text in
                     scanning = false
@@ -98,6 +103,7 @@ struct JoinSheet: View {
 /// Waits for the admin; shows the code to compare.
 struct PendingView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
     let config: TeamConfig
 
     var body: some View {
@@ -116,11 +122,8 @@ struct PendingView: View {
                 Button("pending.cancel", role: .destructive) { model.leave() }
             }
             .padding()
-            .task {
-                while !Task.isCancelled && model.config?.status == .pending {
-                    await model.refresh()
-                    try? await Task.sleep(for: .seconds(5))
-                }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("pending.later") { dismiss() } }
             }
         }
     }

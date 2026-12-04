@@ -24,13 +24,25 @@ enum HostKeys {
         try? data.write(to: url, options: [.atomic, .completeFileProtection])
     }
 
-    static func clear() { try? FileManager.default.removeItem(at: url) }
+    /// Forgets a key the person no longer trusts (after "trust the new key").
+    static func forget(_ fingerprint: String) {
+        save(all().filter { $0.value != fingerprint })
+    }
+
+    /// Leaving a team forgets its hosts' keys; keys of the person's own hosts stay.
+    static func clearTeam() {
+        save(all().filter { $0.key.hasPrefix(PersonalItems.prefix) })
+    }
+
+    private static func save(_ keys: [String: String]) {
+        guard let data = try? JSONEncoder().encode(keys) else { return }
+        try? data.write(to: url, options: [.atomic, .completeFileProtection])
+    }
 }
 
 extension TeamProtocol.Item {
-    /// Login data for a team host; nil with a reason when the phone cannot connect to it yet.
+    /// Login data for a host; fails with a reason when the phone cannot connect to it.
     func sshTarget(items: [TeamProtocol.Item]) -> Result<SSHTarget, TerminalProblem> {
-        if case .string = fields["jump_host_id"] { return .failure(.jumpHost) }
         let auth: SSHTarget.Auth
         if field("auth_type") == "key" {
             guard let key = items.first(where: { $0.kind == "key" && $0.id == field("key_id") }) else { return .failure(.missingKey) }
@@ -52,15 +64,27 @@ enum TerminalProblem: Error {
     }
 }
 
-/// Opens an SSH connection to a team host; stores the host key at the first login.
+/// Opens an SSH connection to a host, through its jump host if it has one; stores each host key
+/// at the first login.
 enum HostConnection {
-    static func open(_ item: TeamProtocol.Item, items: [TeamProtocol.Item]) async throws -> SSHConnection {
-        let target = try item.sshTarget(items: items).get()
-        let id = HostKeys.id(item)
-        let known = HostKeys.get(id)
-        let connection = try await SSH.connect(target, knownHostKey: known)
-        if known == nil { HostKeys.set(id, connection.hostKey) }
-        return connection
+    static func open(_ item: TeamProtocol.Item, items: [TeamProtocol.Item], depth: Int = 0) async throws -> SSHConnection {
+        var jump: SSHConnection?
+        if let jumpID = item.fields["jump_host_id"]?.string {
+            // Missing (not shared with this device) or a loop of jump hosts.
+            guard depth < 4, let jumpItem = items.first(where: { $0.kind == "host" && $0.id == jumpID }) else { throw TerminalProblem.jumpHost }
+            jump = try await open(jumpItem, items: items, depth: depth + 1)
+        }
+        do {
+            let target = try item.sshTarget(items: items).get()
+            let id = HostKeys.id(item)
+            let known = HostKeys.get(id)
+            let connection = try await SSH.connect(target, knownHostKey: known, via: jump)
+            if known == nil { HostKeys.set(id, connection.hostKey) }
+            return connection
+        } catch {
+            await jump?.close()
+            throw error
+        }
     }
 }
 
@@ -109,7 +133,7 @@ struct ConnectionErrorView: View {
         }
         .confirmationDialog("terminal.trustTitle", isPresented: $confirmNewKey, titleVisibility: .visible) {
             Button("terminal.trustNewKey", role: .destructive) {
-                HostKeys.set(HostKeys.id(item), nil)
+                if case SSHFailure.hostKeyChanged(let expected, _)? = error { HostKeys.forget(expected) }
                 retry()
             }
         } message: {
@@ -133,7 +157,7 @@ struct TerminalScreen: View {
     @State private var session = TerminalSession()
 
     private var snippets: [TeamProtocol.Item] {
-        (model.snapshot?.items ?? []).filter { $0.kind == "snippet" }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        model.items.filter { $0.kind == "snippet" }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 
     var body: some View {
@@ -159,7 +183,8 @@ struct TerminalScreen: View {
                 }
             }
             .onChange(of: session.state) { _, state in
-                if state != .connected && state != .connecting { session.view.resignFirstResponder() }
+                if state == .connected { _ = session.view.becomeFirstResponder() }
+                else if state != .connecting { session.view.resignFirstResponder() }
             }
             .onAppear { connect() }
             .onDisappear { session.stop() }
@@ -184,13 +209,8 @@ struct TerminalScreen: View {
     }
 
     private func connect() {
-        let id = HostKeys.id(item)
-        switch item.sshTarget(items: model.snapshot?.items ?? []) {
-        case .success(let target):
-            session.start(target, knownHostKey: HostKeys.get(id)) { HostKeys.set(id, $0) }
-        case .failure(let problem):
-            session.fail(problem)
-        }
+        let items = model.items
+        session.start { [item] in try await HostConnection.open(item, items: items) }
     }
 }
 

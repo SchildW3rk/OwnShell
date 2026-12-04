@@ -6,7 +6,7 @@ import SwiftUI
 struct DockerScreen: View {
     @Environment(AppModel.self) private var model
     let item: TeamProtocol.Item
-    @State private var open = OpenConnection<SSHConnection> { try? await $0.client.close() }
+    @State private var open = OpenConnection<SSHConnection> { await $0.close() }
     private var connection: SSHConnection? { open.value }
     @State private var containers: [Container]?
     @State private var error: Error?
@@ -73,7 +73,7 @@ struct DockerScreen: View {
     private func connect() async {
         error = nil
         do {
-            open.value = try await HostConnection.open(item, items: model.snapshot?.items ?? [])
+            open.value = try await HostConnection.open(item, items: model.items)
             await load()
         } catch {
             self.error = error
@@ -103,10 +103,15 @@ struct DockerScreen: View {
     }
 }
 
+/// The container's log, live: new lines appear as the container writes them.
 struct ContainerLogs: View {
     let container: Container
     let connection: SSHConnection
     @State private var logs: String?
+    @State private var live = true
+    @State private var failed = false
+    /// Long-running containers: only the end is kept on screen.
+    private static let maxCharacters = 200_000
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -116,20 +121,39 @@ struct ContainerLogs: View {
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding()
+                    .accessibilityIdentifier("logText")
                 Color.clear.frame(height: 1).id("end")
             }
             .overlay { if logs == nil { ProgressView() } }
-            .refreshable { await load() }
-            .task {
-                await load()
-                proxy.scrollTo("end", anchor: .bottom)
-            }
+            .onChange(of: logs) { if live { proxy.scrollTo("end", anchor: .bottom) } }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if failed { Text("docker.logsFailed").font(.footnote).foregroundStyle(.red).padding(8).frame(maxWidth: .infinity).background(.bar) }
         }
         .navigationTitle(container.name)
         .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private func load() async {
-        logs = (try? await Docker.logs(container, on: connection.client)) ?? String(localized: "docker.logsFailed")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Toggle(isOn: $live) { Label("docker.live", systemImage: live ? "dot.radiowaves.left.and.right" : "pause") }
+                    .toggleStyle(.button)
+                    .accessibilityIdentifier("liveToggle")
+            }
+        }
+        .task(id: live) {
+            // Live: follow the log; paused: keep what is shown.
+            guard live else { return }
+            logs = nil
+            failed = false
+            do {
+                try await Docker.followLogs(container, on: connection.client) { piece in
+                    var text = (logs ?? "") + piece
+                    if text.count > Self.maxCharacters { text = String(text.suffix(Self.maxCharacters)) }
+                    logs = text
+                }
+            } catch {
+                if !Task.isCancelled { failed = true }
+            }
+            if logs == nil { logs = "" }
+        }
     }
 }

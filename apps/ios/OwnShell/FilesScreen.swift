@@ -1,6 +1,7 @@
 import OwnShellKit
 import OwnShellSSH
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Files on a team host over SFTP: browse folders, open and edit text files.
 struct FilesScreen: View {
@@ -26,7 +27,7 @@ struct FilesScreen: View {
     private func connect() async {
         error = nil
         do {
-            let opened = try await RemoteFiles.open(HostConnection.open(item, items: model.snapshot?.items ?? []))
+            let opened = try await RemoteFiles.open(HostConnection.open(item, items: model.items))
             home = try await opened.home()
             open.value = opened
         } catch {
@@ -36,11 +37,19 @@ struct FilesScreen: View {
 }
 
 struct FolderView: View {
+    enum NewKind { case folder, file }
+
     let files: RemoteFiles
     let path: String
     @State private var entries: [RemoteEntry]?
     @State private var error: String?
     @State private var showHidden = false
+    @State private var creating: NewKind?
+    @State private var newName = ""
+    @State private var pendingDelete: RemoteEntry?
+    @State private var importing = false
+    @State private var pendingUpload: [URL] = []
+    @State private var uploading: (name: String, sent: UInt64, total: UInt64)?
 
     private var visible: [RemoteEntry] { (entries ?? []).filter { showHidden || !$0.name.hasPrefix(".") } }
 
@@ -65,6 +74,12 @@ struct FolderView: View {
                         }
                     } icon: { Image(systemName: entry.isDirectory ? "folder" : "doc.text") }
                 }
+                .swipeActions(edge: .trailing) {
+                    Button("files.delete", role: .destructive) { pendingDelete = entry }
+                }
+                .contextMenu {
+                    Button("files.delete", systemImage: "trash", role: .destructive) { pendingDelete = entry }
+                }
             }
             if entries != nil && visible.isEmpty { Text("files.empty").foregroundStyle(.secondary) }
         }
@@ -74,13 +89,94 @@ struct FolderView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    Button("files.newFolder", systemImage: "folder.badge.plus") { newName = ""; creating = .folder }
+                    Button("files.newFile", systemImage: "doc.badge.plus") { newName = ""; creating = .file }
+                    Button("files.upload", systemImage: "square.and.arrow.up") { importing = true }
+                    Divider()
                     Toggle("files.showHidden", isOn: $showHidden)
                     Text(path)
                 } label: { Image(systemName: "ellipsis.circle") }
+                    .accessibilityIdentifier("folderMenu")
+                    .disabled(uploading != nil)
             }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if let uploading {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("files.uploading \(uploading.name)").font(.footnote)
+                    ProgressView(value: Double(uploading.sent), total: Double(max(uploading.total, 1)))
+                }
+                .padding(10).background(.bar)
+            }
+        }
+        .alert(creating == .folder ? "files.newFolder" : "files.newFile", isPresented: Binding(get: { creating != nil }, set: { if !$0 { creating = nil } })) {
+            TextField("files.name", text: $newName)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("common.cancel", role: .cancel) {}
+            Button("files.create") { let kind = creating; Task { await create(kind) } }
+        }
+        .confirmationDialog("files.deleteTitle", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }), titleVisibility: .visible, presenting: pendingDelete) { entry in
+            Button("files.delete", role: .destructive) { Task { await delete(entry) } }
+        } message: { entry in
+            Text(entry.isDirectory && !entry.isLink ? "files.deleteFolderMessage \(entry.name)" : "files.deleteMessage \(entry.name)")
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result, !urls.isEmpty else { return }
+            let existing = Set((entries ?? []).map(\.name))
+            if urls.contains(where: { existing.contains($0.lastPathComponent) }) { pendingUpload = urls } else { Task { await upload(urls) } }
+        }
+        .confirmationDialog("files.replaceTitle", isPresented: Binding(get: { !pendingUpload.isEmpty }, set: { if !$0 { pendingUpload = [] } }), titleVisibility: .visible) {
+            Button("files.replace", role: .destructive) { let urls = pendingUpload; Task { await upload(urls) } }
+        } message: {
+            Text("files.replaceMessage")
         }
         .refreshable { await load() }
         .task { if entries == nil { await load() } }
+    }
+
+    private func create(_ kind: NewKind?) async {
+        let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let kind, !name.isEmpty, !name.contains("/"), name != ".", name != ".." else { error = String(localized: "files.badName"); return }
+        do {
+            let target = RemoteFiles.join(path, name)
+            if kind == .folder { try await files.createFolder(target) } else { try await files.createFile(target) }
+            error = nil
+        } catch {
+            self.error = String(localized: "files.createFailed")
+        }
+        await load()
+    }
+
+    private func delete(_ entry: RemoteEntry) async {
+        do {
+            try await files.delete(entry)
+            error = nil
+        } catch {
+            self.error = String(localized: "files.deleteFailed")
+        }
+        await load()
+    }
+
+    private func upload(_ urls: [URL]) async {
+        pendingUpload = []
+        for url in urls {
+            // Files from the document picker are outside the app's sandbox.
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let total = UInt64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+            uploading = (url.lastPathComponent, 0, total)
+            do {
+                try await files.upload(url, to: RemoteFiles.join(path, url.lastPathComponent)) { sent in
+                    Task { @MainActor in uploading?.sent = sent }
+                }
+                error = nil
+            } catch {
+                self.error = String(localized: "files.uploadFailed \(url.lastPathComponent)")
+            }
+        }
+        uploading = nil
+        await load()
     }
 
     private func detail(_ entry: RemoteEntry) -> String? {

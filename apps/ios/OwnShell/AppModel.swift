@@ -15,15 +15,27 @@ final class AppModel {
     var lastSync: Date?
     /// Invite from a scanned QR code or an opened link, waiting for the person to confirm.
     var pendingInvite: Invite?
+    /// The person's own hosts and keys on this phone.
+    private(set) var personal: [TeamProtocol.Item] = []
     private var skipLock = false
 
+    /// Own and team items together, so a host can use a key or jump host from either.
+    var items: [TeamProtocol.Item] { personal + (snapshot?.items ?? []) }
+
     init() {
-        if ProcessInfo.processInfo.arguments.contains("-reset") { Store.clear() }
+        if ProcessInfo.processInfo.arguments.contains("-reset") {
+            Store.clear()
+            PersonalItems.clear()
+        }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-uitest-clear-own") { PersonalItems.clear() }
+        #endif
         config = Store.loadConfig()
+        personal = PersonalItems.load()
         if var cfg = config, cfg.status == .member, let raw = Store.loadCache() {
             snapshot = try? Team.open(raw, &cfg)
         }
-        if config == nil { locked = false }
+        if !hasSecrets { locked = false }
         #if DEBUG
         // UI tests: the simulator's device code cannot be entered from a test.
         if ProcessInfo.processInfo.arguments.contains("-uitest-unlocked") { locked = false; skipLock = true }
@@ -32,8 +44,10 @@ final class AppModel {
 
     // MARK: Lock
 
+    private var hasSecrets: Bool { config != nil || !personal.isEmpty }
+
     func lock() {
-        if config != nil && !skipLock { locked = true }
+        if hasSecrets && !skipLock { locked = true }
     }
 
     func unlock() async {
@@ -92,7 +106,22 @@ final class AppModel {
         config = nil
         snapshot = nil
         message = nil
-        locked = false
+    }
+
+    // MARK: Own hosts and keys
+
+    func savePersonal(kind: String, id: String?, fields: [String: JSONValue]) {
+        let item = TeamProtocol.Item(kind: kind, id: id ?? PersonalItems.prefix + UUID().uuidString.lowercased(),
+                                     updatedAt: Int64(Date().timeIntervalSince1970 * 1000), fields: .object(fields))
+        personal.removeAll { $0.id == item.id }
+        personal.append(item)
+        PersonalItems.save(personal)
+    }
+
+    func deletePersonal(_ item: TeamProtocol.Item) {
+        personal.removeAll { $0.id == item.id }
+        PersonalItems.save(personal)
+        HostKeys.set(HostKeys.id(item), nil)
     }
 
     private func describe(_ error: Error) -> LocalizedStringResource {

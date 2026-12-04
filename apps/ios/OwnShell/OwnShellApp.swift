@@ -28,14 +28,8 @@ struct RootView: View {
         Group {
             if model.locked {
                 LockView()
-            } else if let cfg = model.config {
-                switch cfg.status {
-                case .pending: PendingView(config: cfg)
-                case .member: VaultView()
-                case .removed: RemovedView()
-                }
             } else {
-                WelcomeView()
+                MainView()
             }
         }
         .animation(.default, value: model.locked)
