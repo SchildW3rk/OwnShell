@@ -62,13 +62,19 @@ function blockMatches(patterns: string[], alias: string): boolean {
   return matched;
 }
 
-function expandPath(value: string, home: string, alias: string, user: string): string {
-  const path = value
-    .replace(/^~(?=\/|$)/, home)
-    .replace(/%d/g, home)
-    .replace(/%h/g, alias)
-    .replace(/%r/g, user)
-    .replace(/%%/g, '%');
+function expandPath(
+  value: string,
+  home: string,
+  tokens: { alias: string; hostname: string; user: string }
+): string {
+  // One pass so a value like %%h stays a literal "%h".
+  const path = value.replace(/^~(?=\/|$)/, home).replace(/%([%dhnr])/g, (_, token: string) => {
+    if (token === 'd') return home;
+    if (token === 'h') return tokens.hostname;
+    if (token === 'n') return tokens.alias;
+    if (token === 'r') return tokens.user;
+    return '%';
+  });
   return path.startsWith('/') ? path : `${home}/.ssh/${path}`;
 }
 
@@ -126,14 +132,15 @@ export function parseSshConfig(
     const hops =
       jump && jump.toLowerCase() !== 'none' ? jump.split(',').map((hop) => hop.trim()) : [];
     const identity = resolved.get('identityfile');
+    const hostname = (resolved.get('hostname') ?? alias).replace(/%h/g, alias);
     return {
       alias,
-      hostname: (resolved.get('hostname') ?? alias).replace(/%h/g, alias),
+      hostname,
       user,
       port: Number.isInteger(port) && port >= 1 && port <= 65535 ? port : 22,
       identityFile:
         identity && identity.toLowerCase() !== 'none'
-          ? expandPath(identity, options.home, alias, user)
+          ? expandPath(identity, options.home, { alias, hostname, user })
           : null,
       proxyJump: hops[0] ?? null,
       multiHopJump: hops.length > 1,

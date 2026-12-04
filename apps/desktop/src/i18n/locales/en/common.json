@@ -1940,7 +1940,7 @@
     "clear": "Clear",
     "tooMany": "Select at most {{max}} hosts.",
     "command": "Command",
-    "hint": "Runs non-interactively over SSH, in parallel. Commands that wait for input stop after 60 seconds. ⌘Enter to run.",
+    "hint": "Runs non-interactively over SSH, in parallel. Commands still running after 60 seconds are stopped. ⌘Enter to run.",
     "confirm_one": "Run this command on {{count}} host?",
     "confirm_other": "Run this command on {{count}} hosts?",
     "runNow": "Run now",
@@ -1952,6 +1952,7 @@
     "exitCode": "Exit code {{code}}",
     "truncated": "… output shortened, showing the end",
     "noOutput": "(no output)",
-    "failed": "Command failed"
+    "failed": "Command failed",
+    "timedOut": "OwnShell stopped the command, but some servers keep it running. Check the host before running it again."
   }
 }

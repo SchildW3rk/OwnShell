@@ -80,3 +80,14 @@ Host two`,
     ]
   );
 });
+
+test('IdentityFile tokens use the resolved hostname for %h and the alias for %n', () => {
+  const [entry] = parseSshConfig(
+    `Host prod
+  HostName prod.example.com
+  User deploy
+  IdentityFile ~/.ssh/%h_%r_%n_%%h`,
+    opts
+  ).entries;
+  assert.equal(entry.identityFile, '/Users/me/.ssh/prod.example.com_deploy_prod_%h');
+});

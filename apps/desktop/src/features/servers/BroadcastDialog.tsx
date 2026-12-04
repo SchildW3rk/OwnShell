@@ -283,6 +283,9 @@ const BroadcastDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                         <span className="text-foreground">{result.stdout}</span>
                         <span className="text-warning">{result.stderr}</span>
                         {result.error && <span className="text-destructive">{result.error}</span>}
+                        {result.timedOut && (
+                          <span className="mt-1 block text-warning">{t('broadcast.timedOut')}</span>
+                        )}
                         {!result.stdout && !result.stderr && !result.error && (
                           <span className="text-muted-foreground">{t('broadcast.noOutput')}</span>
                         )}

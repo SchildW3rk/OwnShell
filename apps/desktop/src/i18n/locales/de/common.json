@@ -1940,7 +1940,7 @@
     "clear": "Leeren",
     "tooMany": "Höchstens {{max}} Hosts auswählen.",
     "command": "Befehl",
-    "hint": "Läuft ohne Terminal per SSH, parallel. Befehle, die auf eine Eingabe warten, werden nach 60 Sekunden abgebrochen. ⌘Enter zum Ausführen.",
+    "hint": "Läuft ohne Terminal per SSH, parallel. Befehle, die nach 60 Sekunden noch laufen, werden abgebrochen. ⌘Enter zum Ausführen.",
     "confirm_one": "Diesen Befehl auf {{count}} Host ausführen?",
     "confirm_other": "Diesen Befehl auf {{count}} Hosts ausführen?",
     "runNow": "Jetzt ausführen",
@@ -1952,6 +1952,7 @@
     "exitCode": "Exit-Code {{code}}",
     "truncated": "… Ausgabe gekürzt, zu sehen ist das Ende",
     "noOutput": "(keine Ausgabe)",
-    "failed": "Befehl fehlgeschlagen"
+    "failed": "Befehl fehlgeschlagen",
+    "timedOut": "OwnShell hat den Befehl abgebrochen, manche Server lassen ihn aber weiterlaufen. Prüfe den Host, bevor du ihn erneut ausführst."
   }
 }
