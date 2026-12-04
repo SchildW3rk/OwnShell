@@ -13,9 +13,12 @@
 			</array>
 		</dict>
 	</array>
+	<!-- Team servers use self-signed certificates on any address (LAN, Tailscale, VPN, public). The
+	     app pins the certificate from the invite, so the iOS CA check is replaced, not dropped.
+	     NSAllowsLocalNetworking would switch this key off, so it is not set. -->
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<key>NSAllowsLocalNetworking</key>
+		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
 </dict>
