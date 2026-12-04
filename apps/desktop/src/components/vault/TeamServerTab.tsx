@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
-import { Copy, RefreshCw, Search, Server, Share2, UserPlus, Users } from 'lucide-react';
+import { Copy, KeyRound, RefreshCw, Search, Server, Share2, TriangleAlert, UserPlus, Users } from 'lucide-react';
 import { Button, ConfirmDialog, FormField, FormInput, Modal, Select } from '@ownshell/ui';
 
 import type { DiscoveredHub, HubMembers, HubTeam, TeamPermission } from '../../../electron/preload/team-hub';
@@ -9,8 +9,8 @@ import { QrCode } from '../../features/servers/MobileExportDialog';
 import { ShareDialog, teamErrorKey, useResultToast } from './TeamVaultsTab';
 
 const NS = 'teamServer' as const;
-type MemberPermission = Exclude<TeamPermission, 'admin'>;
-const PERMISSIONS: MemberPermission[] = ['read', 'write', 'delete'];
+type MemberPermission = TeamPermission;
+const PERMISSIONS: MemberPermission[] = ['read', 'write', 'delete', 'admin'];
 type Target = { url: string; fp: string; name: string; claimed: boolean; teamName: string | null };
 
 /** Set up a new server (owner) or ask to join a team that already runs on it. */
@@ -18,17 +18,23 @@ const ConnectDialog: React.FC<{ target: Target; onClose: () => void; onDone: () 
   const { t } = useTranslation();
   const [teamName, setTeamName] = useState('');
   const [setupCode, setSetupCode] = useState('');
+  const [recoveryCode, setRecoveryCode] = useState('');
+  const [restoring, setRestoring] = useState(false);
   const [busy, setBusy] = useState(false);
   const setup = !target.claimed;
+  const missing = setup ? !teamName.trim() || !setupCode.trim() : restoring && !recoveryCode.trim();
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (busy || (setup && (!teamName.trim() || !setupCode.trim()))) return;
+    if (busy || missing) return;
     setBusy(true);
     try {
       if (setup) {
         await window.electronAPI.teamHub.claim({ url: target.url, fp: target.fp, setupCode, teamName: teamName.trim() });
         toast.success(t(`${NS}.created`));
+      } else if (restoring) {
+        await window.electronAPI.teamHub.restore({ url: target.url, fp: target.fp, code: recoveryCode });
+        toast.success(t(`${NS}.restored`));
       } else {
         await window.electronAPI.teamHub.join({ url: target.url, fp: target.fp });
       }
@@ -41,9 +47,9 @@ const ConnectDialog: React.FC<{ target: Target; onClose: () => void; onDone: () 
   };
 
   return (
-    <Modal isOpen onClose={onClose} title={t(setup ? `${NS}.setupTitle` : `${NS}.joinTitle`, { name: target.teamName ?? target.name })} size="md">
+    <Modal isOpen onClose={onClose} title={t(setup ? `${NS}.setupTitle` : restoring ? `${NS}.restoreTitle` : `${NS}.joinTitle`, { name: target.teamName ?? target.name })} size="md">
       <form className="space-y-4" onSubmit={(event) => void submit(event)}>
-        <p className="text-sm text-muted-foreground">{t(setup ? `${NS}.setupHint` : `${NS}.joinHint`)}</p>
+        <p className="text-sm text-muted-foreground">{t(setup ? `${NS}.setupHint` : restoring ? `${NS}.restoreHint` : `${NS}.joinHint`)}</p>
         <p className="truncate font-mono text-xs text-muted-foreground" title={target.url}>{target.url}</p>
         {setup && (
           <>
@@ -55,9 +61,19 @@ const ConnectDialog: React.FC<{ target: Target; onClose: () => void; onDone: () 
             </FormField>
           </>
         )}
-        <div className="flex justify-end gap-2">
+        {restoring && (
+          <FormField label={t(`${NS}.recoveryCode`)}>
+            <FormInput aria-label={t(`${NS}.recoveryCode`)} value={recoveryCode} maxLength={80} placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" className="font-mono" onChange={(e) => setRecoveryCode(e.target.value)} autoComplete="off" autoFocus />
+          </FormField>
+        )}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {!setup && (
+            <Button type="button" variant="ghost" size="sm" className="mr-auto" onClick={() => setRestoring(!restoring)}>
+              {t(restoring ? `${NS}.joinInstead` : `${NS}.restoreInstead`)}
+            </Button>
+          )}
           <Button type="button" variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
-          <Button type="submit" disabled={busy || (setup && (!teamName.trim() || !setupCode.trim()))}>{t(setup ? `${NS}.setup` : `${NS}.join`)}</Button>
+          <Button type="submit" disabled={busy || missing}>{t(setup ? `${NS}.setup` : restoring ? `${NS}.restore` : `${NS}.join`)}</Button>
         </div>
       </form>
     </Modal>
@@ -70,6 +86,19 @@ const MembersDialog: React.FC<{ team: HubTeam; onClose: () => void }> = ({ team,
   const [choice, setChoice] = useState<Record<string, MemberPermission>>({});
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState<{ device: string; name: string } | null>(null);
+  const [recovery, setRecovery] = useState<string | null>(null);
+
+  const createRecovery = async () => {
+    setBusy(true);
+    try {
+      setRecovery((await window.electronAPI.teamHub.recoveryCode(team.id)).code);
+      await reload();
+    } catch (error) {
+      toast.error(t(teamErrorKey(error, NS)));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const reload = useCallback(
     () => window.electronAPI.teamHub.members(team.id).then(setData).catch((error) => toast.error(t(teamErrorKey(error, NS)))),
@@ -139,7 +168,7 @@ const MembersDialog: React.FC<{ team: HubTeam; onClose: () => void }> = ({ team,
                     {member.name}
                     {member.self && <span className="ml-2 text-xs text-muted-foreground">{t(`${NS}.thisMac`)}</span>}
                   </p>
-                  {data.isAdmin && member.permission !== 'admin' ? (
+                  {data.isAdmin && !member.self ? (
                     <>
                       <Select
                         className="w-40"
@@ -161,13 +190,50 @@ const MembersDialog: React.FC<{ team: HubTeam; onClose: () => void }> = ({ team,
           </section>
 
           {data.isAdmin && (
+            <section className="space-y-2 rounded border border-border p-3">
+              <h3 className="flex items-center gap-2 text-sm font-medium text-foreground">
+                <KeyRound className="h-4 w-4 text-muted-foreground" />
+                {t(`${NS}.recoveryTitle`)}
+              </h3>
+              {recovery ? (
+                <>
+                  <p className="text-xs text-warning">{t(`${NS}.recoveryShown`)}</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="select-all break-all font-mono text-base tracking-wider text-foreground" aria-label={t(`${NS}.recoveryCode`)}>{recovery}</p>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="shrink-0 gap-1.5"
+                      onClick={() => void navigator.clipboard.writeText(recovery).then(() => toast.success(t(`${NS}.copied`)))}
+                    >
+                      <Copy className="h-4 w-4" />
+                      {t(`${NS}.copy`)}
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <p className={`text-xs ${data.hasRecovery ? 'text-muted-foreground' : 'text-warning'}`}>
+                  {t(data.hasRecovery ? `${NS}.recoveryReady` : `${NS}.recoveryMissing`)}
+                </p>
+              )}
+              {!recovery && (
+                <Button size="sm" variant={data.hasRecovery ? 'secondary' : 'primary'} disabled={busy} onClick={() => void createRecovery()}>
+                  {t(data.hasRecovery ? `${NS}.recoveryReplace` : `${NS}.recoveryCreate`)}
+                </Button>
+              )}
+            </section>
+          )}
+
+          {data.isAdmin && (
             <section className="flex flex-wrap items-start gap-4 rounded border border-border p-3">
               <QrCode text={data.invite} label={t(`${NS}.inviteQr`)} />
               <div className="min-w-0 flex-1 space-y-2">
                 <h3 className="text-sm font-medium text-foreground">{t(`${NS}.invite`)}</h3>
                 <p className="text-xs text-muted-foreground">{t(`${NS}.inviteHint`)}</p>
                 <div className="flex gap-2">
-                  <FormInput readOnly aria-label={t(`${NS}.inviteLink`)} value={data.invite} className="font-mono text-xs" />
+                  <div className="min-w-0 flex-1">
+                    <FormInput readOnly aria-label={t(`${NS}.inviteLink`)} value={data.invite} className="font-mono text-xs" />
+                  </div>
                   <Button
                     variant="secondary"
                     size="sm"
@@ -343,6 +409,13 @@ export const TeamServerTab: React.FC = () => {
                   <p className="font-mono text-2xl tracking-widest text-foreground" aria-label={t(`${NS}.code`)}>{team.joinCode}</p>
                 </div>
               )}
+              {team.status === 'member' && team.isAdmin && !team.hasRecovery && (
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-warning">
+                  <TriangleAlert className="h-4 w-4 shrink-0" />
+                  <span className="min-w-0 flex-1">{t(`${NS}.recoveryMissing`)}</span>
+                  <Button size="sm" variant="secondary" onClick={() => setManaging(team)}>{t(`${NS}.recoveryCreate`)}</Button>
+                </div>
+              )}
               {team.status === 'removed' && <p className="mt-3 text-sm text-warning">{t(`${NS}.removed`)}</p>}
               {team.status === 'needs-join' && <p className="mt-3 text-sm text-warning">{t(`${NS}.needsJoin`)}</p>}
             </li>
@@ -359,7 +432,7 @@ export const TeamServerTab: React.FC = () => {
           </Button>
         </div>
         {newServers.length === 0 ? (
-          <p className="text-xs text-muted-foreground">{t(searching ? `${NS}.searching` : `${NS}.noneFound`)}</p>
+          <p className="text-xs text-muted-foreground">{t(searching ? `${NS}.searching` : teams?.length ? `${NS}.noOthers` : `${NS}.noneFound`)}</p>
         ) : (
           <ul className="divide-y divide-border rounded border border-border">
             {newServers.map((hub) => (
@@ -383,7 +456,9 @@ export const TeamServerTab: React.FC = () => {
         <h3 className="text-sm font-medium text-foreground">{t(`${NS}.byAddress`)}</h3>
         <p className="text-xs text-muted-foreground">{t(`${NS}.byAddressHint`)}</p>
         <div className="flex max-w-xl gap-2">
-          <FormInput aria-label={t(`${NS}.address`)} value={address} placeholder="10.0.0.5 · ownshell-team://…" className="font-mono text-xs" onChange={(e) => setAddress(e.target.value)} />
+          <div className="min-w-0 flex-1">
+            <FormInput aria-label={t(`${NS}.address`)} value={address} placeholder="10.0.0.5 · ownshell-team://…" className="font-mono text-xs" onChange={(e) => setAddress(e.target.value)} />
+          </div>
           <Button type="submit" variant="secondary" disabled={!address.trim()}>{t(`${NS}.connect`)}</Button>
         </div>
       </form>

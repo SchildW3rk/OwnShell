@@ -2056,6 +2056,7 @@
     "found": "Team-Server in deinem Netzwerk",
     "searchAgain": "Erneut suchen",
     "searching": "Suche läuft …",
+    "noOthers": "In diesem Netzwerk wurde kein weiterer Team-Server gefunden.",
     "noneFound": "In diesem Netzwerk wurde kein Team-Server gefunden. Starte einen mit Docker (siehe Dokumentation) oder verbinde dich über die Adresse.",
     "notSetUp": "noch nicht eingerichtet",
     "byAddress": "Über Adresse oder Einladungslink verbinden",
@@ -2082,7 +2083,7 @@
     "leave": "Verlassen",
     "leaveTitle": "{{name}} verlassen?",
     "leaveMessage": "Deine Kopien der geteilten Einträge bleiben als persönliche Einträge auf diesem Mac. Dieser Mac bleibt als Mitglied eingetragen, bis der Admin ihn entfernt.",
-    "leaveOwnerMessage": "Du bist Besitzer dieses Teams. Nur dieser Mac kann Mitglieder freigeben und Rechte ändern; nach dem Verlassen kann niemand das Team mehr verwalten. Deine Kopien bleiben als persönliche Einträge auf diesem Mac.",
+    "leaveOwnerMessage": "Du bist Admin dieses Teams. Gibt es keinen weiteren Admin und keinen Wiederherstellungscode, kann nach deinem Austritt niemand mehr das Team verwalten. Deine Kopien bleiben als persönliche Einträge auf diesem Mac.",
     "membersTitle": "Mitglieder von {{name}}",
     "members": "Mitglieder",
     "thisMac": "dieser Mac",
@@ -2099,7 +2100,7 @@
       "read": "Lesen",
       "write": "Lesen und ändern",
       "delete": "Lesen, ändern und löschen",
-      "admin": "Besitzer"
+      "admin": "Admin"
     },
     "permissionsHint": "Wird ein Recht verringert oder ein Mitglied entfernt, bekommt das Team einen neuen Schlüssel; alle Einträge werden neu verschlüsselt.",
     "invite": "Mac oder Handy hinzufügen",
@@ -2130,7 +2131,7 @@
       "failed": "Team-Abgleich fehlgeschlagen",
       "locked": "Entsperre zuerst OwnShell.",
       "not-found": "Nicht gefunden.",
-      "unreachable": "Der Team-Server ist nicht erreichbar. Prüfe die Adresse, das Netzwerk oder VPN und ob der Server läuft.",
+      "unreachable": "Der Team-Server ist nicht erreichbar. Prüfe die Adresse, das Netzwerk oder VPN und ob der Server läuft. Erlaube OwnShell unter macOS in Systemeinstellungen → Datenschutz & Sicherheit → Lokales Netzwerk.",
       "wrong-server": "Das ist nicht der erwartete Team-Server: Sein Zertifikat hat sich geändert. Mach nur weiter, wenn dein Admin den Server ersetzt hat.",
       "bad-address": "Gib eine Adresse wie 10.0.0.5 oder einen Einladungslink ein.",
       "claimed": "Dieser Server hat schon ein Team. Tritt ihm stattdessen bei.",
@@ -2153,7 +2154,21 @@
       "needs-join": "Dieser Mac muss dem Team erneut beitreten.",
       "not-member": "Dieser Mac ist kein Mitglied des Teams.",
       "conflict": "Jemand anderes hat das Team gleichzeitig geändert. Versuche es erneut.",
-      "share-key-first": "Teile zuerst den SSH-Schlüssel dieses Hosts mit dem Team."
-    }
+      "share-key-first": "Teile zuerst den SSH-Schlüssel dieses Hosts mit dem Team.",
+      "wrong-recovery-code": "Falscher Wiederherstellungscode für dieses Team."
+    },
+    "restored": "Team wiederhergestellt. Entferne den verlorenen Mac unter Mitglieder.",
+    "restoreTitle": "{{name}} wiederherstellen",
+    "restoreHint": "Admin-Mac verloren? Mit dem Wiederherstellungscode des Teams wird dieser Mac Admin. Entferne danach den verlorenen Mac unter Mitglieder.",
+    "recoveryCode": "Wiederherstellungscode",
+    "restore": "Wiederherstellen",
+    "restoreInstead": "Ich habe einen Wiederherstellungscode",
+    "joinInstead": "Stattdessen Beitritt anfragen",
+    "recoveryTitle": "Wiederherstellungscode",
+    "recoveryShown": "Bewahre diesen Code jetzt auf, zum Beispiel im Passwortmanager oder ausgedruckt an einem sicheren Ort. Er wird nur dieses eine Mal angezeigt. Wer ihn hat, kann das Team verwalten.",
+    "recoveryReady": "Ein Wiederherstellungscode ist eingerichtet. Damit kann ein neuer Mac das Team übernehmen, falls alle Admin-Macs verloren gehen.",
+    "recoveryMissing": "Noch kein Wiederherstellungscode: Geht dieser Mac verloren, kann niemand mehr das Team verwalten.",
+    "recoveryReplace": "Neuen Code erstellen",
+    "recoveryCreate": "Wiederherstellungscode erstellen"
   }
 }

@@ -10,6 +10,9 @@
  *   signature and the author's permission again, so the hub cannot forge or read items.
  * - Removing a member or lowering a permission starts a new epoch: new team key, every item
  *   re-encrypted and re-signed by the owner.
+ * - Every admin gets the root signing key wrapped for its device, so any admin can manage
+ *   the team. A recovery code is an admin entry whose keys are derived from the code: with
+ *   it, a new Mac can take over the team when every admin Mac is lost.
  */
 import {
   createCipheriv,
@@ -81,6 +84,11 @@ function newPair(type: 'ed25519' | 'x25519'): KeyPair {
   return { pub: publicKey.export({ format: 'jwk' }).x!, priv: privateKey.export({ format: 'jwk' }).d! };
 }
 export const newSigningKey = () => newPair('ed25519');
+const PKCS8_PREFIX = { ed25519: '302e020100300506032b657004220420', x25519: '302e020100300506032b656e04220420' };
+function pairFromSeed(type: 'ed25519' | 'x25519', seed: Buffer): KeyPair {
+  const key = createPrivateKey({ key: Buffer.concat([Buffer.from(PKCS8_PREFIX[type], 'hex'), seed]), format: 'der', type: 'pkcs8' });
+  return { pub: createPublicKey(key).export({ format: 'jwk' }).x!, priv: key.export({ format: 'jwk' }).d! };
+}
 export const newBoxKey = () => newPair('x25519');
 const publicKey = (crv: 'Ed25519' | 'X25519', x: string) => createPublicKey({ key: { kty: 'OKP', crv, x }, format: 'jwk' });
 const privateKey = (crv: 'Ed25519' | 'X25519', pair: KeyPair) =>
@@ -143,6 +151,16 @@ export function unwrapKey(wrapped: Wrapped, box: KeyPair, org: string, epoch: nu
 
 export const newTeamKey = () => randomBytes(32);
 
+// The root signing key, wrapped for an admin device. Not bound to an epoch: it never changes.
+export const wrapRoot = (root: KeyPair, boxPub: string, org: string, device: string): Wrapped =>
+  wrapKey(fromB64u(root.priv), boxPub, org, 0, `root:${device}`);
+
+export function unwrapRoot(wrapped: Wrapped, box: KeyPair, org: string, device: string, rootPub: string): KeyPair {
+  const root = { pub: rootPub, priv: toB64u(unwrapKey(wrapped, box, org, 0, `root:${device}`)) };
+  if (!verifyText(root.pub, 'ownshell-root-check', signText(root, 'ownshell-root-check'))) throw new Error('team:bad-policy');
+  return root;
+}
+
 // ---------------------------------------------------------------------------------------
 // Policy: the member list, signed by the team root key
 
@@ -153,6 +171,8 @@ const memberSchema = z.object({
   box: key32,
   permission: z.enum(PERMISSIONS),
   key: wrappedSchema,
+  root: wrappedSchema.optional(), // admins only
+  recovery: z.literal(true).optional(), // the recovery code, not a device
 });
 export type Member = z.infer<typeof memberSchema>;
 
@@ -278,6 +298,19 @@ function base32(bytes: Buffer, length: number): string {
 const group = (code: string) => code.match(/.{1,4}/g)!.join('-');
 export const normalizeCode = (code: string) =>
   code.toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+
+/** 160-bit code that stands in for a lost admin Mac. Shown once; only its keys are stored. */
+export const newRecoveryCode = () => group(base32(randomBytes(20), 32));
+
+export function recoveryKeys(code: string): { device: string; sign: KeyPair; box: KeyPair } {
+  const derive = (label: string) => Buffer.from(hkdfSync('sha256', normalizeCode(code), 'ownshell-recovery', label, 32));
+  const id = derive('device').subarray(0, 16);
+  id[6] = (id[6] & 0x0f) | 0x40;
+  id[8] = (id[8] & 0x3f) | 0x80;
+  const hex = id.toString('hex');
+  const device = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  return { device, sign: pairFromSeed('ed25519', derive('sign')), box: pairFromSeed('x25519', derive('box')) };
+}
 
 /** 80-bit one-time code the hub prints while nobody owns it yet. */
 export const newSetupCode = () => group(base32(randomBytes(10), 16));

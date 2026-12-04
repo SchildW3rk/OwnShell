@@ -10,6 +10,7 @@ export interface HubTeam {
   status: 'pending' | 'member' | 'removed' | 'needs-join';
   permission: TeamPermission | null;
   isAdmin: boolean;
+  hasRecovery: boolean;
   joinCode: string;
   deviceName: string;
   last_synced_at: number | null;
@@ -27,14 +28,15 @@ export interface DiscoveredHub {
 export interface HubMembers {
   isAdmin: boolean;
   invite: string;
+  hasRecovery: boolean;
   members: Array<{ device: string; name: string; permission: TeamPermission; self: boolean }>;
   requests: Array<{ device: string; name: string; code: string }>;
 }
 
 export type HubAdminAction =
-  | { type: 'approve'; device: string; permission: Exclude<TeamPermission, 'admin'> }
+  | { type: 'approve'; device: string; permission: TeamPermission }
   | { type: 'reject'; device: string }
-  | { type: 'permission'; device: string; permission: Exclude<TeamPermission, 'admin'> }
+  | { type: 'permission'; device: string; permission: TeamPermission }
   | { type: 'remove'; device: string };
 
 export function createTeamHubApi(ipcRenderer: IpcRenderer) {
@@ -51,6 +53,9 @@ export function createTeamHubApi(ipcRenderer: IpcRenderer) {
       ipcRenderer.invoke('team-hub:claim', input) as Promise<{ id: string }>,
     join: (input: { url: string; fp: string; deviceName?: string }) =>
       ipcRenderer.invoke('team-hub:join', input) as Promise<{ id: string; code: string }>,
+    restore: (input: { url: string; fp: string; code: string; deviceName?: string }) =>
+      ipcRenderer.invoke('team-hub:restore', input) as Promise<{ id: string }>,
+    recoveryCode: (id: string) => ipcRenderer.invoke('team-hub:recovery-code', id) as Promise<{ code: string }>,
     members: (id: string) => ipcRenderer.invoke('team-hub:members', id) as Promise<HubMembers>,
     admin: (id: string, action: HubAdminAction) =>
       ipcRenderer.invoke('team-hub:admin', { id, action }) as Promise<TeamSyncResult>,

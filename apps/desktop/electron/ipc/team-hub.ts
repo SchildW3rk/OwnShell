@@ -4,7 +4,7 @@ import type { Kysely } from 'kysely';
 import { z } from 'zod';
 import type { Database } from '@ownshell/core';
 import { discoverHubs } from '../team-hub/client';
-import { claimHub, hubAdmin, hubMembers, joinHub, listHubTeams, probeHub } from '../team-hub/team';
+import { claimHub, createRecoveryCode, hubAdmin, hubMembers, joinHub, listHubTeams, probeHub, restoreHub } from '../team-hub/team';
 import { safeHandle } from './safe-ipc';
 import { noPayloadSchema } from './schemas/common';
 import { master, notifyChanged } from './team-vaults';
@@ -13,7 +13,7 @@ const idSchema = z.string().min(1).max(200);
 const urlSchema = z.string().url().max(300).refine((value) => value.startsWith('https://'));
 const fpSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const deviceName = z.string().trim().max(100).optional();
-const memberPermission = z.enum(['read', 'write', 'delete']);
+const memberPermission = z.enum(['read', 'write', 'delete', 'admin']);
 
 export function setupTeamHubHandlers(db: Kysely<Database>): void {
   safeHandle('team-hub:list', noPayloadSchema, () => listHubTeams(db, master));
@@ -37,6 +37,14 @@ export function setupTeamHubHandlers(db: Kysely<Database>): void {
     notifyChanged();
     return result;
   });
+
+  safeHandle('team-hub:restore', z.object({ url: urlSchema, fp: fpSchema, code: z.string().trim().min(1).max(80), deviceName }), async (_event, input) => {
+    const result = await restoreHub(db, master, input);
+    notifyChanged();
+    return result;
+  });
+
+  safeHandle('team-hub:recovery-code', idSchema, (_event, id) => createRecoveryCode(db, master, id));
 
   safeHandle('team-hub:members', idSchema, (_event, id) => hubMembers(db, master, id));
 

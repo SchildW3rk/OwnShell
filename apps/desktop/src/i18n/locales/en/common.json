@@ -2056,6 +2056,7 @@
     "found": "Team servers in your network",
     "searchAgain": "Search again",
     "searching": "Searching…",
+    "noOthers": "No other team server found in this network.",
     "noneFound": "No team server found in this network. Start one with Docker (see the documentation) or connect by address.",
     "notSetUp": "not set up yet",
     "byAddress": "Connect by address or invite link",
@@ -2082,7 +2083,7 @@
     "leave": "Leave",
     "leaveTitle": "Leave {{name}}?",
     "leaveMessage": "Your copies of the shared items stay on this Mac as personal items. This Mac stays listed as a member until the admin removes it.",
-    "leaveOwnerMessage": "You are the owner of this team. Only this Mac can approve members and change permissions; after leaving, nobody can manage the team any more. Your copies stay on this Mac as personal items.",
+    "leaveOwnerMessage": "You are an admin of this team. If no other admin or recovery code exists, nobody can manage the team after you leave. Your copies stay on this Mac as personal items.",
     "membersTitle": "Members of {{name}}",
     "members": "Members",
     "thisMac": "this Mac",
@@ -2099,7 +2100,7 @@
       "read": "Read",
       "write": "Read and change",
       "delete": "Read, change and delete",
-      "admin": "Owner"
+      "admin": "Admin"
     },
     "permissionsHint": "Lowering a permission or removing a member gives the team a new key; every item is encrypted again.",
     "invite": "Add a Mac or phone",
@@ -2130,7 +2131,7 @@
       "failed": "Team sync failed",
       "locked": "Unlock OwnShell first.",
       "not-found": "Not found.",
-      "unreachable": "The team server cannot be reached. Check the address, the network or VPN, and that the server is running.",
+      "unreachable": "The team server cannot be reached. Check the address, the network or VPN, and that the server is running. On macOS, allow OwnShell under System Settings → Privacy & Security → Local Network.",
       "wrong-server": "This is not the expected team server: its certificate changed. Do not continue unless your admin replaced the server.",
       "bad-address": "Enter an address like 10.0.0.5 or an invite link.",
       "claimed": "This server already has a team. Join it instead.",
@@ -2153,7 +2154,21 @@
       "needs-join": "This Mac must join the team again.",
       "not-member": "This Mac is not a member of the team.",
       "conflict": "Someone else changed the team at the same time. Try again.",
-      "share-key-first": "Share the SSH key of this host with the team first."
-    }
+      "share-key-first": "Share the SSH key of this host with the team first.",
+      "wrong-recovery-code": "Wrong recovery code for this team."
+    },
+    "restored": "Team restored. Remove the lost Mac under Members.",
+    "restoreTitle": "Restore {{name}}",
+    "restoreHint": "Lost the admin Mac? With the team's recovery code this Mac becomes an admin. Afterwards remove the lost Mac under Members.",
+    "recoveryCode": "Recovery code",
+    "restore": "Restore",
+    "restoreInstead": "I have a recovery code",
+    "joinInstead": "Ask to join instead",
+    "recoveryTitle": "Recovery code",
+    "recoveryShown": "Store this code now, for example in your password manager or printed in a safe place. It is shown only this once. Whoever has it can manage the team.",
+    "recoveryReady": "A recovery code is set up. With it, a new Mac can take over the team if every admin Mac is lost.",
+    "recoveryMissing": "No recovery code yet: if this Mac is lost, nobody can manage the team any more.",
+    "recoveryReplace": "Create new code",
+    "recoveryCreate": "Create recovery code"
   }
 }

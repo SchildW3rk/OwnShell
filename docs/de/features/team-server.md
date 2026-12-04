@@ -3,7 +3,7 @@
 Ein Team-Server teilt **Hosts**, **SSH-Schlüssel**, **Snippets** und **Zugangsdaten** mit deinem Team. Ihr betreibt ihn selbst, zum Beispiel mit Docker auf einem Dev-Server, den alle im Firmennetz oder über ein VPN erreichen. Es gibt keine OwnShell-Cloud und kein Konto.
 
 - Jeder Mac (und später jedes Handy) hat **einen eigenen Schlüssel**. Niemand teilt ein Passwort.
-- Der **Besitzer** gibt neue Geräte frei und legt pro Gerät fest: **Lesen**, **Lesen und ändern** oder **Lesen, ändern und löschen**.
+- **Admins** geben neue Geräte frei und legt pro Gerät fest: **Lesen**, **Lesen und ändern** oder **Lesen, ändern und löschen**.
 - Der Server speichert nur **verschlüsselte und signierte** Daten. Er kann eure Einträge nicht lesen und nicht unbemerkt ändern.
 - Jeder Mac behält eine vollständige Kopie und funktioniert offline. Abgeglichen wird, sobald der Server erreichbar ist.
 
@@ -31,13 +31,14 @@ Im Log steht ein **Einrichtungscode**, zum Beispiel `Setup code: 05SD-PNK5-YZFZ-
 
 1. Öffne in OwnShell **Vault → Team-Server**. Server in deinem Netzwerk erscheinen unter **Team-Server in deinem Netzwerk**. Hinter einem VPN gibst du die Adresse unter **Über Adresse oder Einladungslink verbinden** ein.
 2. Klicke auf **Einrichten**, gib einen Team-Namen und den Einrichtungscode aus dem Log ein.
-3. Du bist jetzt **Besitzer**. Klicke auf **Geteilte Einträge wählen** und hake die Hosts, Schlüssel, Snippets und Zugangsdaten an.
+3. Du bist jetzt **Admin**. Klicke auf **Geteilte Einträge wählen** und hake die Hosts, Schlüssel, Snippets und Zugangsdaten an.
+4. Erstelle gleich einen **Wiederherstellungscode** (siehe [unten](#wenn-der-admin-mac-verloren-geht)). OwnShell erinnert dich daran, bis du es tust.
 
 ## Mac hinzufügen
 
 1. Öffne auf dem neuen Mac **Vault → Team-Server** und klicke neben dem Team auf **Beitreten**, oder verbinde dich mit dem Einladungslink aus **Mitglieder**.
 2. Der neue Mac zeigt einen **Freigabecode**, zum Beispiel `C629-8G53`.
-3. Öffne auf dem Mac des Besitzers **Mitglieder**. Das neue Gerät wartet unter **Warten auf Freigabe** mit seinem Code. Vergleiche den Code (persönlich, am Telefon oder im Chat), wähle das Recht und klicke auf **Freigeben**.
+3. Öffne auf dem Mac eines Admins **Mitglieder**. Das neue Gerät wartet unter **Warten auf Freigabe** mit seinem Code. Vergleiche den Code (persönlich, am Telefon oder im Chat), wähle das Recht und klicke auf **Freigeben**.
 
 Der neue Mac bekommt die geteilten Einträge innerhalb weniger Sekunden.
 
@@ -54,11 +55,13 @@ Der neue Mac bekommt die geteilten Einträge innerhalb weniger Sekunden.
 | Lesen | geteilte Einträge nutzen und kopieren |
 | Lesen und ändern | zusätzlich geteilte Einträge anlegen und bearbeiten |
 | Lesen, ändern und löschen | zusätzlich geteilte Einträge für alle löschen |
-| Besitzer | alles, dazu Geräte freigeben und Rechte ändern |
+| Admin | alles, dazu Geräte freigeben, Rechte ändern und den Wiederherstellungscode erstellen |
 
 Der Server lehnt Änderungen ab, die ein Gerät nicht machen darf, und jeder andere Mac prüft noch einmal nach. Auf einem Mac ohne das Recht wird eine lokale Änderung beim nächsten Abgleich zurückgenommen, und OwnShell sagt Bescheid.
 
-Wird ein Recht verringert oder ein Gerät entfernt, bekommt das Team einen **neuen Schlüssel**: Der Mac des Besitzers verschlüsselt und signiert alle Einträge neu.
+Wird ein Recht verringert oder ein Gerät entfernt, bekommt das Team einen **neuen Schlüssel**: Der Mac des Admins verschlüsselt und signiert alle Einträge neu.
+
+Ein Team kann **mehrere Admins** haben: Wähle **Admin**, wenn du ein Gerät freigibst oder sein Recht änderst. Mach nur Leute zum Admin, denen du vertraust: Ein Admin darf alles, und ein früherer Admin kennt weiterhin den Signaturschlüssel des Teams (der Server nimmt seine Änderungen aber nicht mehr an).
 
 ## So funktioniert der Abgleich
 
@@ -71,14 +74,26 @@ Wird ein Recht verringert oder ein Gerät entfernt, bekommt das Team einen **neu
 
 Klicke unter **Mitglieder** auf **Entfernen**. Das Gerät verliert den Zugriff, das Team bekommt einen neuen Schlüssel, und die Kopien der geteilten Einträge auf dem Gerät werden beim nächsten Abgleich gelöscht. Was das Gerät schon gesehen hat, kann es weiterhin kennen: Ändere geteilte Passwörter und Schlüssel, wenn jemand geht.
 
-**Verlassen** auf dem eigenen Mac eines Mitglieds behält seine Kopien als persönliche Einträge; das Gerät bleibt eingetragen, bis der Besitzer es entfernt.
+**Verlassen** auf dem eigenen Mac eines Mitglieds behält seine Kopien als persönliche Einträge; das Gerät bleibt eingetragen, bis ein Admin es entfernt.
 
 ## Sicherheit
 
 - Geräte nutzen Ed25519-Schlüssel für Signaturen und X25519, um den Team-Schlüssel zu empfangen. Einträge sind mit AES-256-GCM verschlüsselt.
-- Die Mitgliederliste ist mit dem Team-Schlüssel des Besitzers signiert. Der Server kann keine Geräte hinzufügen und keine Rechte ändern.
+- Die Mitgliederliste ist mit dem Signaturschlüssel des Teams signiert, den nur Admins haben. Der Server kann keine Geräte hinzufügen und keine Rechte ändern.
 - OwnShell merkt sich die neueste Mitgliederliste und lehnt eine ältere ab.
 - Verbindungen nutzen TLS 1.3, das Zertifikat des Servers wird beim Beitritt gemerkt.
 - Die Geräteschlüssel liegen auf deinem Mac, verschlüsselt mit deinem Master-Passwort. Nach einem [Zurücksetzen des Master-Passworts](/de/getting-started#wiederherstellungsschlussel-sichern) werden die geteilten Einträge entfernt, und der Mac muss neu beitreten.
 
-Grenzen dieser Version: ein Team pro Server, und nur der Mac des Besitzers kann Mitglieder verwalten. Der Team-Schlüssel des Besitzers ist noch nicht Teil der OwnShell-[Backups](/de/advanced/backup-restore): Geht der Mac des Besitzers verloren, behalten alle ihre Kopien, aber niemand kann mehr Geräte freigeben oder entfernen. Starte den Server dann mit einem neuen Volume, richte ihn neu ein und lass alle erneut beitreten.
+## Wenn der Admin-Mac verloren geht
+
+Mac kaputt oder gestohlen? Mit dem **Wiederherstellungscode** übernimmt ein neuer Mac das Team:
+
+1. Öffne auf dem Mac eines Admins **Mitglieder** und klicke auf **Wiederherstellungscode erstellen**. Bewahre den Code (8 Gruppen wie `AH3N-5ETP-…`) im Passwortmanager auf oder drucke ihn aus und lege ihn sicher ab. Er wird nur einmal angezeigt; OwnShell speichert ihn nicht. **Neuen Code erstellen** ersetzt ihn, der alte gilt dann nicht mehr.
+2. Sind alle Admin-Macs verloren: Öffne auf einem neuen Mac **Vault → Team-Server**, klicke beim Team auf **Beitreten** und dann auf **Ich habe einen Wiederherstellungscode**. Gib den Code ein und klicke auf **Wiederherstellen**. Der neue Mac wird Admin und bekommt alle geteilten Einträge.
+3. Öffne **Mitglieder** und **entferne** den verlorenen Mac. Das Team bekommt einen neuen Schlüssel, der verlorene Mac kann neue Änderungen nicht mehr lesen.
+
+Wer den Wiederherstellungscode hat, kann das Team verwalten. Behandle ihn wie das Root-Passwort eines Servers. Ein zweiter Admin-Mac ist ebenfalls ein Backup.
+
+Die Daten selbst sind auch ohne Code sicher: Jedes Mitglied hat eine vollständige Kopie, und der Server behält die verschlüsselten Einträge. Sichere zusätzlich das Docker-Volume des Servers.
+
+Grenzen dieser Version: ein Team pro Server.

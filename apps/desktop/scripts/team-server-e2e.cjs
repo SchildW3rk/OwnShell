@@ -8,14 +8,16 @@
 //   node scripts/team-server-e2e.cjs approve <profile> <code> <permission>  approve the request showing <code>
 //   node scripts/team-server-e2e.cjs remove  <profile> <memberName>         remove a member (new team key)
 //   node scripts/team-server-e2e.cjs check   <profile>                      sync and print state
+//   node scripts/team-server-e2e.cjs recovery <profile>                     create a recovery code, print RECOVERY
+//   node scripts/team-server-e2e.cjs restore <profile> <recoveryCode>       new Mac takes over the team with the code
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const cap = require('./screenshots/capture.cjs');
 
 const [mode, profile, arg1, arg2] = process.argv.slice(2);
-if (!['owner', 'join', 'approve', 'remove', 'check'].includes(mode) || !profile) {
-  console.error('usage: team-server-e2e.cjs owner|join|approve|remove|check <profile> [...]');
+if (!['owner', 'join', 'approve', 'remove', 'check', 'recovery', 'restore'].includes(mode) || !profile) {
+  console.error('usage: team-server-e2e.cjs owner|join|approve|remove|check|recovery|restore <profile> [...]');
   process.exit(2);
 }
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -108,6 +110,23 @@ async function state(page) {
       });
       await page.getByRole('button', { name: 'Sync now' }).click();
       await page.getByText(/you may not make this change/).first().waitFor();
+    } else if (mode === 'recovery') {
+      if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+      await page.getByRole('button', { name: 'Create recovery code' }).first().click(); // the warning on the team card
+      await page.locator('section', { hasText: 'Recovery code' }).getByRole('button', { name: 'Create recovery code' }).click();
+      const code = await page.getByLabel('Recovery code', { exact: true }).textContent({ timeout: 30_000 });
+      console.log(`RECOVERY ${code}`);
+      if (process.env.SHOT_END) await page.screenshot({ path: process.env.SHOT_END });
+      await page.getByRole('button', { name: 'Done' }).click();
+    } else if (mode === 'restore') {
+      await page.getByRole('button', { name: 'Join', exact: true }).first().click({ timeout: 15_000 });
+      await page.getByRole('button', { name: 'I have a recovery code' }).click();
+      await page.getByLabel('Recovery code', { exact: true }).fill(arg1);
+      if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+      await page.locator('form').getByRole('button', { name: 'Restore', exact: true }).click();
+      await page.getByText(/Team restored/).first().waitFor({ timeout: 30_000 });
+      await page.getByRole('button', { name: 'Sync now' }).click();
+      await page.getByText(/Team synced/).first().waitFor();
     } else if (mode === 'approve' || mode === 'remove') {
       await page.getByRole('button', { name: 'Members' }).click();
       if (mode === 'approve') {
@@ -117,7 +136,8 @@ async function state(page) {
         if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
         await row.getByRole('button', { name: 'Approve' }).click();
       } else {
-        await page.locator('li', { hasText: arg1 }).getByRole('button', { name: 'Remove' }).click();
+        // "this Mac" has no Remove button, so this also works when both Macs have the same name.
+        await page.locator('li', { hasText: arg1 }).filter({ has: page.getByRole('button', { name: 'Remove' }) }).getByRole('button', { name: 'Remove' }).click();
         await page.getByRole('button', { name: 'Remove', exact: true }).last().click();
       }
       await page.getByText('Saved').first().waitFor({ timeout: 30_000 });
@@ -132,7 +152,7 @@ async function state(page) {
       }
     }
     await wait(500);
-    if (process.env.SHOT_END && mode !== 'approve' && mode !== 'remove') await page.screenshot({ path: process.env.SHOT_END });
+    if (process.env.SHOT_END && !['approve', 'remove', 'recovery'].includes(mode)) await page.screenshot({ path: process.env.SHOT_END });
     console.log(`STATE ${JSON.stringify(await state(page))}`);
   } catch (error) {
     await page.screenshot({ path: path.join(root, 'failed.png') }).catch(() => {});

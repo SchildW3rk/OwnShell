@@ -1,7 +1,7 @@
 /**
  * Team server membership and sync for this Mac. One team per server. The device keys (and on
- * the owner's Mac the team root key) are stored encrypted with the master key; the team key
- * is unwrapped from the signed policy for every sync and never stored.
+ * admin Macs the team root key) are stored encrypted with the master key; the team key is
+ * unwrapped from the signed policy for every sync and never stored.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
 import os from 'node:os';
@@ -18,17 +18,21 @@ import {
   inviteLink,
   joinCode,
   newBoxKey,
+  newRecoveryCode,
   newSigningKey,
   newTeamKey,
   openItem,
   parseInvite,
+  recoveryKeys,
   sealItem,
   signPolicy,
   statusResponseSchema,
   syncResponseSchema,
   unwrapKey,
+  unwrapRoot,
   verifyPolicy,
   wrapKey,
+  wrapRoot,
   type KeyPair,
   type Member,
   type Permission,
@@ -50,7 +54,8 @@ export interface HubConfig {
   deviceName: string;
   sign: KeyPair;
   box: KeyPair;
-  rootKey?: KeyPair; // only on the owner's Mac
+  rootKey?: KeyPair; // only on admin Macs
+  hasRecovery?: boolean; // the team has a recovery code
   hashKey: string; // local HMAC key for change detection
   policyVersion: number; // newest verified policy: an older one means the server rolled back
   status: 'pending' | 'member' | 'removed';
@@ -137,7 +142,10 @@ export async function claimHub(
   const deviceName = (input.deviceName || os.hostname()).slice(0, 100);
   const policy: Policy = {
     protocol: 1, org, name: input.teamName, version: 1, epoch: 1, root: root.pub,
-    members: [{ device, name: deviceName, sign: sign.pub, box: box.pub, permission: 'admin', key: wrapKey(newTeamKey(), box.pub, org, 1, device) }],
+    members: [{
+      device, name: deviceName, sign: sign.pub, box: box.pub, permission: 'admin',
+      key: wrapKey(newTeamKey(), box.pub, org, 1, device), root: wrapRoot(root, box.pub, org, device),
+    }],
   };
   await hubRequest(ep, 'POST', '/v1/claim', {
     body: { policy: signPolicy(root, policy) },
@@ -233,6 +241,7 @@ async function open(db: Kysely<Database>, crypto: MasterCrypto, teamId: string):
     await db.deleteFrom('team_vault_items').where('team_vault_id', '=', teamId).execute();
     cfg.status = 'removed';
     cfg.permission = null;
+    cfg.rootKey = undefined;
     await saveConfig(db, crypto, teamId, cfg);
     return 'removed' as const;
   };
@@ -260,6 +269,9 @@ async function open(db: Kysely<Database>, crypto: MasterCrypto, teamId: string):
   const me = policy.members.find((member) => member.device === cfg.device);
   if (!me) return removed();
   const teamKey = unwrapKey(me.key, cfg.box, policy.org, policy.epoch, cfg.device);
+  if (me.permission !== 'admin') cfg.rootKey = undefined;
+  else if (me.root && !cfg.rootKey) cfg.rootKey = unwrapRoot(me.root, cfg.box, policy.org, cfg.device, cfg.root);
+  cfg.hasRecovery = policy.members.some((m) => m.recovery);
   return { cfg, ep, response, policy, me, teamKey };
 }
 
@@ -312,6 +324,7 @@ export function syncHub(db: Kysely<Database>, crypto: MasterCrypto, teamId: stri
 export interface HubMembers {
   isAdmin: boolean;
   invite: string;
+  hasRecovery: boolean;
   members: Array<{ device: string; name: string; permission: Permission; self: boolean }>;
   requests: Array<{ device: string; name: string; code: string }>;
 }
@@ -324,7 +337,8 @@ export function hubMembers(db: Kysely<Database>, crypto: MasterCrypto, teamId: s
     return {
       isAdmin: !!cfg.rootKey,
       invite: inviteLink(cfg.url, cfg.fp),
-      members: policy.members.map((m) => ({ device: m.device, name: m.name, permission: m.permission, self: m.device === cfg.device })),
+      hasRecovery: !!cfg.hasRecovery,
+      members: policy.members.filter((m) => !m.recovery).map((m) => ({ device: m.device, name: m.name, permission: m.permission, self: m.device === cfg.device })),
       requests: cfg.rootKey ? response.requests.map((r) => ({ device: r.device, name: r.name, code: joinCode(r, cfg.fp, cfg.root, cfg.org) })) : [],
     };
   });
@@ -336,11 +350,17 @@ async function publishPolicy(session: Session, members: Member[], options: { rot
   if (!cfg.rootKey) throw new Error('team:forbidden');
   const epoch = options.rotate ? policy.epoch + 1 : policy.epoch;
   const key = options.rotate ? newTeamKey() : teamKey;
+  const rootKey = cfg.rootKey;
   const next: Policy = {
     ...policy,
     version: policy.version + 1,
     epoch,
-    members: options.rotate ? members.map((m) => ({ ...m, key: wrapKey(key, m.box, policy.org, epoch, m.device) })) : members,
+    // Every admin can sign the member list; nobody else holds the root key.
+    members: members.map(({ root, ...m }) => ({
+      ...m,
+      key: options.rotate ? wrapKey(key, m.box, policy.org, epoch, m.device) : m.key,
+      root: m.permission === 'admin' ? root ?? wrapRoot(rootKey, m.box, policy.org, m.device) : undefined,
+    })),
   };
   const items = options.rotate
     ? response.items.map((item) => {
@@ -359,9 +379,9 @@ async function publishPolicy(session: Session, members: Member[], options: { rot
 }
 
 type AdminAction =
-  | { type: 'approve'; device: string; permission: Exclude<Permission, 'admin'> }
+  | { type: 'approve'; device: string; permission: Permission }
   | { type: 'reject'; device: string }
-  | { type: 'permission'; device: string; permission: Exclude<Permission, 'admin'> }
+  | { type: 'permission'; device: string; permission: Permission }
   | { type: 'remove'; device: string };
 
 export function hubAdmin(db: Kysely<Database>, crypto: MasterCrypto, teamId: string, action: AdminAction): Promise<HubSyncResult> {
@@ -372,7 +392,7 @@ export function hubAdmin(db: Kysely<Database>, crypto: MasterCrypto, teamId: str
     if (typeof session === 'string') throw new Error(`team:${session}`);
     const { policy, response, cfg } = session;
     if (action.device === cfg.device) throw new Error('team:forbidden');
-    const member = policy.members.find((m) => m.device === action.device);
+    const member = policy.members.find((m) => m.device === action.device && !m.recovery);
     switch (action.type) {
       case 'approve': {
         const request = response.requests.find((r) => r.device === action.device);
@@ -399,6 +419,74 @@ export function hubAdmin(db: Kysely<Database>, crypto: MasterCrypto, teamId: str
   });
 }
 
+/**
+ * Creates a new recovery code (replacing an old one, which then stops working). The code is
+ * returned once and never stored on this Mac.
+ */
+export function createRecoveryCode(db: Kysely<Database>, crypto: MasterCrypto, teamId: string): Promise<{ code: string }> {
+  return withTeamLock(async () => {
+    await syncLocked(db, crypto, teamId);
+    const session = await open(db, crypto, teamId);
+    if (typeof session === 'string') throw new Error(`team:${session}`);
+    const { policy, teamKey } = session;
+    const code = newRecoveryCode();
+    const rk = recoveryKeys(code);
+    const others = policy.members.filter((m) => !m.recovery);
+    const replacing = others.length !== policy.members.length;
+    const entry: Member = { device: rk.device, name: 'Recovery code', sign: rk.sign.pub, box: rk.box.pub, permission: 'admin', recovery: true, key: wrapKey(teamKey, rk.box.pub, policy.org, policy.epoch, rk.device) };
+    // Dropping the old code's entry needs a new team key, like removing a member.
+    await publishPolicy(session, [...others, entry], { rotate: replacing });
+    await syncLocked(db, crypto, teamId);
+    return { code };
+  });
+}
+
+/**
+ * A new Mac takes over the team with the recovery code: it signs itself in as admin with the
+ * keys derived from the code. The lost Macs stay members until an admin removes them.
+ */
+export async function restoreHub(
+  db: Kysely<Database>,
+  crypto: MasterCrypto,
+  input: { url: string; fp: string; code: string; deviceName?: string }
+): Promise<{ id: string }> {
+  if (!crypto.isUnlocked()) throw new Error('team:locked');
+  const ep = await pinned(input.url, input.fp);
+  const info = infoSchema.parse(await hubRequest(ep, 'GET', '/v1/info'));
+  if (!info.claimed || !info.org || !info.root) throw new Error('team:not-claimed');
+  const rk = recoveryKeys(input.code);
+  const recovery = { device: rk.device, sign: rk.sign };
+  const raw = await hubRequest(ep, 'GET', '/v1/sync', { auth: recovery }).catch((error: Error) => {
+    throw new Error(error.message === 'team:unknown-device' || error.message === 'team:not-member' ? 'team:wrong-recovery-code' : error.message);
+  });
+  const policy = verifyPolicy(syncResponseSchema.parse(raw).policy, info.root);
+  const entry = policy.members.find((m) => m.device === rk.device && m.recovery && m.permission === 'admin' && m.root);
+  if (policy.org !== info.org || !entry?.root) throw new Error('team:wrong-recovery-code');
+  const teamKey = unwrapKey(entry.key, rk.box, policy.org, policy.epoch, rk.device);
+  const rootKey = unwrapRoot(entry.root, rk.box, policy.org, rk.device, policy.root);
+  await existingTeam(db, crypto, policy.org);
+
+  const sign = newSigningKey();
+  const box = newBoxKey();
+  const device = randomUUID();
+  const deviceName = (input.deviceName || os.hostname()).slice(0, 100);
+  const next: Policy = {
+    ...policy,
+    version: policy.version + 1,
+    members: [...policy.members, {
+      device, name: deviceName, sign: sign.pub, box: box.pub, permission: 'admin',
+      key: wrapKey(teamKey, box.pub, policy.org, policy.epoch, device), root: wrapRoot(rootKey, box.pub, policy.org, device),
+    }],
+  };
+  await hubRequest(ep, 'POST', '/v1/policy', { body: { policy: signPolicy(rootKey, next) }, auth: recovery });
+  const cfg: HubConfig = {
+    ...ep, org: policy.org, root: policy.root, device, deviceName, sign, box, rootKey, hasRecovery: true,
+    hashKey: randomBytes(32).toString('base64url'), policyVersion: next.version, status: 'member', permission: 'admin', joinCode: '',
+  };
+  await insertTeam(db, crypto, policy.name, cfg);
+  return { id: policy.org };
+}
+
 // ---------------------------------------------------------------------------------------
 
 export interface HubTeam {
@@ -408,6 +496,7 @@ export interface HubTeam {
   status: HubConfig['status'] | 'needs-join';
   permission: Permission | null;
   isAdmin: boolean;
+  hasRecovery: boolean;
   joinCode: string;
   deviceName: string;
   last_synced_at: number | null;
@@ -420,7 +509,7 @@ export async function listHubTeams(db: Kysely<Database>, crypto: MasterCrypto): 
     const cfg = row.hub_config_encrypted && crypto.isUnlocked() ? (JSON.parse(crypto.decrypt(row.hub_config_encrypted)) as HubConfig) : null;
     return {
       id: row.id, name: row.name, url: row.hub_url!, status: cfg?.status ?? 'needs-join', permission: cfg?.permission ?? null,
-      isAdmin: !!cfg?.rootKey, joinCode: cfg?.joinCode ?? '', deviceName: cfg?.deviceName ?? '',
+      isAdmin: !!cfg?.rootKey, hasRecovery: !!cfg?.hasRecovery, joinCode: cfg?.joinCode ?? '', deviceName: cfg?.deviceName ?? '',
       last_synced_at: row.last_synced_at, last_error: row.last_error,
     };
   });

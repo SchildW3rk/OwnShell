@@ -3,11 +3,13 @@
 ### Team server
 - Share hosts, SSH keys, snippets and logins with your team under **Vault → Team server**, through a small server you run yourself (Docker, `apps/sync-hub`). No OwnShell cloud, no account.
 - OwnShell finds the server in your network; behind a VPN you connect by address or invite link.
-- Every Mac has its own key. The owner approves new devices after comparing a code and sets **read**, **read and change** or **read, change and delete** per device.
+- Every Mac has its own key. An admin approves new devices after comparing a code and sets **read**, **read and change** or **read, change and delete** per device.
 - The server stores only encrypted, signed items and enforces the permissions; every Mac checks the signatures again.
 - Removing a device or lowering a permission gives the team a new key. A removed Mac loses the shared items at its next sync.
 - If two people change the same item, the team keeps the first change and the other version stays as a personal copy.
 - The invite is also shown as a QR code for the upcoming phone app.
+- A team can have several admins.
+- **Recovery code**: if every admin Mac is lost or stolen, a new Mac takes over the team with the code and removes the lost Mac.
 
 ### Device sync
 - Keep hosts, SSH keys, snippets and logins the same on all your Macs under **Vault → Device sync**, through an encrypted folder you already sync (iCloud Drive, Syncthing, a network share or Git). No server, no account.
