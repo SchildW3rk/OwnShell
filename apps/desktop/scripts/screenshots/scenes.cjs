@@ -24,6 +24,30 @@ async function closePanes(page) {
 async function seed(page, env, hostId) {
   await page.evaluate(async ({ env, hostId }) => {
     const api = window.electronAPI;
+    // 2.1+: more hosts for filters, saved views and broadcast, an operational note.
+    const prod = (await api.hosts.getAll()).find((h) => h.id === hostId);
+    const copy = (label) => api.hosts.create({ label, hostname: prod.hostname, port: prod.port, username: prod.username, auth_type: prod.auth_type, password_encrypted: prod.password_encrypted, key_id: prod.key_id, jump_host_id: null });
+    await copy('acme-prod-2');
+    await copy('acme-staging-1');
+    await api.hosts.create({ label: 'acme-web-1', hostname: 'web-1.acme.example', port: 22, username: 'deploy', auth_type: 'password', password: 'example-not-a-real-password', key_id: null, jump_host_id: null });
+    await api.settings.set('sidebar.views.hosts', JSON.stringify([
+      { id: 'v-prod', name: 'Production', query: 'prod' },
+      { id: 'v-staging', name: 'Staging', query: 'staging' },
+    ]));
+    await api.notes.save('host', hostId, [
+      '# acme-prod-1',
+      '',
+      '## Deploy',
+      '- `cd ~/acme-shop && docker compose pull && docker compose up -d`',
+      '- Check https://status.acme.example afterwards',
+      '',
+      '## Quirks',
+      '- Disk fills up with old images: `docker image prune -af` monthly',
+      '- Backups run at 02:00, do not restart Postgres then',
+      '',
+      '## Contacts',
+      '- Hosting support: support@hoster.example (contract 4711)',
+    ].join('\n'));
     const cred = (title, username, password, url, tags) => api.vault.credentials.create({ title, username, password, url, notes: null, tags });
     await cred('Postgres – production', 'app', 'example-not-a-real-password', 'postgres://db.internal:5432/app', ['database', 'prod']);
     await cred('Container registry', 'ci-bot', 'example-registry-token', 'https://registry.example.com', ['ci']);
@@ -226,6 +250,95 @@ module.exports = [
       }
       await box.fill('{"type":"ack","id":"ord_1042"}');
       await wait(800);
+    },
+  },
+  {
+    name: 'command-palette',
+    async reset({ page }) { await page.keyboard.press('Escape'); await wait(400); },
+    async run({ page }) {
+      await closePanes(page);
+      await section(page, 'Servers');
+      await page.keyboard.press('Meta+K');
+      await page.keyboard.type('acme', { delay: 40 });
+      await wait(800);
+    },
+  },
+  {
+    name: 'operational-notes',
+    async reset({ page }) { await page.keyboard.press('Escape'); await wait(400); },
+    async run({ page }) {
+      await page.getByText('acme-prod-1', { exact: true }).first().click({ button: 'right' });
+      await page.getByText('Operational note', { exact: true }).click();
+      await page.getByText('Hosting support').first().waitFor();
+      await wait(800);
+    },
+  },
+  {
+    name: 'saved-views',
+    async reset({ page }) { await page.getByRole('searchbox', { name: 'Filter' }).first().fill(''); },
+    async run({ page }) {
+      await page.getByRole('button', { name: 'Production', exact: true }).click();
+      await wait(600);
+    },
+  },
+  {
+    name: 'ssh-config-import',
+    async reset({ page }) { await page.keyboard.press('Escape'); await wait(400); },
+    async run({ page, env }) {
+      const fs = require('node:fs');
+      const path = require('node:path');
+      const { execFileSync } = require('node:child_process');
+      const dot = path.join(env.localHome, '.ssh');
+      fs.mkdirSync(dot, { recursive: true });
+      for (const [name, pass] of [['id_ed25519', ''], ['acme_deploy', 'example-passphrase']]) {
+        if (!fs.existsSync(path.join(dot, name))) execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', pass, '-C', 'sam@laptop', '-f', path.join(dot, name)]);
+      }
+      fs.writeFileSync(path.join(dot, 'config'), [
+        'Host bastion', '  HostName bastion.acme.example', '  User sam', '',
+        'Host app-1 app-2', '  HostName %h.acme.internal', '  User deploy', '  IdentityFile ~/.ssh/acme_deploy', '  ProxyJump bastion', '',
+        'Host backup-nas', '  HostName 192.168.1.20', '  Port 2222', '  User backup', '',
+        'Host *', '  User sam', '',
+      ].join('\n'));
+      await page.getByRole('button', { name: 'Import from ~/.ssh/config' }).click();
+      await page.getByText('app-1', { exact: true }).waitFor();
+      await wait(600);
+    },
+  },
+  {
+    name: 'broadcast',
+    async reset({ page }) { await page.keyboard.press('Escape'); await wait(400); },
+    async run({ page }) {
+      await page.getByRole('button', { name: 'Run command on several hosts' }).click();
+      await page.getByRole('button', { name: 'Production', exact: true }).last().click();
+      await page.getByRole('button', { name: 'Select shown' }).click();
+      await page.locator('#broadcast-command').fill("uptime && docker ps --format '{{.Names}}: {{.Status}}'");
+      await page.getByRole('button', { name: /^Run on \d+ hosts$/ }).click();
+      await page.getByRole('button', { name: 'Run now' }).click();
+      await page.getByText(/^Results for:/).waitFor({ timeout: 70000 });
+      await wait(800);
+    },
+  },
+  {
+    name: 'host-persistent-session',
+    async reset({ page }) { await page.keyboard.press('Escape'); await wait(400); },
+    async run({ page }) {
+      await page.getByRole('searchbox', { name: 'Filter' }).first().fill('');
+      await page.getByText('acme-prod-1', { exact: true }).first().click({ button: 'right' });
+      await page.getByText('Edit', { exact: true }).click();
+      const option = page.getByText('Keep terminal sessions on the server (tmux)');
+      await option.click();
+      await option.scrollIntoViewIfNeeded();
+      await wait(600);
+    },
+  },
+  {
+    name: 'mobile-export',
+    async reset({ page }) { await page.keyboard.press('Escape'); await wait(400); },
+    async run({ page }) {
+      await page.getByText('acme-web-1', { exact: true }).first().click({ button: 'right' });
+      await page.getByText('Open on phone', { exact: true }).click();
+      await page.getByRole('img', { name: 'QR code for acme-web-1' }).waitFor();
+      await wait(600);
     },
   },
 ];

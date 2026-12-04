@@ -63,7 +63,11 @@ async function maskAddresses(page, ssh, home, remoteHome) {
     const swap = s => s.replaceAll(remoteHome, '/home/deploy').replaceAll(home, '~').replaceAll(`benchmark@127.0.0.1:${port}`, 'deploy@10.0.0.12').replaceAll(`127.0.0.1:${port}`, '10.0.0.12').replaceAll('benchmark@127.0.0.1', 'deploy@10.0.0.12').replaceAll(`:${port}`, ':22');
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.nodeValue.includes(String(port)) || n.nodeValue.includes('benchmark@') || n.nodeValue.includes(home) || n.nodeValue.includes(remoteHome)) n.nodeValue = swap(n.nodeValue);
-    for (const el of document.querySelectorAll('input')) if (el.value.includes(String(port))) el.value = swap(el.value);
+    // React splits `{user}@{host}` into separate text nodes.
+    const exact = { benchmark: 'deploy', '127.0.0.1': '10.0.0.12', [String(port)]: '22' };
+    const walker2 = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = walker2.nextNode(); n; n = walker2.nextNode()) if (exact[n.nodeValue]) n.nodeValue = exact[n.nodeValue];
+    for (const el of document.querySelectorAll('input')) el.value = exact[el.value] ?? (el.value.includes(String(port)) ? swap(el.value) : el.value);
   }, { port: ssh.port, home, remoteHome });
 }
 
