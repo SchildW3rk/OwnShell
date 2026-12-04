@@ -7,7 +7,7 @@
 Lege einen Host mit **Bezeichnung**, **Adresse**, **Port** (Standard 22) und **Benutzername** an.
 
 - **Verbindungstyp**: *SSH + SFTP* (Terminal und alle Werkzeuge) oder *Nur SFTP* (Dateiübertragungen, kein Terminal).
-- **Authentifizierung**: *Passwort* oder *Schlüssel*. Passwörter werden mit deinem Master-Passwort verschlüsselt. Lass das Passwort beim Bearbeiten leer, um das aktuelle zu behalten. ssh-agent wird nicht verwendet.
+- **Authentifizierung**: *Passwort* oder *Schlüssel*. Passwörter werden mit deinem Master-Passwort verschlüsselt. Lass das Passwort beim Bearbeiten leer, um das aktuelle zu behalten. Der eingebaute SSH-Client nutzt keinen ssh-agent; das native Terminal nutzt dein OpenSSH-Setup.
 - **Jump Host**: *Direkt* oder ein anderer gespeicherter Host (siehe [Jump-Hosts](#jump-hosts)).
 
 Hosts, S3-Verbindungen und Datenbanken lassen sich in der Seitenleiste in **Ordnern** organisieren und als **Favoriten** markieren. Zum Speichern eines Hosts muss OwnShell entsperrt sein.
@@ -105,7 +105,7 @@ Der Export enthält nie Passwörter, Schlüssel oder Notizen. Erzeuge auf dem Ha
 
 ## Host-Key-Prüfung
 
-- **Integrierte SSH-Verbindungen** (Tabs Dateien, Tunnel, Docker, Datenbank, Jump-Hosts, das integrierte Terminal): Bei der ersten Verbindung zeigt OwnShell den SHA256-Fingerprint des Host-Keys des Servers und wartet bis zu zwei Minuten auf deine Bestätigung, wie die Abfrage von OpenSSH. Der Schlüssel wird nur für die angezeigte Adresse gespeichert. Nichts, auch nicht dein Passwort oder Schlüssel, wird gesendet, bevor du auf **Vertrauen und verbinden** klickst; **Abbrechen** schließt die Verbindung. Der bestätigte Fingerprint wird für diesen Host gespeichert, und jede spätere Verbindung muss denselben Schlüssel vorweisen. Ändert er sich, verweigert OwnShell die Verbindung und zeigt beide Fingerprints an.
+- **Integrierte SSH-Verbindungen** (Tabs Dateien, Tunnel, Docker, Datenbank, Jump-Hosts, das integrierte Terminal): Bei der ersten Verbindung zeigt OwnShell den SHA256-Fingerprint des Host-Keys des Servers und wartet bis zu zwei Minuten auf deine Bestätigung, wie die Abfrage von OpenSSH. Der Schlüssel wird nur für die angezeigte Adresse gespeichert. Die SSH-Anmeldung wartet, bis du auf **Vertrauen und verbinden** klickst, dein Passwort oder Schlüssel geht also vorher nicht raus; **Abbrechen** schließt die Verbindung. Der bestätigte Fingerprint wird für diesen Host gespeichert, und jede spätere Verbindung muss denselben Schlüssel vorweisen. Ändert er sich, verweigert OwnShell die Verbindung und zeigt beide Fingerprints an.
 - Wurde der Server-Schlüssel absichtlich geändert (Neuinstallation, neuer Server), öffne das Bearbeitungsformular des Hosts, prüfe den gespeicherten Fingerprint und klicke auf **Host-Schlüssel zurücksetzen**. Die nächste Verbindung zeigt den neuen Fingerprint zur Bestätigung an. Änderst du Adresse oder Port eines Hosts, wird der gespeicherte Schlüssel gelöscht, und die nächste Verbindung fragt erneut.
 - Jump-Hosts werden genauso geprüft, jeder gegen seinen eigenen gespeicherten Schlüssel.
 - Eine Verbindung, die startet, während das OwnShell-Fenster ausgeblendet ist, kann nicht fragen; ein unbekannter Schlüssel wird dann abgelehnt. Öffne das Fenster und verbinde dich erneut.
@@ -114,7 +114,7 @@ Der Export enthält nie Passwörter, Schlüssel oder Notizen. Erzeuge auf dem Ha
 
 ## Jump-Hosts
 
-Wähle im Host-Formular einen Jump Host. Hat dieser Jump Host selbst einen Jump Host, folgt OwnShell der Kette, sodass Multi-Hop-Setups funktionieren. Schleifen werden beim Speichern abgelehnt. Jeder Hop nutzt seine eigenen gespeicherten Zugangsdaten, mit einem Timeout von 30 Sekunden pro Hop.
+Wähle im Host-Formular einen Jump Host. Hat dieser Jump Host selbst einen Jump Host, folgt OwnShell der Kette, sodass Multi-Hop-Setups funktionieren. Schleifen werden beim Speichern abgelehnt. Jeder Hop nutzt seine eigenen gespeicherten Zugangsdaten, mit einem Timeout von 30 Sekunden pro Hop (pausiert, solange eine Host-Key-Bestätigung offen ist).
 
 Jump-Hosts gelten für das integrierte Terminal, SFTP, Tunnel, Docker und Datenbanken. Hosts mit Jump Host nutzen immer das integrierte Terminal.
 

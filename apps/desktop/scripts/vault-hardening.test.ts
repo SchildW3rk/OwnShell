@@ -29,6 +29,7 @@ import { VAULT_MAGIC } from '../electron/backup/types';
 import {
   applyUriCredentials,
   assertNoSecretUriOptions,
+  MongoUriOptionError,
   splitUriCredentials,
 } from '../electron/db-explorer/connection/uri-credentials';
 import { MongoDBAdapter } from '../electron/db-explorer/adapters/mongodb-adapter';
@@ -197,12 +198,8 @@ test('connection URI credentials are split off, including multi-host URIs', () =
     password: null,
     secretOptions: [],
   });
-  assert.deepEqual(splitUriCredentials('mongodb://h/db?appName=me@x'), {
-    uri: 'mongodb://h/db?appName=me@x',
-    username: null,
-    password: null,
-    secretOptions: [],
-  });
+  // The driver reads `h/db?appName=me` as a user name and refuses the string, so a save does too.
+  assert.throws(() => splitUriCredentials('mongodb://h/db?appName=me@x'), MongoUriOptionError);
 });
 
 test('a crafted backup cannot leave a plaintext password in the database', async () => {
@@ -217,12 +214,15 @@ test('a crafted backup cannot leave a plaintext password in the database', async
     dbConnections: [
       connection('mongo-uri-only', 'mongodb://admin:plain%2Dpw-1@h1:27017,h2:27017/app', null),
       connection('mongo-both', 'mongodb://root:plain-pw-2@db.example/app', 'kept-pw'),
+      // The driver cannot parse it: the profile is restored without the string.
+      connection('mongo-broken', 'mongodb+srv://root:plain-pw-3@h1,h2/app?proxyPassword=plain-pw-4', null),
     ],
   }));
   await new BackupManager(db).restoreVault(vault);
 
   const dump = dumpDatabase();
   assert.ok(!dump.includes('plain-pw-1') && !dump.includes('plain%2Dpw-1') && !dump.includes('plain-pw-2'));
+  assert.ok(!dump.includes('plain-pw-3') && !dump.includes('plain-pw-4'));
   const rows = await db.selectFrom('db_connections').selectAll().orderBy('id').execute();
   const both = rows.find((row) => row.id === 'mongo-both')!;
   const uriOnly = rows.find((row) => row.id === 'mongo-uri-only')!;
@@ -231,6 +231,7 @@ test('a crafted backup cannot leave a plaintext password in the database', async
   assert.equal(cryptoManager.decryptData(uriOnly.password_encrypted!), 'plain-pw-1');
   assert.equal(both.connection_uri, 'mongodb://db.example/app');
   assert.equal(cryptoManager.decryptData(both.password_encrypted!), 'kept-pw');
+  assert.equal(rows.find((row) => row.id === 'mongo-broken')!.connection_uri, null);
   cryptoManager.lock();
 });
 
@@ -349,6 +350,15 @@ test('a legacy unlock cannot overwrite a recovery reset that runs at the same ti
     cryptoManager.lock();
     await assert.rejects(pending, /locked while unlocking/);
     assert.equal(cryptoManager.isUnlocked(), false);
+
+    // Locked while an unlock still waits behind another job: it must not start afterwards and unlock.
+    const ahead = cryptoManager.unlock('wrong-pw');
+    const queued = cryptoManager.unlock('new-pw');
+    cryptoManager.lock();
+    assert.equal(await ahead, false);
+    await assert.rejects(queued, /locked while unlocking/);
+    assert.equal(cryptoManager.isUnlocked(), false);
+    assert.equal(await cryptoManager.unlock('new-pw'), true);
   } finally {
     cryptoManager.lock();
     cryptoManager.init(db);
@@ -372,6 +382,53 @@ test('Mongo connection strings: secret options are removed, credentials go back 
   assert.equal(srv.host, 'cluster.example');
   // Credentials already in the URI win.
   assert.equal(applyUriCredentials('mongodb://a:b@h1,h2/db', 'c', 'd'), 'mongodb://a:b@h1,h2/db');
+});
+
+test('Mongo connection strings: every spelling of a secret option goes, strings the driver cannot parse are refused', () => {
+  const split = splitUriCredentials(
+    'mongodb://h/db?proxyPassword=a-secret&PROXYPASSWORD=b-secret&proxypassword=c-secret&appName=x' +
+      '&authMechanismProperties=SERVICE_NAME:m,aws_session_token:d-secret&AUTHMECHANISMPROPERTIES=AWS_SESSION_TOKEN:e-secret'
+  );
+  assert.ok(!split.uri.includes('-secret'), split.uri);
+  assert.deepEqual(split.secretOptions, ['proxyPassword', 'authMechanismProperties.AWS_SESSION_TOKEN']);
+  assert.match(decodeURIComponent(split.uri), /appName=x/);
+  assert.match(decodeURIComponent(split.uri), /authMechanismProperties=SERVICE_NAME:m(&|$)/);
+
+  for (const bad of ['mongodb://u:pw@/db?proxyPassword=x', 'mongodb+srv://u:pw@h1,h2/db', 'MONGODB://u:pw@h/db', 'u:pw@h/db', 'not a uri']) {
+    assert.throws(
+      () => splitUriCredentials(bad),
+      (error: unknown) => error instanceof MongoUriOptionError && error.i18nKey === 'db.connectionUriInvalid' && !error.message.includes('pw'),
+      bad
+    );
+  }
+  // The form also keeps PostgreSQL/MySQL/Redis strings (unused for connecting): credentials still go.
+  assert.deepEqual(splitUriCredentials('postgres://u:pw@db/app?sslmode=require'), {
+    uri: 'postgres://db/app?sslmode=require',
+    username: 'u',
+    password: 'pw',
+    secretOptions: [],
+  });
+});
+
+test('mongosh gets the connection string without any password and asks for it itself', async () => {
+  const { buildShellLaunch } = await import('../electron/ipc/database-explorer/connections');
+  const base = {
+    id: 'c1', name: 'm', type: 'mongodb', host: 'db.internal', port: 27018, database: 'app', username: 'ad min',
+    auth_database: 'admin', replica_set: 'rs0', connection_mode: 'local', read_only: 0, password_encrypted: null,
+  };
+  const launch = (extra: object) =>
+    buildShellLaunch({ ...base, ...extra } as unknown as Parameters<typeof buildShellLaunch>[0]);
+  const built = launch({ connection_uri: null });
+  if (built.shell) {
+    assert.deepEqual(built.args, ['mongodb://ad%20min@db.internal:27018/app?authSource=admin&replicaSet=rs0']);
+    assert.equal(built.env, undefined);
+    // A string an older version stored with the password in it: the password does not reach argv.
+    const legacy = launch({ username: null, connection_uri: 'mongodb://root:legacy-secret@h1,h2/app?proxyPassword=px-secret' });
+    assert.ok(!JSON.stringify(legacy).includes('secret'), JSON.stringify(legacy));
+    assert.deepEqual(legacy.args, ['mongodb://root@h1,h2/app']);
+  } else {
+    assert.equal(built.reason, 'missing-tool');
+  }
 });
 
 test('a restored multi-host Mongo profile gets its credentials back and parses in the driver', async () => {

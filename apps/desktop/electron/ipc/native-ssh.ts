@@ -133,17 +133,20 @@ const FINGERPRINT_PATTERN = /^SHA256:[A-Za-z0-9+/]{43}$/;
  * known_hosts files are ignored. Without one, OpenSSH asks as usual, even if ~/.ssh/config says
  * otherwise.
  *
- * Command line options win over ~/.ssh/config, so a pinned session also turns off what would
- * skip or loosen the check: SSHFP records (VerifyHostKeyDNS), the localhost exemption, the
- * known_hosts IP check and connection sharing (an existing ControlMaster socket would reuse a
- * connection whose host key was never checked against the pin).
+ * Command line options win over ~/.ssh/config, so every session turns off what would skip the
+ * prompt or the check: SSHFP records (VerifyHostKeyDNS) and the localhost exemption. A pinned
+ * session also turns off the known_hosts IP check and connection sharing (an existing
+ * ControlMaster socket would reuse a connection whose host key was never checked against the pin).
+ * Without a pin, connection sharing stays as the user set it up: OwnShell has no key of its own to
+ * enforce, and a shared socket was opened by the user's own ssh under their own known_hosts.
  *
  * ProxyJump / ProxyCommand from ~/.ssh/config stay: OwnShell's own jump hosts are not used here,
  * so they are the user's explicit route, and the pin is checked end to end through them. Those
  * hops are verified by OpenSSH against ~/.ssh/known_hosts, as in a normal terminal.
  */
 export function hostKeyArgs(fingerprint: string | null | undefined): string[] {
-  if (!fingerprint) return ['-o', 'StrictHostKeyChecking=ask'];
+  const noSkip = ['-o', 'VerifyHostKeyDNS=no', '-o', 'NoHostAuthenticationForLocalhost=no'];
+  if (!fingerprint) return ['-o', 'StrictHostKeyChecking=ask', ...noSkip];
   if (!FINGERPRINT_PATTERN.test(fingerprint)) {
     throw new Error('The stored host key fingerprint is invalid. Reset it in the host settings.');
   }
@@ -158,10 +161,7 @@ export function hostKeyArgs(fingerprint: string | null | undefined): string[] {
     'GlobalKnownHostsFile=/dev/null',
     '-o',
     'UpdateHostKeys=no',
-    '-o',
-    'VerifyHostKeyDNS=no',
-    '-o',
-    'NoHostAuthenticationForLocalhost=no',
+    ...noSkip,
     '-o',
     'CheckHostIP=no',
     '-o',

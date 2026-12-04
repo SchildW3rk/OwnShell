@@ -128,6 +128,7 @@ export function setupCryptoHandlers(mainWindow: BrowserWindow, db: Kysely<Databa
     try {
       logger.info('IPC: crypto:unlock');
 
+      const generation = cryptoManager.getLockGeneration();
       const success = await cryptoManager.unlock(password);
 
       if (success) {
@@ -138,6 +139,10 @@ export function setupCryptoHandlers(mainWindow: BrowserWindow, db: Kysely<Databa
         await encryptLegacyAuthSecrets(db).catch((error) =>
           logger.warn('Could not encrypt legacy API auth secrets', error)
         );
+        // Locked during the migration: report failure, the lock handler already wiped the key.
+        if (generation !== cryptoManager.getLockGeneration()) {
+          throw new Error('App was locked while unlocking');
+        }
 
         logger.info('App unlocked successfully');
         return { success: true };

@@ -15,15 +15,19 @@ import { applyUriCredentials } from './uri-credentials';
 import { setupDatabaseTunnel, stopDatabaseTunnel } from './tunnel';
 import type { AnyAdapter, TestConnectionConfig } from './types';
 
+type MongoConfirmation = (...args: Parameters<typeof confirmPrivateDestination>) => Promise<boolean>;
+export type MongoTestCode = 'MONGO_TEST_SSH_SESSION_REQUIRED' | 'MONGO_TEST_SSH_IP_REQUIRED';
+
 /**
  * Test a database connection without saving it.
  */
 export async function testDatabaseConnection(
-  config: TestConnectionConfig
+  config: TestConnectionConfig,
+  confirm: MongoConfirmation = confirmPrivateDestination
 ): Promise<{ success: boolean; error?: string; code?: string }> {
   if (config.type === 'mongodb') {
     try {
-      return { success: await testMongoConnection(config) };
+      return await testMongoConnection(config, confirm);
     } catch {
       logger.warn('MongoDB connection test failed');
       return { success: false };
@@ -209,30 +213,36 @@ async function probeMongo(uri: ConnectionString, config: TestConnectionConfig, o
   }
 }
 
-async function testMongoConnection(config: TestConnectionConfig): Promise<boolean> {
-  if (!cryptoManager.isUnlocked()) return false;
+async function testMongoConnection(
+  config: TestConnectionConfig,
+  confirm: MongoConfirmation
+): Promise<{ success: boolean; code?: MongoTestCode }> {
+  if (!cryptoManager.isUnlocked()) return { success: false };
   if (!shouldUseSshTunnel(config)) {
     const probes = await prepareMongoProbes(config);
     const privateTargets = probes.filter(({ privateTarget }) => privateTarget);
-    if (privateTargets.length && !await confirmPrivateDestination('mongodb',
-      privateTargets.map(({ host, port }) => mongoAuthority(host, port)).join('\n'))) return false;
-    if (!cryptoManager.isUnlocked()) return false;
+    if (privateTargets.length && !await confirm('mongodb',
+      privateTargets.map(({ host, port }) => mongoAuthority(host, port)).join('\n'))) return { success: false };
+    if (!cryptoManager.isUnlocked()) return { success: false };
     const results = await Promise.allSettled(probes.map(({ uri, lookup }) => probeMongo(uri, config, { lookup })));
-    return results.some(({ status }) => status === 'fulfilled');
+    return { success: results.some(({ status }) => status === 'fulfilled') };
   }
 
   // Reuse an established route. Opening a new SSH chain would let another machine
   // resolve unvalidated jump destinations outside the scope of the Mongo probe.
   const sessionId = config.sshHostId && findSessionByHostId(config.sshHostId);
   const session = sessionId && sshSessionManager.getSession(sessionId);
-  if (!sessionId || !session || session.isWorkerSession || !getSSHClient(sessionId)) return false;
+  if (!sessionId || !session || session.isWorkerSession || !getSSHClient(sessionId)) {
+    return { success: false, code: 'MONGO_TEST_SSH_SESSION_REQUIRED' };
+  }
   const host = config.host.replace(/^\[|\]$/g, '');
   const target = host.toLowerCase() === 'localhost' ? '127.0.0.1' : host;
   const docker = config.executionMode === 'docker';
-  if (!docker && destinationKind(target) === 'blocked') return false;
+  if (!docker && !isIP(target)) return { success: false, code: 'MONGO_TEST_SSH_IP_REQUIRED' };
+  if (!docker && destinationKind(target) === 'blocked') return { success: false };
   const destination = docker ? config.dockerContainer : mongoAuthority(target, config.port);
-  if (!destination || !await confirmPrivateDestination('mongodb', `${destination} via ${session.hostname}`) ||
-      !cryptoManager.isUnlocked()) return false;
+  if (!destination || !await confirm('mongodb', `${destination} via ${session.hostname}`) ||
+      !cryptoManager.isUnlocked()) return { success: false };
   const connectionId = `test-${Date.now()}`;
   const tunnel = await setupDatabaseTunnel({
     ...config, host: docker ? config.host : target, id: connectionId,
@@ -246,13 +256,13 @@ async function testMongoConnection(config: TestConnectionConfig): Promise<boolea
     },
   });
   try {
-    if (!cryptoManager.isUnlocked()) return false;
+    if (!cryptoManager.isUnlocked()) return { success: false };
     const uri = mongoProbeUri({ ...config, host: '127.0.0.1', port: tunnel.localPort });
     uri.searchParams.set('directConnection', 'true');
     const tls = buildTlsOptions(config.sslMode, { ca: config.sslCa, verifyHost: host });
     await probeMongo(uri, config, tls?.checkServerIdentity
       ? { checkServerIdentity: tls.checkServerIdentity, servername: tls.servername } : {});
-    return true;
+    return { success: true };
   } finally {
     await stopDatabaseTunnel(tunnel.tunnelId);
   }

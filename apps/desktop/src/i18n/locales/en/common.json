@@ -583,6 +583,7 @@
     "test": "Test Connection",
     "testing": "Testing...",
     "testSuccess": "Connected! Found {{count}} bucket(s)",
+    "credentialsRequiredForOriginChange": "Re-enter the access key ID and secret access key to change the S3 endpoint origin.",
     "saveHttpBeforeTesting": "Save this HTTP endpoint before testing it.",
     "testFailed": "Connection failed",
     "fillRequired": "Please fill in all required fields",
@@ -1329,7 +1330,15 @@
     "importStatementRejected": "Import rejected: {{statement}} statements are not allowed in a SQL import.",
     "importClientCommandRejected": "Import rejected: line {{line}} contains a client command (such as \\! or system) or another construct that is not allowed in an imported dump. Nothing was imported.",
     "importLineTooLong": "Import rejected: line {{line}} is longer than {{mb}} MB. Nothing was imported.",
+    "importLineTooLong_partial": "The import stopped at line {{line}}: it is longer than {{mb}} MB. The statements before it were imported (into the cleared database if you chose to clear it).",
+    "importClientCommandRejected_partial": "The import stopped at line {{line}}: it contains a client command (such as \\! or system) or another construct that is not allowed in an imported dump. The statements before it were imported (into the cleared database if you chose to clear it).",
+    "importBackslashQuote": "Import rejected: line {{line}} has a string with a backslash right before a quote, which PostgreSQL reads differently depending on server settings. Nothing was imported. Export the data with COPY (the pg_dump default, without --inserts) and try again.",
+    "importBackslashQuote_partial": "The import stopped at line {{line}}: it has a string with a backslash right before a quote, which PostgreSQL reads differently depending on server settings. The statements before it were imported (into the cleared database if you chose to clear it).",
+    "connectionUriInvalid": "The connection string is not valid. Check it or clear the field, then save again.",
+    "mongoUriSecretOptions": "Remove the secret-bearing option from the MongoDB connection string before saving.",
     "connectionErrors": {
+      "MONGO_TEST_SSH_SESSION_REQUIRED": "Open a main-process SSH session to the selected host before testing this MongoDB connection. Worker-based SSH sessions cannot run this test.",
+      "MONGO_TEST_SSH_IP_REQUIRED": "Enter the MongoDB server IP address as seen from the SSH host, or localhost for a database on that host. This test cannot validate remote DNS names.",
       "MYSQL_TLS_IP_HOST": "MySQL certificate verification needs the server host name, not an IP address. Enter the name from the certificate, or choose \"Require, don't verify\".",
       "CONNECTION_REFUSED": "Connection refused. Check that the database server is running and reachable.",
       "TIMEOUT": "Connection timed out. Check host and port and that the database is reachable.",
@@ -1430,6 +1439,22 @@
     }
   },
   "api": {
+    "confirmSecretVariables": {
+      "message": "Allow this request to send saved secret variables to the destination shown below?",
+      "direct": "Direct connection",
+      "insecure": "TLS certificate verification is disabled",
+      "cancel": "Cancel",
+      "allow": "Allow once",
+      "cancelled": "Sending secret variables was cancelled.",
+      "scopes": {
+        "runtime": "Collection run",
+        "request": "Request",
+        "folder": "Folder",
+        "collection": "Collection",
+        "environment": "Vault environment",
+        "global": "Global variables"
+      }
+    },
     "confirmAuthDestination": {
       "message": "Allow this destination to use saved API authentication?",
       "messageForFolder": "Allow requests in this folder to use the saved API authentication?",
@@ -1604,6 +1629,7 @@
       "size": "Size",
       "raw": "Raw",
       "REDIRECT_OTHER_HOST": "Redirect not followed: it points to another host or port, and requests through an SSH host never leave that route.",
+      "REDIRECT_SECRET_VARIABLES": "Redirect blocked because the request used secret variables and the destination has a different origin.",
       "REDIRECT_LIMIT": "Redirect not followed: the limit of 10 redirects was reached."
     },
     "addItem": "Add Item",
@@ -1677,7 +1703,7 @@
       "copyMenu": "Copy as curl",
       "copyPlaceholders": "Copy as curl (variables as placeholders)",
       "copyResolved": "Copy as curl (public variables resolved)",
-      "resolvedWarning": "The command will contain the decrypted values of your environment variables, including secrets such as tokens and passwords. Anything that can read your clipboard can read them.",
+      "resolvedWarning": "The command resolves non-secret variables. Saved secrets stay as placeholders. Anyone who can read your clipboard can see the command.",
       "copyAnyway": "Copy with secrets",
       "copiedResolved": "curl command with public variables resolved copied",
       "copyFailed": "Could not copy: {{error}}",

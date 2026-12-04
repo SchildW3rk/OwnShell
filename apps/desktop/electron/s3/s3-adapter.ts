@@ -43,9 +43,10 @@ function isAWSEndpoint(endpoint: string): boolean {
 export class S3Adapter {
   private client: S3Client;
 
-  constructor(config: S3ConnectionConfig, saved = false, privateApproved = false) {
+  constructor(config: S3ConnectionConfig, saved = false, approvedAddresses: string[] = []) {
+    const privateApproved = approvedAddresses.length > 0;
     const url = assertS3Endpoint(config.endpoint, saved, privateApproved);
-    const lookup = s3Lookup(privateApproved, url.protocol === 'http:', endpointHostname(url));
+    const lookup = s3Lookup(approvedAddresses, url.protocol === 'http:', endpointHostname(url));
     // Auto-detect forcePathStyle for non-AWS endpoints (Hetzner, MinIO, etc.)
     const forcePathStyle = privateApproved || !isAWSEndpoint(url.hostname);
 
@@ -79,10 +80,10 @@ export class S3Adapter {
   /**
    * Test the connection by listing buckets
    */
-  async testConnection(): Promise<{ success: boolean; bucketCount?: number; error?: string }> {
+  async testConnection(abortSignal: AbortSignal): Promise<{ success: boolean; bucketCount?: number; error?: string }> {
     try {
       logger.debug('S3: Testing connection');
-      const response = await this.client.send(new ListBucketsCommand({}));
+      const response = await this.client.send(new ListBucketsCommand({}), { abortSignal });
       const bucketCount = response.Buckets?.length || 0;
 
       logger.info('S3: Connection test successful', { bucketCount });
@@ -340,16 +341,18 @@ export class S3Adapter {
  * Avoids decrypting credentials for every request
  */
 class S3ClientCache {
-  private cache: Map<string, { adapter: S3Adapter; lastUsed: number; endpoint: string; privateApproved: boolean }> = new Map();
+  private cache: Map<string, { adapter: S3Adapter; lastUsed: number; endpoint: string; approval: string }> = new Map();
+  private tests = new Map<S3Adapter, () => void>();
   private maxAge: number = 30 * 60 * 1000; // 30 minutes
 
   /**
    * Get or create an S3 adapter for a connection
    */
-  getOrCreate(connectionId: string, config: S3ConnectionConfig, privateApproved = false): S3Adapter {
+  getOrCreate(connectionId: string, config: S3ConnectionConfig, approvedAddresses: string[] = []): S3Adapter {
     const existing = this.cache.get(connectionId);
+    const approval = JSON.stringify(approvedAddresses);
 
-    if (existing?.endpoint === config.endpoint && existing.privateApproved === privateApproved) {
+    if (existing?.endpoint === config.endpoint && existing.approval === approval) {
       existing.lastUsed = Date.now();
       logger.debug('S3 Cache: Using cached client', { connectionId });
       return existing.adapter;
@@ -357,13 +360,33 @@ class S3ClientCache {
 
     logger.debug('S3 Cache: Creating new client', { connectionId });
     this.remove(connectionId);
-    const adapter = new S3Adapter(config, true, privateApproved);
-    this.cache.set(connectionId, { adapter, lastUsed: Date.now(), endpoint: config.endpoint, privateApproved });
+    const adapter = new S3Adapter(config, true, approvedAddresses);
+    this.cache.set(connectionId, { adapter, lastUsed: Date.now(), endpoint: config.endpoint, approval });
 
     // Cleanup old entries
     this.cleanup();
 
     return adapter;
+  }
+
+  async test(adapter: S3Adapter, timeoutMs = 10000): ReturnType<S3Adapter['testConnection']> {
+    const controller = new AbortController();
+    const { promise: stopped, resolve } = Promise.withResolvers<{ success: false }>();
+    const finish = () => {
+      if (!this.tests.delete(adapter)) return;
+      clearTimeout(timer);
+      controller.abort();
+      adapter.destroy();
+      resolve({ success: false });
+    };
+    const timer = setTimeout(finish, timeoutMs);
+    this.tests.set(adapter, finish);
+    try {
+      return await Promise.race([stopped, adapter.testConnection(controller.signal)]);
+    } finally {
+      clearTimeout(timer);
+      if (this.tests.delete(adapter)) adapter.destroy();
+    }
   }
 
   /**
@@ -382,6 +405,7 @@ class S3ClientCache {
    * Clear all cached clients
    */
   clear(): void {
+    for (const finish of this.tests.values()) finish();
     for (const [, entry] of this.cache) {
       entry.adapter.destroy();
     }

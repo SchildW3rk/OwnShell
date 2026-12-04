@@ -680,7 +680,7 @@ function testRemoteDumpShellQuotesInputs() {
 function testRestoreAndRedaction() {
   const restore = buildLocalRestoreCommand(createConfig({ password: 'pw' }));
   assert.equal(restore.command, 'psql');
-  assert.ok(restore.args.includes('ON_ERROR_STOP=0'));
+  assert.ok(restore.args.includes('ON_ERROR_STOP=1'));
 
   assert.equal(
     redactCommand("PGPASSWORD='pw with spaces' pg_dump -h 127.0.0.1"),

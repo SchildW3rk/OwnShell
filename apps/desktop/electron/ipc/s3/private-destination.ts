@@ -1,16 +1,16 @@
 import { SETTINGS_KEYS, type SettingsQueries } from '@ownshell/core';
-import { app, dialog } from 'electron';
+import { BrowserWindow, dialog, type MessageBoxOptions } from 'electron';
 import { privateDestination as en } from '../../../src/i18n/locales/en/common.json';
 import { privateDestination as de } from '../../../src/i18n/locales/de/common.json';
 
 export async function confirmPrivateDestination(
   service: 's3' | 'mongodb',
   destination: string,
-  settings?: Pick<SettingsQueries, 'get'>
+  settings?: Pick<SettingsQueries, 'get'>,
+  parent?: BrowserWindow | null
 ): Promise<boolean> {
-  const locale = (await settings?.get(SETTINGS_KEYS.LANGUAGE)) ?? app.getLocale?.() ?? 'en';
-  const labels = locale.toLowerCase().startsWith('de') ? de : en;
-  const { response } = await dialog.showMessageBox({
+  const labels = (await settings?.get(SETTINGS_KEYS.LANGUAGE)) === 'de' ? de : en;
+  const options: MessageBoxOptions = {
     type: 'warning',
     message: labels[service],
     detail: destination,
@@ -18,7 +18,9 @@ export async function confirmPrivateDestination(
     defaultId: 0,
     cancelId: 0,
     noLink: true,
-  });
+  };
+  const window = parent ?? BrowserWindow.getFocusedWindow?.() ?? BrowserWindow.getAllWindows?.()[0];
+  const { response } = window ? await dialog.showMessageBox(window, options) : await dialog.showMessageBox(options);
   return response === 1;
 }
 

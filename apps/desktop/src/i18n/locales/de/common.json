@@ -583,6 +583,7 @@
     "test": "Verbindung testen",
     "testing": "Teste...",
     "testSuccess": "Verbunden! {{count}} Bucket(s) gefunden",
+    "credentialsRequiredForOriginChange": "Gib die Access Key ID und den Secret Access Key erneut ein, um den S3-Endpunkt zu einem anderen Ursprung zu ändern.",
     "saveHttpBeforeTesting": "Speichere diesen HTTP-Endpunkt vor dem Test.",
     "testFailed": "Verbindung fehlgeschlagen",
     "fillRequired": "Bitte alle Pflichtfelder ausfüllen",
@@ -1329,7 +1330,15 @@
     "importStatementRejected": "Import abgelehnt: {{statement}}-Anweisungen sind in einem SQL-Import nicht erlaubt.",
     "importClientCommandRejected": "Import abgelehnt: Zeile {{line}} enthält einen Client-Befehl (etwa \\! oder system) oder ein anderes Konstrukt, das in einem importierten Dump nicht erlaubt ist. Es wurde nichts importiert.",
     "importLineTooLong": "Import abgelehnt: Zeile {{line}} ist länger als {{mb}} MB. Es wurde nichts importiert.",
+    "importLineTooLong_partial": "Der Import wurde in Zeile {{line}} abgebrochen: Sie ist länger als {{mb}} MB. Die Anweisungen davor wurden importiert (in die geleerte Datenbank, falls du sie hast leeren lassen).",
+    "importClientCommandRejected_partial": "Der Import wurde in Zeile {{line}} abgebrochen: Sie enthält einen Client-Befehl (etwa \\! oder system) oder ein anderes Konstrukt, das in einem importierten Dump nicht erlaubt ist. Die Anweisungen davor wurden importiert (in die geleerte Datenbank, falls du sie hast leeren lassen).",
+    "importBackslashQuote": "Import abgelehnt: Zeile {{line}} enthält einen String mit einem Backslash direkt vor einem Anführungszeichen, den PostgreSQL je nach Servereinstellung unterschiedlich liest. Es wurde nichts importiert. Exportiere die Daten mit COPY (Standard von pg_dump, ohne --inserts) und versuche es erneut.",
+    "importBackslashQuote_partial": "Der Import wurde in Zeile {{line}} abgebrochen: Sie enthält einen String mit einem Backslash direkt vor einem Anführungszeichen, den PostgreSQL je nach Servereinstellung unterschiedlich liest. Die Anweisungen davor wurden importiert (in die geleerte Datenbank, falls du sie hast leeren lassen).",
+    "connectionUriInvalid": "Der Verbindungsstring ist ungültig. Prüfe ihn oder leere das Feld und speichere erneut.",
+    "mongoUriSecretOptions": "Entferne die Option mit Zugangsdaten aus dem MongoDB-Verbindungsstring, bevor du speicherst.",
     "connectionErrors": {
+      "MONGO_TEST_SSH_SESSION_REQUIRED": "Öffne vor dem Test dieser MongoDB-Verbindung eine SSH-Sitzung zum ausgewählten Host im Hauptprozess. Worker-basierte SSH-Sitzungen unterstützen diesen Test nicht.",
+      "MONGO_TEST_SSH_IP_REQUIRED": "Gib die vom SSH-Host erreichbare IP-Adresse des MongoDB-Servers ein. Verwende localhost, wenn die Datenbank auf dem SSH-Host läuft. Dieser Test kann DNS-Namen auf dem SSH-Host nicht prüfen.",
       "MYSQL_TLS_IP_HOST": "Die MySQL-Zertifikatsprüfung braucht den Hostnamen des Servers, keine IP-Adresse. Trag den Namen aus dem Zertifikat ein oder wähle „Erforderlich, nicht prüfen“.",
       "CONNECTION_REFUSED": "Verbindung abgelehnt. Prüfe, ob der Datenbankserver läuft und erreichbar ist.",
       "TIMEOUT": "Zeitüberschreitung bei der Verbindung. Prüfe Host und Port und ob die Datenbank erreichbar ist.",
@@ -1430,6 +1439,22 @@
     }
   },
   "api": {
+    "confirmSecretVariables": {
+      "message": "Darf dieser Request gespeicherte geheime Variablen an das unten angezeigte Ziel senden?",
+      "direct": "Direkte Verbindung",
+      "insecure": "TLS-Zertifikatsprüfung ist deaktiviert",
+      "cancel": "Abbrechen",
+      "allow": "Einmal erlauben",
+      "cancelled": "Das Senden geheimer Variablen wurde abgebrochen.",
+      "scopes": {
+        "runtime": "Collection-Ausführung",
+        "request": "Request",
+        "folder": "Ordner",
+        "collection": "Collection",
+        "environment": "Vault-Umgebung",
+        "global": "Globale Variablen"
+      }
+    },
     "confirmAuthDestination": {
       "message": "Gespeicherte API-Zugangsdaten für dieses Ziel zulassen?",
       "messageForFolder": "Dürfen Anfragen in diesem Ordner die gespeicherten API-Zugangsdaten verwenden?",
@@ -1604,6 +1629,7 @@
       "size": "Größe",
       "raw": "Roh",
       "REDIRECT_OTHER_HOST": "Weiterleitung nicht gefolgt: Sie zeigt auf einen anderen Host oder Port, und Requests über einen SSH-Host verlassen diese Route nie.",
+      "REDIRECT_SECRET_VARIABLES": "Weiterleitung blockiert. Der Request verwendet geheime Variablen und die Weiterleitung führt zu einem anderen Ursprung.",
       "REDIRECT_LIMIT": "Weiterleitung nicht gefolgt: Das Limit von 10 Weiterleitungen ist erreicht."
     },
     "addItem": "Eintrag hinzufügen",
@@ -1677,7 +1703,7 @@
       "copyMenu": "Als curl kopieren",
       "copyPlaceholders": "Als curl kopieren (Variablen als Platzhalter)",
       "copyResolved": "Als curl kopieren (öffentliche Variablen aufgelöst)",
-      "resolvedWarning": "Der Befehl enthält die entschlüsselten Werte deiner Umgebungsvariablen, auch Geheimnisse wie Tokens und Passwörter. Alles, was deine Zwischenablage lesen kann, kann sie lesen.",
+      "resolvedWarning": "Der Befehl setzt Variablen ohne Geheimnisse ein. Gespeicherte Geheimnisse bleiben Platzhalter. Jeder mit Zugriff auf deine Zwischenablage kann den Befehl lesen.",
       "copyAnyway": "Mit Geheimnissen kopieren",
       "copiedResolved": "curl-Befehl mit aufgelösten öffentlichen Variablen kopiert",
       "copyFailed": "Kopieren fehlgeschlagen: {{error}}",

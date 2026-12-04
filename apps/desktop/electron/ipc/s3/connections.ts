@@ -22,6 +22,10 @@ function publicConnection<T extends NewS3Connection>({
   return connection;
 }
 
+class S3CredentialsRequiredError extends Error {
+  readonly i18nKey = 's3.credentialsRequiredForOriginChange';
+}
+
 export function registerS3ConnectionHandlers(s3Queries: S3ConnectionQueries, db: Kysely<Database>): void {
   safeHandle('db:s3:get-all', noPayloadSchema, async () => {
     try {
@@ -99,7 +103,7 @@ export function registerS3ConnectionHandlers(s3Queries: S3ConnectionQueries, db:
           assertS3Endpoint(updateData.endpoint, true);
           if (existing && (!updateData.accessKeyId || !updateData.secretAccessKey) &&
               new URL(existing.endpoint).origin !== new URL(updateData.endpoint).origin) {
-            throw new Error('Provide new S3 credentials when changing endpoint origin');
+            throw new S3CredentialsRequiredError('Provide new S3 credentials when changing endpoint origin');
           }
           if (existing?.endpoint !== updateData.endpoint) {
             await new SettingsQueries(trx).delete(s3ApprovalKey(id));
@@ -128,6 +132,7 @@ export function registerS3ConnectionHandlers(s3Queries: S3ConnectionQueries, db:
 
       return { success: true };
     } catch (error) {
+      if (error instanceof S3CredentialsRequiredError) return { success: false, i18nKey: error.i18nKey };
       logger.error('Failed to update S3 connection', error, { id });
       throw error;
     }

@@ -1,7 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
-import type { DBConnectionsTable } from '@ownshell/core';
+import type { DBConnectionsTable, SettingsQueries } from '@ownshell/core';
 import { promises as fs } from 'node:fs';
-import { dialog } from 'electron';
+import { BrowserWindow, dialog } from 'electron';
 import { z } from 'zod';
 import { dbConnectionManager } from '../../db-explorer/connection-manager';
 import {
@@ -12,6 +12,7 @@ import {
 import {
   applyUriCredentials,
   assertNoSecretUriOptions,
+  MongoUriOptionError,
   splitUriCredentials,
 } from '../../db-explorer/connection/uri-credentials';
 import { localPtyManager } from '../../pty/local-pty-manager';
@@ -19,6 +20,7 @@ import { cryptoManager } from '../../security/crypto';
 import { logger } from '../../logger';
 import { resolveExecutable } from '../../utils/executable-resolver';
 import { safeHandle, safeHandleArgs } from '../safe-ipc';
+import { confirmPrivateDestination } from '../s3/private-destination';
 import { idSchema, noPayloadSchema, dbConnectionBaseSchema, dbConnectionUpdateArgsSchema, dbConnectionTestSchema } from '../schemas/database-explorer';
 import { DBExplorerHandlerContext } from './context';
 
@@ -36,6 +38,17 @@ function toRendererConnection<T extends Partial<DBConnectionsTable>>(
   delete rest.ssl_ca_encrypted;
   return rest;
 }
+
+/** Profile columns an open session or shell was started with. */
+const SESSION_COLUMNS = [
+  'type', 'host', 'port', 'database', 'username', 'connection_uri', 'connection_mode',
+  'ssh_host_id', 'ssh_tunnel_enabled', 'ssl_mode', 'ssl_enabled', 'ssl_ca_fingerprint',
+  'read_only', 'auth_database', 'replica_set', 'direct_connection', 'read_preference',
+  'file_path', 'is_remote', 'remote_host_id',
+] as const satisfies readonly (keyof DBConnectionsTable)[];
+
+/** Shell PTYs started per profile. shortcut: ids of exited shells stay until the profile changes (kill ignores them), prune on PTY exit if this grows. */
+const shellSessions = new Map<string, Set<string>>();
 
 /** Validated CA columns for a create/update; null clears them. */
 function caColumns(pem: string | null) {
@@ -69,9 +82,12 @@ function sanitizeConnectionUriForStorage(value?: string | null): string | null {
   return split.uri;
 }
 
-function buildMongoUri(connection: DBConnectionsTable, password?: string): string {
+/** The mongosh URI with the user name but never the password (see buildShellLaunch). */
+function buildMongoUri(connection: DBConnectionsTable): string {
   if (connection.connection_uri) {
-    return applyUriCredentials(connection.connection_uri, connection.username, password);
+    // Also drops a password or secret option that an older version stored in the string.
+    const split = splitUriCredentials(connection.connection_uri);
+    return applyUriCredentials(split.uri, connection.username || split.username);
   }
 
   const host = getHost(connection) || '127.0.0.1';
@@ -88,10 +104,7 @@ function buildMongoUri(connection: DBConnectionsTable, password?: string): strin
   if (connection.read_preference) params.set('readPreference', connection.read_preference);
   const uriQuery = params.size > 0 ? `?${params.toString()}` : '';
   const username = connection.username?.trim();
-  const auth =
-    username && password
-      ? `${encodeURIComponent(username)}:${encodeURIComponent(password)}@`
-      : '';
+  const auth = username ? `${encodeURIComponent(username)}@` : '';
 
   return `mongodb://${auth}${host}:${port}${uriPath}${uriQuery}`;
 }
@@ -169,29 +182,9 @@ export function buildShellLaunch(connection: DBConnectionsTable): {
       const shell = resolveExecutable(tool);
       if (!shell) return { shell: null, args: [], reason: 'missing-tool', tool };
 
-      if (password) {
-        return {
-          shell: '/bin/zsh',
-          args: ['-lc', 'exec "$OWNSHELL_DB_CLI" "$OWNSHELL_DB_URI"'],
-          tool,
-          env: {
-            OWNSHELL_DB_CLI: shell,
-            OWNSHELL_DB_URI: buildMongoUri(connection, password),
-          },
-        };
-      }
-
-      const port = getPort(connection, 27017);
-      const database = connection.database?.trim() || '';
-      const uriPath = database ? `/${encodeURIComponent(database)}` : '';
-      const args = [`mongodb://${host}:${port}${uriPath}`];
-
-      appendArg(args, '--username', connection.username);
-      if (connection.username) {
-        appendArg(args, '--authenticationDatabase', connection.auth_database || 'admin');
-      }
-
-      return { shell, args, tool };
+      // mongosh takes a password only in its arguments or the URI, which every local process can
+      // read (ps). So it gets the URI with the user name only and asks for the password itself.
+      return { shell, args: [buildMongoUri(connection)], tool };
     }
 
     case 'redis': {
@@ -234,7 +227,10 @@ export function buildShellLaunch(connection: DBConnectionsTable): {
   }
 }
 
-export function setupDBConnectionHandlers(ctx: DBExplorerHandlerContext) {
+export function setupDBConnectionHandlers(
+  ctx: DBExplorerHandlerContext,
+  settings?: Pick<SettingsQueries, 'get'>
+) {
   const { dbConnectionQueries } = ctx;
   // ============================================
   // DATABASE CONNECTIONS CRUD
@@ -308,6 +304,9 @@ export function setupDBConnectionHandlers(ctx: DBExplorerHandlerContext) {
         rows: params.rows,
         env: result.env,
       });
+
+      const sessions = shellSessions.get(connection.id) ?? new Set<string>();
+      shellSessions.set(connection.id, sessions.add(pty.sessionId));
 
       return { success: true, sessionId: pty.sessionId, pid: pty.pid, tool: result.tool };
     } catch (error) {
@@ -420,6 +419,7 @@ export function setupDBConnectionHandlers(ctx: DBExplorerHandlerContext) {
 
         return { success: true, connection: toRendererConnection({ ...newConnection, id }) };
       } catch (error) {
+        if (error instanceof MongoUriOptionError) return { success: false, i18nKey: error.i18nKey };
         logger.error('Failed to create database connection', error);
         return {
           success: false,
@@ -492,12 +492,26 @@ export function setupDBConnectionHandlers(ctx: DBExplorerHandlerContext) {
             : null;
         }
 
+        const before = await dbConnectionQueries.getById(id);
         await dbConnectionQueries.update(id, dbUpdate as any);
+        const after = await dbConnectionQueries.getById(id);
+
+        // Open sessions and shells keep the settings they started with; end them so a reconnect
+        // applies a new read-only flag, target or credentials.
+        if (
+          update.password !== undefined ||
+          SESSION_COLUMNS.some((column) => before?.[column] !== after?.[column])
+        ) {
+          await dbConnectionManager.disconnectForConfig(id);
+          for (const sessionId of shellSessions.get(id) ?? []) localPtyManager.kill(sessionId);
+          shellSessions.delete(id);
+        }
 
         logger.info('Database connection updated', { id });
 
         return { success: true };
       } catch (error) {
+        if (error instanceof MongoUriOptionError) return { success: false, i18nKey: error.i18nKey };
         logger.error('Failed to update database connection', { id, error });
         return {
           success: false,
@@ -512,11 +526,8 @@ export function setupDBConnectionHandlers(ctx: DBExplorerHandlerContext) {
    */
   safeHandle('db:dbconnections:delete', idSchema, async (_event, id) => {
     try {
-      // Disconnect if connected
-      const state = dbConnectionManager.getConnectionState(id);
-      if (state) {
-        await dbConnectionManager.disconnect(state.connectionId);
-      }
+      // Disconnect its open sessions (the manager keys them by session id, not profile id)
+      await dbConnectionManager.disconnectForConfig(id);
 
       await dbConnectionQueries.delete(id);
 
@@ -538,7 +549,7 @@ export function setupDBConnectionHandlers(ctx: DBExplorerHandlerContext) {
   safeHandle(
     'db:dbconnections:test',
     dbConnectionTestSchema,
-    async (_event, data) => {
+    async (event, data) => {
       const isMongo = data.type === 'mongodb';
       if (isMongo && !cryptoManager.isUnlocked()) return { success: false };
       try {
@@ -571,8 +582,14 @@ export function setupDBConnectionHandlers(ctx: DBExplorerHandlerContext) {
           readPreference: data.readPreference,
           executionMode: data.executionMode,
           dockerContainer: data.dockerContainer,
-        });
-        return isMongo && !result.success ? { success: false } : result;
+        }, isMongo ? (service, destination) => confirmPrivateDestination(
+          service, destination, settings, BrowserWindow.fromWebContents?.(event.sender)
+        ) : undefined);
+        if (!isMongo || result.success) return result;
+        if (result.code === 'MONGO_TEST_SSH_SESSION_REQUIRED' || result.code === 'MONGO_TEST_SSH_IP_REQUIRED') {
+          return { success: false, code: result.code };
+        }
+        return { success: false };
       } catch (error) {
         if (!isMongo) throw error;
         return { success: false };

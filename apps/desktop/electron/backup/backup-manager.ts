@@ -216,7 +216,15 @@ function sanitizeConnectionUri<T extends { connection_uri: string | null; userna
   connection: T
 ): T {
   if (!connection.connection_uri) return connection;
-  const split = splitUriCredentials(connection.connection_uri);
+  let split;
+  try {
+    split = splitUriCredentials(connection.connection_uri);
+  } catch {
+    // A save refuses a string it cannot parse; a restore keeps the profile and drops the string,
+    // which could hold a password the driver could not have used anyway.
+    logger.warn('Backup restore dropped a connection string that is not valid');
+    return { ...connection, connection_uri: null };
+  }
   // A save refuses these options; a restore cannot ask, so it drops them instead of storing them in plain text.
   if (split.secretOptions.length) {
     logger.warn('Backup restore removed secret options from a connection string', { options: split.secretOptions });

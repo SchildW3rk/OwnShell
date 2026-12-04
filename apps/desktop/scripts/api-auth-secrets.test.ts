@@ -12,7 +12,9 @@ import { insertImportTree } from '../electron/http/api-import';
 import { publicAuthConfig, revealAuthSecrets, storedAuthConfig } from '../electron/http/oauth';
 import { buildOwnShellApiDocument } from '../electron/http/ownshell-api-format';
 import { createPickedFiles } from '../electron/http/request-files';
-import { prepareForSend } from '../electron/ipc/api-client/execute';
+import { registerApiRunnerHandlers } from '../electron/ipc/api-client/runner';
+import { registerApiWebSocketHandlers } from '../electron/ipc/api-client/websocket';
+import { prepareForSend, registerApiExecutionHandlers } from '../electron/ipc/api-client/execute';
 import { createTokenStore, registerApiOAuthHandlers } from '../electron/ipc/api-client/oauth';
 import type { HttpRequestConfig } from '../electron/http/types';
 import { registerApiCollectionHandlers } from '../electron/ipc/api-client/collections';
@@ -58,7 +60,7 @@ async function setup() {
   registerApiCollectionHandlers(db);
   registerApiRequestHandlers(db);
   const mainFrame = { url: 'ownshell://app/index.html' };
-  const event = { senderFrame: mainFrame, sender: { id: 1, mainFrame } };
+  const event = { senderFrame: mainFrame, sender: { id: 1, mainFrame, isDestroyed: () => false, send() {}, once() {} } };
   const invoke = (channel: string, ...args: unknown[]) => {
     const handler = __testIpcMainHandlers.get(channel);
     assert.ok(handler, `${channel} registered`);
@@ -471,4 +473,90 @@ test('an OAuth vault variable uses the exact saved token endpoint', async (t) =>
   }), { ok: true });
   assert.equal(fetch.mock.callCount(), 1);
   assert.equal(String(fetch.mock.calls[0].arguments[0]), authConfig.tokenUrl);
+});
+
+test('saved variables outside Auth require native approval in each send path and never resolve in curl', async (t) => {
+  const { db, invoke } = await setup();
+  t.after(() => db.destroy());
+  const execution = registerApiExecutionHandlers(db);
+  registerApiRunnerHandlers(db, execution);
+  registerApiWebSocketHandlers(db, execution);
+  const folder = await invoke('api:collections:create', { name: 'With credentials' });
+  await invoke('api:variables:set', { collectionId: folder.id, variables: [
+    { key: 'secret', value: 'vault-only-sentinel', enabled: true, secret: true },
+    { key: 'plain', value: 'non-secret-value', enabled: true, secret: false },
+  ] });
+  const headers = JSON.stringify([{ key: 'X-Custom', value: 'prefix-{{secret}}-suffix', enabled: true }]);
+  const params = JSON.stringify([{ key: 'target', value: '{{secret}}', enabled: true }]);
+  const request = await invoke('api:requests:create', {
+    name: 'Saved request', collection_id: folder.id, url: 'https://api.test/path', headers,
+  });
+  const config = { ...sendConfig(request, folder.id), headers };
+  let allow = false;
+  const confirm = t.mock.method(dialog, 'showMessageBox', async (_options: { detail?: string }) => ({ response: Number(allow) }));
+  const fetch = t.mock.method(globalThis, 'fetch', async () => assert.fail('denied requests must not send'));
+
+  for (const patch of [
+    {},
+    { headers: '[]', params },
+    { headers: '[]', method: 'POST', bodyType: 'json', body: '{"secret":"{{secret}}"}' },
+    { headers: '[]', bodyType: 'graphql', body: JSON.stringify({ query: 'query Example { id }', variables: '{"id":"{{secret}}"}' }) },
+    { headers: JSON.stringify([{ key: 'Accept', value: 'text/event-stream', enabled: true }, ...JSON.parse(headers)]), executionId: 'sse' },
+  ]) {
+    const result = await invoke('api:requests:execute', { ...config, ...patch });
+    assert.equal(result.errorCode, 'AUTH_DESTINATION_CHANGED');
+  }
+  const ws = await invoke('api:ws:connect', { connectionId: 'test-ws', config: { ...config, url: 'wss://api.test/path' } });
+  assert.equal(ws.errorCode, 'AUTH_DESTINATION_CHANGED');
+  const run = await invoke('api:runner:run', { collectionId: folder.id, runId: 'runner', stopOnFailure: true });
+  assert.equal((run.results as Array<{ passed: boolean }>)[0]?.passed, false);
+  assert.equal(fetch.mock.callCount(), 0);
+  assert.equal(confirm.mock.callCount(), 7);
+  for (const { arguments: [options] } of confirm.mock.calls) {
+    assert.match(options.detail ?? '', /api\.test/);
+    assert.doesNotMatch(options.detail ?? '', /vault-only-sentinel/);
+  }
+
+  const prepare = (patch: Partial<HttpRequestConfig>) => prepareForSend(
+    db, execution.pickedFiles, execution.tokens, { ...config, ...patch }, new AbortController().signal
+  );
+  for (const patch of [
+    { url: 'https://{{secret}}/path' },
+    { headers: JSON.stringify([{ key: 'Host', value: 'elsewhere.test', enabled: true }, ...JSON.parse(headers)]) },
+  ]) {
+    await assert.rejects(prepare(patch), { code: 'AUTH_DESTINATION_CHANGED' });
+  }
+  assert.equal(confirm.mock.callCount(), 7);
+
+  allow = true;
+  const prepared = await prepare({ params });
+  assert.deepEqual(prepared.secretVariables?.[0], { name: 'secret', scope: 'collection', scopeId: folder.id });
+  assert.equal(prepared.url.searchParams.get('target'), 'vault-only-sentinel');
+  const command = await exportCurl(db, { ...config, params, method: 'POST', bodyType: 'json', body: '{"a":"{{secret}}","b":"{{plain}}"}' }, true);
+  assert.match(command, /prefix-\{\{secret\}\}-suffix/);
+  assert.match(command, /target=\{\{secret\}\}/);
+  assert.match(command, /"a":"\{\{secret\}\}","b":"non-secret-value"/);
+  assert.doesNotMatch(command, /vault-only-sentinel/);
+});
+
+test('cross-origin redirects are blocked even after a same-origin hop', async () => {
+  const { sendPreparedRequest } = await import('../electron/http/http-client');
+  const destinations: string[] = [];
+  const response = await sendPreparedRequest({
+    method: 'POST',
+    url: new URL('https://api.test/start'),
+    headers: { 'X-Custom': 'value' },
+    body: Buffer.from('body'),
+    secretVariables: [{ name: 'secret', scope: 'environment', scopeId: 'owner' }],
+  }, null, {
+    openHostStream: async () => assert.fail('unexpected SSH hop'),
+    fetch: async (target) => {
+      destinations.push(String(target));
+      return new Response(null, { status: 307, headers: {
+        location: destinations.length === 1 ? '/next' : 'https://other.test/path',
+      } });
+    },
+  });
+  assert.deepEqual(destinations, ['https://api.test/start', 'https://api.test/next']);
+  assert.equal(response.redirectNotice, 'REDIRECT_SECRET_VARIABLES');
 });

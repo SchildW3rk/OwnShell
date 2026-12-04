@@ -22,6 +22,7 @@ import { cryptoManager } from '../../security/crypto';
 import { safeHandle } from '../safe-ipc';
 import {
   assertSavedAuthDestination,
+  confirmSecretVariables,
   loadCollectionChain,
   loadVariableScopes,
   ownerKey,
@@ -167,6 +168,10 @@ async function fetchNewToken(db: Kysely<Database>, store: TokenStore, config: Ht
     {
       scopes,
       variablesLocked: locked,
+      confirmSecretVariables: async (urls, used, direct) => {
+        await confirmSecretVariables(db, config, urls, used, direct);
+        if (!cryptoManager.isUnlocked()) throw new ApiRequestError('VAULT_LOCKED', 'Unlock OwnShell to use secret variables');
+      },
       authChain: revealed.chain,
       validateAuthDestination: revealed.savedRequest && ((url, headers) =>
         assertSavedAuthDestination(revealed.savedRequest!, config, url, headers)),

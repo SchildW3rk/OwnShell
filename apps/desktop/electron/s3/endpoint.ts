@@ -58,17 +58,28 @@ export function assertS3Endpoint(endpoint: string, saved: boolean, privateApprov
   return url;
 }
 
-/** Filter the actual socket lookup, so a DNS change cannot bypass endpoint validation. */
-export function s3Lookup(privateApproved: boolean, localOnly = false, approvedHostname?: string): LookupFunction {
+export function privateAddressSet(addresses: LookupAddress[]): string[] {
+  return [...new Set(addresses
+    .filter(({ address }) => destinationKind(address) === 'private')
+    .map(({ address }) => address))].sort();
+}
+
+/** Check the fresh socket lookup against the exact private DNS set the user approved. */
+export function s3Lookup(approvedAddresses: readonly string[], localOnly = false, approvedHostname?: string): LookupFunction {
   return (hostname, options, callback) => {
-    const allowPrivate = privateApproved && hostname === approvedHostname;
-    lookup(hostname, { ...options, all: true }, (error, addresses) => {
-      if (error || !addresses.length || addresses.some(({ address }) => !s3AddressAllowed(address, allowPrivate, localOnly))) {
+    const expected = hostname === approvedHostname ? approvedAddresses : [];
+    lookup(hostname, { all: true }, (error, addresses) => {
+      const current = error ? [] : privateAddressSet(addresses);
+      const family = options.family === 'IPv4' ? 4 : options.family === 'IPv6' ? 6 : options.family;
+      const matching = error ? [] : addresses.filter((address) => !family || address.family === family);
+      if (!matching.length || current.length !== expected.length ||
+          current.some((address, index) => address !== expected[index]) ||
+          addresses.some(({ address }) => !s3AddressAllowed(address, expected.length > 0, localOnly))) {
         callback(new Error('Invalid S3 endpoint'), '', 0);
       } else if (options.all) {
-        callback(null, addresses);
+        callback(null, matching);
       } else {
-        const { address, family } = addresses[0];
+        const { address, family } = matching[0];
         callback(null, address, family);
       }
     });

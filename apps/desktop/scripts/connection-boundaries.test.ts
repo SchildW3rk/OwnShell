@@ -5,17 +5,19 @@ import { MongoClient } from 'mongodb';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
-import { __testIpcMainHandlers, dialog } from 'electron';
-import type { HostQueries, S3ConnectionQueries } from '@ownshell/core';
+import { __testIpcMainHandlers, BrowserWindow, dialog } from 'electron';
+import { SETTINGS_KEYS, type HostQueries, type S3ConnectionQueries } from '@ownshell/core';
 import { registerHostHandlers } from '../electron/ipc/database/hosts';
 import { setupDBConnectionHandlers } from '../electron/ipc/database-explorer/connections';
 import type { DBExplorerHandlerContext } from '../electron/ipc/database-explorer/context';
 import { prepareMongoProbes } from '../electron/db-explorer/connection/test-connection';
 import { dbConnectionManager } from '../electron/db-explorer/connection-manager';
+import { registerS3ConnectionHandlers } from '../electron/ipc/s3/connections';
+import { getDecryptedConfig } from '../electron/ipc/s3/helpers';
 import { registerS3ObjectHandlers } from '../electron/ipc/s3/objects';
 import { createSSHApi } from '../electron/preload/ssh';
 import { assertS3Endpoint, s3Lookup } from '../electron/s3/endpoint';
-import { s3ClientCache } from '../electron/s3/s3-adapter';
+import { S3Adapter, s3ClientCache } from '../electron/s3/s3-adapter';
 import { setupCryptoHandlers } from '../electron/ipc/crypto';
 import { sshSessionManager } from '../electron/ssh/session-manager';
 import { cryptoManager } from '../electron/security/crypto';
@@ -69,7 +71,7 @@ test('S3 tests require unlock, reject unsaved private endpoints, and support sav
   assert.deepEqual(await invoke('s3:test-connection', { ...s3Config, endpoint: endpoint.replace('http:', 'https:') }), { success: false });
   assert.deepEqual(await invoke('s3:test-connection', { connectionId: 'saved' }), { success: false });
   assert.equal(decrypt.mock.callCount(), 0);
-  assert.equal(confirm.mock.calls[0].arguments[0].detail, `${endpoint}/`);
+  assert.equal(confirm.mock.calls[0].arguments[0].detail, `${endpoint}/\n127.0.0.1`);
   allow = true;
   assert.deepEqual(await invoke('s3:test-connection', { connectionId: 'saved' }), { success: true, bucketCount: 1 });
   assert.deepEqual(await invoke('s3:test-connection', { connectionId: 'saved' }), { success: true, bucketCount: 1 });
@@ -78,7 +80,7 @@ test('S3 tests require unlock, reject unsaved private endpoints, and support sav
   savedEndpoint = endpoint.replace('127.0.0.1', 'localhost').replace('http:', 'https:') + '/changed';
   allow = false;
   assert.deepEqual(await invoke('s3:test-connection', { connectionId: 'saved' }), { success: false });
-  assert.equal(confirm.mock.calls[2].arguments[0].detail, savedEndpoint);
+  assert.match(confirm.mock.calls[2].arguments[0].detail ?? '', /^https:\/\/localhost:.*\/changed\n/);
   savedEndpoint = 'http://169.254.169.254';
   assert.deepEqual(await invoke('s3:test-connection', { connectionId: 'saved' }), { success: false });
   assert.equal(confirm.mock.callCount(), 3);
@@ -89,7 +91,7 @@ test('S3 filters private DNS results for unsaved tests and blocks metadata for s
     assert.throws(() => assertS3Endpoint(endpoint, true), /Invalid S3 endpoint/);
   }
   await assert.rejects(new Promise((resolve, reject) => {
-    s3Lookup(false)('localhost', { all: true }, (error, addresses) => error ? reject(error) : resolve(addresses));
+    s3Lookup([])('localhost', { all: true }, (error, addresses) => error ? reject(error) : resolve(addresses));
   }), /Invalid S3 endpoint/);
 });
 
@@ -268,12 +270,100 @@ test('MongoDB probes require a connected SSH route and confirm before using it',
   t.mock.method(sshSessionManager, 'getSession', () => session);
   setupDBConnectionHandlers({ dbConnectionQueries: {} } as DBExplorerHandlerContext);
   const config = { type: 'mongodb', host: '127.0.0.1', port: 27017, connectionMode: 'ssh', sshHostId: 'jump' };
-  assert.deepEqual(await invoke('db:dbconnections:test', config), { success: false });
+  assert.deepEqual(await invoke('db:dbconnections:test', config), { success: false, code: 'MONGO_TEST_SSH_SESSION_REQUIRED' });
   assert.equal(confirm.mock.callCount(), 0);
   connected = true;
+  assert.deepEqual(await invoke('db:dbconnections:test', { ...config, host: 'mongo.internal' }),
+    { success: false, code: 'MONGO_TEST_SSH_IP_REQUIRED' });
   assert.deepEqual(await invoke('db:dbconnections:test', { ...config, host: '169.254.169.254' }), { success: false });
   assert.equal(confirm.mock.callCount(), 0);
   assert.deepEqual(await invoke('db:dbconnections:test', config), { success: false });
   assert.equal(confirm.mock.calls[0].arguments[0].detail, '127.0.0.1:27017 via ssh.example.test');
   assert.equal(connect.mock.callCount(), 0);
+});
+
+test('S3 approval and socket lookup require the same private DNS answer', async (t) => {
+  t.mock.method(cryptoManager, 'isUnlocked', () => true);
+  t.mock.method(cryptoManager, 'decryptData', () => 'credentials');
+  const parent = {};
+  Object.defineProperty(BrowserWindow, 'getFocusedWindow', { configurable: true, value: () => parent });
+  t.after(() => Reflect.deleteProperty(BrowserWindow, 'getFocusedWindow'));
+  let address = '10.0.0.5';
+  t.mock.method(dns, 'lookup', async () => [{ address, family: 4 }]);
+  const confirm = t.mock.method(dialog, 'showMessageBox', async (_parent: object, _options: { detail: string; buttons: string[] }) => ({ response: 1 }));
+  const queries = { getById: async () => ({
+    id: 'saved', endpoint: s3Config.endpoint, region: s3Config.region, updated_at: 4,
+  }) } as unknown as S3ConnectionQueries;
+  let approval: string | undefined;
+  const settings = {
+    get: async (key: string) => key === SETTINGS_KEYS.LANGUAGE ? 'de' : approval,
+    approve: async (_connection: unknown, value: string) => { approval = value; return true; },
+  };
+  assert.deepEqual((await getDecryptedConfig(queries, 'saved', settings))?.approvedAddresses, [address]);
+  await getDecryptedConfig(queries, 'saved', settings);
+  assert.equal(confirm.mock.callCount(), 1);
+  address = '10.0.0.6';
+  assert.deepEqual((await getDecryptedConfig(queries, 'saved', settings))?.approvedAddresses, [address]);
+  assert.equal(confirm.mock.callCount(), 2);
+  assert.equal(confirm.mock.calls[1].arguments[0], parent);
+  assert.match(confirm.mock.calls[1].arguments[1].detail, /10\.0\.0\.6/);
+  assert.deepEqual(confirm.mock.calls[1].arguments[1].buttons, ['Abbrechen', 'Erlauben']);
+
+  await assert.rejects(new Promise((resolve, reject) => {
+    s3Lookup(['10.0.0.6'], false, 'localhost')('localhost', { all: true }, (error, addresses) =>
+      error ? reject(error) : resolve(addresses));
+  }), /Invalid S3 endpoint/);
+});
+
+test('active S3 test adapters abort and are destroyed at their deadline or on lock', async (t) => {
+  setupCryptoHandlers({} as never, {
+    selectFrom: () => ({ selectAll() { return this; }, select() { return this; }, where() { return this; },
+      executeTakeFirst: async () => undefined }),
+  } as never);
+  for (const onLock of [false, true]) {
+    const adapter = new S3Adapter(s3Config);
+    let signal: AbortSignal | undefined;
+    t.mock.method(adapter, 'testConnection', (value: AbortSignal) => {
+      signal = value;
+      return new Promise(() => {});
+    });
+    const destroy = t.mock.method(adapter, 'destroy');
+    const pending = s3ClientCache.test(adapter, onLock ? 10000 : 1);
+    assert.equal(signal?.aborted, false);
+    if (onLock) await invoke('crypto:lock');
+    assert.deepEqual(await pending, { success: false });
+    assert.equal(signal?.aborted, true);
+    assert.equal(destroy.mock.callCount(), 1);
+  }
+});
+
+test('MongoDB private confirmation uses the calling window and selected app language', async (t) => {
+  t.mock.method(cryptoManager, 'isUnlocked', () => true);
+  const parent = {};
+  Object.defineProperty(BrowserWindow, 'fromWebContents', { configurable: true, value: () => parent });
+  t.after(() => Reflect.deleteProperty(BrowserWindow, 'fromWebContents'));
+  const confirm = t.mock.method(dialog, 'showMessageBox', async (_parent: object, _options: { buttons: string[] }) => ({ response: 0 }));
+  setupDBConnectionHandlers({ dbConnectionQueries: {} } as DBExplorerHandlerContext, {
+    get: async (key) => key === SETTINGS_KEYS.LANGUAGE ? 'de' : undefined,
+  });
+  assert.deepEqual(await invoke('db:dbconnections:test', { type: 'mongodb', host: '127.0.0.1', port: 27017 }), { success: false });
+  assert.equal(confirm.mock.calls[0].arguments[0], parent);
+  assert.deepEqual(confirm.mock.calls[0].arguments[1].buttons, ['Abbrechen', 'Erlauben']);
+});
+
+test('S3 re-entry and MongoDB URI-option validation return localized error keys', async (t) => {
+  t.mock.method(cryptoManager, 'isUnlocked', () => true);
+  setupDBConnectionHandlers({ dbConnectionQueries: {} } as DBExplorerHandlerContext);
+  const connectionUri = 'mongodb://db.example.test/app?proxyPassword=value';
+  const config = { type: 'mongodb', name: 'Invalid options', connectionUri };
+  assert.deepEqual(await invoke('db:dbconnections:create', config), { success: false, i18nKey: 'db.mongoUriSecretOptions' });
+  const getById = { selectFrom: () => ({
+    selectAll() { return this; }, where() { return this; },
+    executeTakeFirst: async () => ({ endpoint: 'https://old.example.test' }),
+  }) };
+  registerS3ConnectionHandlers({} as S3ConnectionQueries, {
+    transaction: () => ({ execute: (operation: (transaction: unknown) => unknown) => operation(getById) }),
+  } as never);
+  assert.deepEqual(await invoke('db:s3:update', 'saved', { endpoint: 'https://new.example.test' }),
+    { success: false, i18nKey: 's3.credentialsRequiredForOriginChange' });
 });

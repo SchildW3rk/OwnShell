@@ -64,6 +64,7 @@ Datenbank-Dumps nutzen die offiziellen Werkzeuge:
 
 - Export nach `.sql` oder `.sql.gz` (nur Schema, nur Daten, ausgewählte Tabellen und `pg_dump`-Optionen).
 - Import von `.sql` / `.sql.gz`, optional nach dem Leeren oder Löschen bestehender Tabellen.
+- PostgreSQL- und MySQL-Importe brechen beim ersten SQL-Fehler ab und melden ihn; Anweisungen davor bleiben importiert. OwnShell prüft vorher die ganze Datei und lehnt Client-Befehle (etwa `\!` oder `system`), `LOAD DATA` und PostgreSQL-Strings mit einem Backslash direkt vor einem Anführungszeichen ab (exportiere sie mit `COPY`, dem Standard von `pg_dump`, statt mit `--inserts`). Besitzerwechsel (`ALTER ... OWNER TO`) werden übersprungen.
 - SQLite exportiert einen SQL-Dump (wie `sqlite3 .dump`). Ein Import läuft in einer Transaktion, ein fehlgeschlagener Import lässt die Datenbank also unverändert.
 - Redis exportiert einen RDB-Snapshot. Zum Wiederherstellen stoppst du Redis auf dem Server und ersetzt dessen `dump.rdb`; OwnShell importiert keine RDB-Dateien. `redis-cli` kann den Hostnamen des Servers nicht prüfen, deshalb braucht ein Redis-Export mit SSL den Modus **Erforderlich, nicht prüfen**.
 - PostgreSQL-, MySQL- und Redis-Passwörter erreichen die Dump-Werkzeuge über stdin und Umgebungsvariablen, nie über die Kommandozeile – andere Nutzer auf dem Server können sie also nicht mit `ps` mitlesen.
@@ -82,4 +83,4 @@ Führe **Aggregation-Pipelines** auf einer Collection aus: ein JSON-Array aus St
 
 ## Externe CLI
 
-Bei direkten Verbindungen öffnest du `psql`, `mysql`, `mongosh`, `redis-cli` oder `sqlite3` in einem lokalen Terminal mit bereits ausgefüllten Verbindungsdaten.
+Bei direkten Verbindungen öffnest du `psql`, `mysql`, `mongosh`, `redis-cli` oder `sqlite3` in einem lokalen Terminal mit bereits ausgefüllten Verbindungsdaten. `mongosh` fragt im Terminal nach dem Passwort: Es nimmt ein Passwort nur in der Befehlszeile an, wo andere Programme auf deinem Mac es lesen könnten.

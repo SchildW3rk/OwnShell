@@ -41,10 +41,11 @@ function useSaveS3Connection(successMessage: string, errorMessage: string) {
   const queryClient = useQueryClient();
   const [isPending, setPending] = useState(false);
 
-  const save = async (operation: Promise<unknown>) => {
+  const save = async (operation: Promise<{ success?: boolean; i18nKey?: string }>) => {
     setPending(true);
     try {
-      await operation;
+      const result = await operation;
+      if (result?.success === false) throw new Error(i18n.t(result.i18nKey ?? errorMessage));
       toast.success(i18n.t(successMessage));
       void queryClient.invalidateQueries({ queryKey: queryKeys.s3.connections() });
     } catch (error) {

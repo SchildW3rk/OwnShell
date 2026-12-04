@@ -9,6 +9,12 @@ import type {
   NewKey,
 } from '../schema';
 
+/** One hop of a host's route: the host itself, then each jump host. */
+export type HostRouteHop = Pick<
+  HostsTable,
+  'id' | 'hostname' | 'port' | 'username' | 'jump_host_id'
+>;
+
 /**
  * Host-related database operations
  */
@@ -44,20 +50,61 @@ export class HostQueries {
     await this.db.updateTable('hosts').set(update).where('id', '=', id).execute();
   }
 
-  /** Stores an SSH host key fingerprint only if none is stored yet; returns the one on record. */
-  async claimHostKey(id: string, fingerprint: string): Promise<string | null> {
-    await this.db
-      .updateTable('hosts')
-      .set({ host_key_fingerprint: fingerprint, updated_at: Date.now() })
-      .where('id', '=', id)
-      .where('host_key_fingerprint', 'is', null)
-      .execute();
-    const row = await this.db
-      .selectFrom('hosts')
-      .select('host_key_fingerprint')
-      .where('id', '=', id)
-      .executeTakeFirst();
-    return row?.host_key_fingerprint ?? null;
+  /** The host followed by its jump hosts as stored now (stops at a loop or a missing host). */
+  async getRoute(id: string, db: Kysely<Database> = this.db): Promise<HostRouteHop[]> {
+    const route: HostRouteHop[] = [];
+    let next: string | null = id;
+    while (next && !route.some((hop) => hop.id === next)) {
+      const hop: HostRouteHop | undefined = await db
+        .selectFrom('hosts')
+        .select(['id', 'hostname', 'port', 'username', 'jump_host_id'])
+        .where('id', '=', next)
+        .executeTakeFirst();
+      if (!hop) break;
+      route.push(hop);
+      next = hop.jump_host_id;
+    }
+    return route;
+  }
+
+  /**
+   * Stores an SSH host key fingerprint the user confirmed for `route` (from getRoute). Checked and
+   * written in one transaction: stores only if no key is stored yet, the host and its jump hosts
+   * still match `route` and `isCancelled` is false. Returns the fingerprint on record afterwards
+   * (an earlier stored one wins), or null when nothing was stored.
+   */
+  async claimHostKey(
+    id: string,
+    fingerprint: string,
+    route: HostRouteHop[],
+    isCancelled: () => boolean = () => false
+  ): Promise<string | null> {
+    const target = route[0];
+    if (!target || target.id !== id) return null;
+    return this.db.transaction().execute(async (trx) => {
+      const row = await trx
+        .selectFrom('hosts')
+        .select('host_key_fingerprint')
+        .where('id', '=', id)
+        .executeTakeFirst();
+      if (!row) return null;
+      if (row.host_key_fingerprint) return row.host_key_fingerprint;
+      if (JSON.stringify(await this.getRoute(id, trx)) !== JSON.stringify(route)) return null;
+      if (isCancelled()) return null;
+      const result = await trx
+        .updateTable('hosts')
+        .set({ host_key_fingerprint: fingerprint, updated_at: Date.now() })
+        .where('id', '=', id)
+        .where((eb) =>
+          eb.or([eb('host_key_fingerprint', 'is', null), eb('host_key_fingerprint', '=', '')])
+        )
+        .where('hostname', '=', target.hostname)
+        .where('port', '=', target.port)
+        .where('username', '=', target.username)
+        .where('jump_host_id', 'is', target.jump_host_id)
+        .executeTakeFirst();
+      return result.numUpdatedRows === 1n ? fingerprint : null;
+    });
   }
 
   async delete(id: string): Promise<void> {

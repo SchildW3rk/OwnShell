@@ -118,14 +118,20 @@ export function encryptVariables(variables: PlainVariable[], encrypt: Codec, new
 export function resolveVariableMap(
   json: string | null | undefined,
   decrypt: Codec | null
-): { variables: Record<string, string>; locked: boolean } {
-  const variables: Record<string, string> = {};
+): { variables: Record<string, string>; secretKeys: Set<string>; locked: boolean } {
+  const variables: Record<string, string> = Object.create(null);
+  const secretKeys = new Set<string>();
   let locked = false;
   for (const variable of parseStoredVariables(json)) {
     if (!variable.enabled || !variable.key) continue;
     if (!variable.secret) {
+      secretKeys.delete(variable.key);
       variables[variable.key] = variable.value;
-    } else if (!decrypt) {
+      continue;
+    }
+    secretKeys.add(variable.key);
+    delete variables[variable.key];
+    if (!decrypt) {
       locked = true;
     } else if (variable.value_encrypted) {
       try {
@@ -137,5 +143,5 @@ export function resolveVariableMap(
       variables[variable.key] = '';
     }
   }
-  return { variables, locked };
+  return { variables: { ...variables }, secretKeys, locked };
 }

@@ -92,11 +92,27 @@ export function strictPipe(left: string, right: string): string {
 /**
  * Backs up sql-filter: MariaDB's sandbox and MySQL's system-command switch (8.0.40+) turn off the
  * client's shell commands; with --loose- clients that lack an option ignore it, which is safe
- * because sql-filter alone keeps every client command out. utf8mb4 pins how the client splits
- * bytes into characters (a GBK/SJIS default from an option file could hide a backslash or quote
- * inside a multibyte character), so it reads the dump the way the filter does.
+ * because sql-filter alone keeps every client command and LOAD DATA out. --local-infile=0 (every
+ * mysql and mariadb client has it) stops the client from sending a local file, even when the
+ * server asks for one. --loose-skip-reconnect: a new session would drop the filter's sql_mode reset.
+ * utf8mb4 pins how the client splits bytes into characters (a GBK/SJIS default from an option
+ * file could hide a backslash or quote inside a multibyte character), so it reads the dump the
+ * way the filter does. Without --force the client stops at the first SQL error.
  */
-const MYSQL_CLIENT_LOCKDOWN = ['--loose-sandbox', '--loose-system-command=0', '--default-character-set=utf8mb4'];
+const MYSQL_CLIENT_LOCKDOWN = [
+  '--loose-sandbox',
+  '--loose-system-command=0',
+  '--local-infile=0',
+  '--loose-skip-reconnect',
+  '--default-character-set=utf8mb4',
+];
+
+/**
+ * psql restores stop at the first error (ON_ERROR_STOP=1): the target may just have been cleared,
+ * so a failed statement must fail the import, and psql must never read COPY data as commands.
+ * -X skips ~/.psqlrc, which could turn ON_ERROR_STOP off again.
+ */
+const PSQL_RESTORE_FLAGS = ['-X', '-v', 'ON_ERROR_STOP=1', '-q'];
 
 /** An RDB snapshot can only be restored on the server itself (stop Redis, replace dump.rdb). */
 export const REDIS_IMPORT_UNSUPPORTED =
@@ -267,7 +283,7 @@ export function buildRestoreCommand(config: DumpConfig, port: number, compressed
 
   switch (type) {
     case 'postgres': {
-      dbCmd = `${tls.env}psql -h ${host} -p ${shellQuote(port)} -U ${shellQuote(username || 'postgres')} -d ${shellQuote(database || 'postgres')} -v ON_ERROR_STOP=0 -q`;
+      dbCmd = `${tls.env}psql -h ${host} -p ${shellQuote(port)} -U ${shellQuote(username || 'postgres')} -d ${shellQuote(database || 'postgres')} ${PSQL_RESTORE_FLAGS.join(' ')}`;
       break;
     }
 
@@ -418,9 +434,7 @@ export function buildLocalRestoreCommand(
         username || 'postgres',
         '-d',
         database || 'postgres',
-        '-v',
-        'ON_ERROR_STOP=0',
-        '-q',
+        ...PSQL_RESTORE_FLAGS,
       ];
       break;
 

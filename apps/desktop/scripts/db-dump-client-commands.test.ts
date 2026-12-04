@@ -38,10 +38,15 @@ async function filter(
 /** Raw bytes as they would sit in a latin1 dump file. */
 const latin1 = (text: string) => Buffer.from(text, 'latin1');
 
-async function assertRejected(dialect: DumpDialect, sql: string | Buffer, line?: number) {
+async function assertRejected(
+  dialect: DumpDialect,
+  sql: string | Buffer,
+  line?: number,
+  key = 'db.importClientCommandRejected'
+) {
   await assert.rejects(filter(dialect, sql), (error: unknown) => {
     assert.ok(error instanceof SqlImportError, String(error));
-    assert.equal(error.i18nKey, 'db.importClientCommandRejected');
+    assert.equal(error.i18nKey, key, sql);
     if (line !== undefined) assert.equal(error.i18nParams.line, line, sql);
     return true;
   });
@@ -91,11 +96,20 @@ const PG_DUMP = [
   '',
 ].join('\n');
 
-test('a pg_dump plain dump passes unchanged, apart from stripped lines and ON_ERROR_STOP around COPY', async () => {
-  const expected = PG_DUMP.replace(/^(\\restrict|\\unrestrict|ALTER FUNCTION).*\n/gm, '')
-    .replace(/^COPY .*\n/m, (line) => `\\set ON_ERROR_STOP on\n${line}`)
-    .replace(/^\\\.\n/m, '\\.\n\\set ON_ERROR_STOP off\n');
+test('a pg_dump plain dump passes unchanged, apart from stripped lines', async () => {
+  const expected = PG_DUMP.replace(/^(\\restrict|\\unrestrict|ALTER FUNCTION).*\n/gm, '');
   for (const size of [1, 7, 4096]) assert.equal(await filter('postgres', PG_DUMP, size), expected);
+
+  // Owner changes for any object and pg_dump 17's transaction_timeout go; look-alikes stay.
+  const owners = [
+    'ALTER SCHEMA public OWNER TO pg_database_owner;',
+    'ALTER VIEW public.v OWNER TO "Some Role";',
+    'ALTER MATERIALIZED VIEW public.m OWNER TO app_owner;',
+    'SET transaction_timeout = 0;',
+  ].join('\n');
+  assert.equal(await filter('postgres', `${owners}\nSELECT 1;\n`), 'SELECT 1;\n');
+  const kept = "ALTER TABLE t ADD COLUMN note text DEFAULT 'OWNER TO x';\nSET transaction_timeout = 5;\n";
+  assert.equal(await filter('postgres', kept), kept);
 });
 
 test('PostgreSQL dumps with psql meta-commands are rejected on the line that holds them', async () => {
@@ -116,9 +130,6 @@ test('PostgreSQL dumps with psql meta-commands are rejected on the line that hol
     '\\lo_export 1 /tmp/x',
     '  \\! indented',
     'SELECT 1 :LAST_ERROR_MESSAGE;',
-    // Ends the string only when standard_conforming_strings is on.
-    "SELECT 'a\\' ; \\! id ' ;",
-    "SELECT E'\\\\'' ;",
     // pg 16 reads `1$a$` as a number and a dollar quote, older psql as one token.
     "SELECT 1$a$ ' $a$ ;",
     'SELECT 1end;',
@@ -136,36 +147,55 @@ test('PostgreSQL dumps with psql meta-commands are rejected on the line that hol
     // :'name' / :"name" interpolate psql variables.
     "SELECT :'DBNAME';",
     'SELECT :"DBNAME";',
-    // N'' / E'' cannot take the U& rewrite.
-    "SELECT N'a\\' ; \\! id ' ;",
-    "SELECT E'a\\\\' ;",
   ];
   for (const attack of attacks) await assertRejected('postgres', `SET x = 1;\n${attack}\n`, 2);
-  // A plain literal that started on an earlier line cannot be rewritten.
-  await assertRejected('postgres', "SELECT 'a\nb\\' ; \\! id ';\n", 2);
-  // ... nor one that is still open at the end of its first line.
-  await assertRejected('postgres', "SELECT 'a\\''\n' ;\n", 1);
 
-  // A COPY that psql would not run as one (still inside CREATE FUNCTION ... BEGIN) is rejected.
-  await assertRejected('postgres', 'CREATE FUNCTION begin() RETURNS int LANGUAGE sql AS \'select 1\';\nCOPY t FROM stdin;\n\\! id\n\\.\nEND;\n', 2);
-  // Unbalanced parentheses keep psql in the statement, so the COPY line is not a COPY.
-  await assertRejected('postgres', 'SELECT (1;\nCOPY t FROM stdin;\n', 2);
-  // A meta-command hidden after a COPY that is still inside a string for psql.
+  // A COPY inside a statement psql has not ended (CREATE FUNCTION ... BEGIN, an open parenthesis,
+  // a string) is no COPY for psql either: the lines after it stay SQL and are checked as such.
+  await assertRejected('postgres', 'CREATE FUNCTION begin() RETURNS int LANGUAGE sql AS \'select 1\';\nCOPY t FROM stdin;\n\\! id\n\\.\nEND;\n', 3);
+  await assertRejected('postgres', 'SELECT (1;\nCOPY t FROM stdin;\n\\! id\n', 3);
   await assertRejected('postgres', "SELECT '\nCOPY t FROM stdin;\n';\n\\! id\n", 4);
 });
 
-test('PostgreSQL plain literals ending in a backslash pass, rewritten so psql reads them the same in every mode', async () => {
-  const sql = "INSERT INTO t VALUES ('C:\\', 'x', 'a\\''b', E'\\n', B'01', U&'d\\0061');\n";
-  assert.equal(
-    await filter('postgres', sql),
-    "INSERT INTO t VALUES (U&'C:\\\\', 'x', U&'a\\\\''b', E'\\n', B'01', U&'d\\0061');\n"
-  );
+test('PostgreSQL: `copy` is a plain word except at the start of a statement', async () => {
+  const sql = [
+    'CREATE TABLE public.docs (',
+    '    id integer,',
+    '    copy text',
+    ');',
+    'INSERT INTO public.docs (id, copy) VALUES (1, \'x\');',
+    'SELECT copy FROM public.docs; SELECT 1 AS copy;',
+    '',
+  ].join('\n');
+  assert.equal(await filter('postgres', sql), sql);
+});
+
+test('PostgreSQL literals are never rewritten; a backslash right before a quote is refused in every mode', async () => {
+  // Same reading with standard_conforming_strings on or off and in every client encoding.
+  const sql = "INSERT INTO t VALUES ('C:\\temp', 'it''s', E'\\n', E'\\\\x', B'01', U&'d\\0061', N'x');\n";
+  assert.equal(await filter('postgres', sql), sql);
   // Data in COPY and in dollar quotes stays untouched.
   const copy = "COPY t (a) FROM stdin;\nC:\\\\\n\\.\nSELECT $$C:\\'$$;\n";
-  assert.equal(
-    await filter('postgres', copy),
-    "\\set ON_ERROR_STOP on\nCOPY t (a) FROM stdin;\nC:\\\\\n\\.\n\\set ON_ERROR_STOP off\nSELECT $$C:\\'$$;\n"
-  );
+  assert.equal(await filter('postgres', copy), copy);
+
+  const ambiguous = [
+    // Ends the string only when standard_conforming_strings is on.
+    "SELECT 'a\\' ; \\! id ' ;",
+    "SELECT 'C:\\';",
+    "SELECT 'C:\\\\';",
+    "SELECT 'a\\''b';",
+    "SELECT N'a\\' ; \\! id ' ;",
+    "SELECT E'\\\\'' ;",
+    "SELECT E'a\\\\' ;",
+  ];
+  for (const literal of ambiguous) {
+    await assertRejected('postgres', `SET x = 1;\n${literal}\n`, 2, 'db.importBackslashQuote');
+  }
+  // Also when the literal started on an earlier line.
+  await assertRejected('postgres', "SELECT 'a\nb\\' ; \\! id ';\n", 2, 'db.importBackslashQuote');
+  // A dump that turns standard_conforming_strings off is fine: no literal it may hold is read differently.
+  const legacy = "SET standard_conforming_strings = off;\nINSERT INTO t VALUES ('C:\\\\temp');\n";
+  assert.equal(await filter('postgres', legacy), legacy);
 });
 
 const MYSQL_DUMP = [
@@ -240,6 +270,13 @@ test('MySQL/MariaDB dumps with client commands are rejected', async () => {
     "SET @'saved_sql_mode' = 'NO_BACKSLASH_ESCAPES';",
     "SET @`saved_sql_mode` = 'ANSI';",
     `SET @x = '${'a'.repeat(70000)}', sql_mode = 'ANSI';`,
+    // LOAD DATA/XML LOCAL makes the client send a file; comments read as spaces.
+    "LOAD DATA LOCAL INFILE '/etc/passwd' INTO TABLE t;",
+    "load xml local infile '/etc/passwd' into table t;",
+    "/*!50000 LOAD DATA LOCAL INFILE '/etc/passwd' INTO TABLE t */;",
+    "LOAD/**/DATA LOCAL INFILE '/etc/passwd' INTO TABLE t;",
+    "LOAD#x\nDATA LOCAL INFILE '/etc/passwd' INTO TABLE t;",
+    "PREPARE/**/s FROM 'SET sql_mode=1';",
   ];
   for (const attack of attacks) await assertRejected('mysql', `SELECT 0;\n${attack}\n`);
   await assertRejected('mysql', 'SELECT 1;\n\\! touch /tmp/x\n', 2);
@@ -263,7 +300,7 @@ test('MySQL/MariaDB dumps with client commands are rejected', async () => {
 });
 
 test('MySQL rows that mention sql_mode or start with a BOM import unchanged', async () => {
-  const rows = "INSERT INTO `t` VALUES (1,'SET sql_mode=NO_BACKSLASH_ESCAPES; sql_mode docs'),(2,\"@@sql_mode\");\n";
+  const rows = "INSERT INTO `t` VALUES (1,'SET sql_mode=NO_BACKSLASH_ESCAPES; sql_mode docs'),(2,\"@@sql_mode\"),(3,'LOAD DATA LOCAL');\n";
   assert.equal((await filter('mysql', rows)).split('\n').slice(1).join('\n'), rows);
   const bom = await filter('mysql', latin1('\xef\xbb\xbfSELECT 1;\n'));
   assert.equal(bom.split('\n').slice(1).join('\n'), 'SELECT 1;\n');
@@ -398,18 +435,24 @@ test('MongoDB passwords never reach a command line: the URI goes into a private 
   ]);
 });
 
-test('mysql restores turn on the client sandbox / system-command switch where the client has it', () => {
+test('mysql restores turn off client commands, LOCAL INFILE and reconnects where the client has them', () => {
   const my = mongo({ type: 'mysql', password: 'x' });
-  assert.match(
-    buildRestoreCommand(my, 3306, false),
-    /mysql --protocol=TCP --loose-sandbox --loose-system-command=0 --default-character-set=utf8mb4 /
-  );
-  assert.deepEqual(buildLocalRestoreCommand(my).args.slice(0, 4), [
+  const lockdown = [
     '--protocol=TCP',
     '--loose-sandbox',
     '--loose-system-command=0',
+    '--local-infile=0',
+    '--loose-skip-reconnect',
     '--default-character-set=utf8mb4',
-  ]);
+  ];
+  assert.ok(buildRestoreCommand(my, 3306, false).includes(`mysql ${lockdown.join(' ')} `));
+  assert.deepEqual(buildLocalRestoreCommand(my).args.slice(0, lockdown.length), lockdown);
+});
+
+test('psql restores stop at the first SQL error and ignore ~/.psqlrc', () => {
+  const pg = mongo({ type: 'postgres', password: 'x' });
+  assert.deepEqual(buildLocalRestoreCommand(pg).args.slice(-4), ['-X', '-v', 'ON_ERROR_STOP=1', '-q']);
+  assert.match(buildRestoreCommand(pg, 5432, false), / -X -v ON_ERROR_STOP=1 -q/);
 });
 
 test('SSH restores send only filtered SQL, gzipped again when the file was gzipped', async () => {
@@ -449,7 +492,9 @@ test('SSH restores send only filtered SQL, gzipped again when the file was gzipp
     assert.match(command, /gunzip/);
     assert.ok(sent.toString().startsWith('pw\n'));
     const sql = gunzipSync(sent.subarray(3)).toString();
-    assert.match(sql, /\\set ON_ERROR_STOP on\nCOPY public\.users/);
+    assert.match(sql, /\nCOPY public\.users/);
+    assert.doesNotMatch(sql, /ON_ERROR_STOP/);
+    assert.match(command, / -X -v ON_ERROR_STOP=1 -q/);
     assert.doesNotMatch(sql, /\\restrict/);
 
     const bad = path.join(dir, 'bad.sql');
@@ -458,6 +503,77 @@ test('SSH restores send only filtered SQL, gzipped again when the file was gzipp
     assert.ok(!sent.toString().includes('touch'));
   } finally {
     sshSessionManager.getSession = original;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('an import checks and restores the same private copy, even if the file changes in between', async () => {
+  const { databaseDumpService } = await import('../electron/db-explorer/dump-service');
+  const { dbConnectionManager } = await import('../electron/db-explorer/connection-manager');
+  const { sshSessionManager } = await import('../electron/ssh/session-manager');
+  const { execFromFile } = await import('../electron/ssh/ssh2-exec');
+  const { PassThrough } = await import('node:stream');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ownshell-snapshot-'));
+  let sent = '';
+  let readFrom = '';
+  const client = {
+    exec(_cmd: string, cb: (err: Error | undefined, stream: unknown) => void) {
+      const stream = Object.assign(new PassThrough(), { stderr: new PassThrough() });
+      const chunks: Buffer[] = [];
+      stream.on('data', (c: Buffer) => chunks.push(c));
+      stream.on('finish', () => {
+        sent = Buffer.concat(chunks).toString();
+        stream.emit('close', 0);
+      });
+      cb(undefined, stream);
+    },
+  };
+  const adapter = {
+    execFromFile: (...args: Parameters<typeof execFromFile> extends [unknown, unknown, ...infer R] ? R : never) => {
+      readFrom = args[1] as string;
+      return execFromFile(client as never, true, ...args);
+    },
+  };
+  const originalSession = sshSessionManager.getSession;
+  const originalInfo = dbConnectionManager.getConnectionInfo;
+  sshSessionManager.getSession = (() => ({ isWorkerSession: false, client: adapter })) as never;
+  dbConnectionManager.getConnectionInfo = (() => ({ status: 'connected', sshSessionId: 's' })) as never;
+  try {
+    const input = path.join(dir, 'dump.sql');
+    fs.writeFileSync(input, 'SELECT 1;\n');
+    const config = { id: 'c', name: 'n', type: 'postgres', host: 'db', port: 5432, database: 'd', username: 'u', connectionMode: 'ssh' } as DBConnectionConfig;
+    const result = await databaseDumpService.importDatabase(
+      { connectionId: 'c', config, inputPath: input, compressed: false },
+      (progress) => {
+        // Swapped after the check, right before the import opens its file.
+        if (progress.stage === 'importing') fs.writeFileSync(input, '\\! touch /tmp/x\n');
+      }
+    );
+    assert.deepEqual(result, { success: true });
+    assert.equal(sent, 'SELECT 1;\n');
+    assert.notEqual(readFrom, input);
+    assert.ok(!fs.existsSync(path.dirname(readFrom)), 'the private copy is removed');
+  } finally {
+    sshSessionManager.getSession = originalSession;
+    dbConnectionManager.getConnectionInfo = originalInfo;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the private import copy is owner-only and independent of the original', { skip: process.platform === 'win32' }, async () => {
+  const { privateCopy } = await import('../electron/db-explorer/dump/local-runner');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ownshell-copy-'));
+  try {
+    const input = path.join(dir, 'in.sql');
+    fs.writeFileSync(input, 'SELECT 1;\n', { mode: 0o644 });
+    const copy = await privateCopy(input);
+    fs.writeFileSync(input, 'changed\n');
+    assert.equal(fs.readFileSync(copy.path, 'utf8'), 'SELECT 1;\n');
+    assert.equal(fs.statSync(copy.path).mode & 0o777, 0o600);
+    assert.equal(fs.statSync(path.dirname(copy.path)).mode & 0o777, 0o700);
+    await copy.cleanup();
+    assert.ok(!fs.existsSync(path.dirname(copy.path)));
+  } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -271,8 +271,27 @@ async function writeToolFiles(
 const TOOL_DIR_PREFIX = 'ownshell-tool-';
 
 /**
+ * Copies an import file into a private temp dir, so the checks and the import read the same
+ * bytes even if the original changes in between. cleanup() removes the copy.
+ */
+export async function privateCopy(inputPath: string): Promise<{ path: string; cleanup: () => Promise<void> }> {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), TOOL_DIR_PREFIX));
+  const cleanup = () => fs.promises.rm(dir, { recursive: true, force: true });
+  const file = path.join(dir, 'import');
+  try {
+    await fs.promises.copyFile(inputPath, file, fs.constants.COPYFILE_EXCL);
+    await fs.promises.chmod(file, 0o600);
+    return { path: file, cleanup };
+  } catch (error) {
+    await cleanup();
+    throw error;
+  }
+}
+
+/**
  * Removes tool-file dirs that a killed app left behind (cleanup() never ran). Each tool reads its
- * files when it starts, so a dir older than maxAgeMs is no longer in use, even by another process.
+ * files when it starts and an import opens its privateCopy() before it runs, so a dir older than
+ * maxAgeMs is no longer in use, even by another process (an open file stays readable on POSIX).
  */
 export async function sweepStaleToolDirs(maxAgeMs = 15 * 60_000): Promise<void> {
   const tmp = os.tmpdir();

@@ -10,7 +10,7 @@ Please report security problems privately through GitHub: open the [OwnShell rep
 
 - **Vault encryption:** every password, key, token and certificate is encrypted with AES-256-GCM before it is written to disk.
 - **Master password:** the encryption key is protected by your master password through scrypt (N = 2¹⁷, r = 8, p = 1). This makes guessing the password from a copied vault file slow and expensive. Vaults created with 2.2.0 or older are upgraded automatically the next time you unlock.
-- **File access:** on macOS and Linux the vault file (`ownshell.db`), its journal files and exported backups can only be read by your user account (mode 0600, data folder 0700); OwnShell tightens them at every start. On Windows the protection comes from your user profile's permissions. Deleted values are overwritten in the file.
+- **File access:** on macOS and Linux the vault file (`ownshell.db`), its journal files and exported backups can only be read by your user account (mode 0600, data folder 0700); OwnShell tightens them at every start. On Windows the protection comes from your user profile's permissions. SQLite overwrites deleted values in the database file; older copies (for example Time Machine) are not affected.
 - **Locking:** when OwnShell locks, cached S3 connections are closed, pending OAuth sign-ins are stopped and the window forgets the data it loaded. Host passwords never reach the app window; the background process reads them only to connect.
 - **Backups:** encrypted with AES-256-GCM under a key derived from the backup password (scrypt, same cost). Files larger than 64 MB, or that unpack to more than 256 MB, are refused.
 

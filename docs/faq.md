@@ -26,7 +26,7 @@ Not automatically. Use an encrypted [backup](/advanced/backup-restore) to move y
 
 ### What encryption does OwnShell use?
 
-Secrets are encrypted with AES-256-GCM. The key is derived from your master password (PBKDF2-HMAC-SHA256, 100,000 iterations) and kept only in memory while OwnShell is unlocked. Details in [Install & first launch](/getting-started#how-your-data-is-protected).
+Secrets are encrypted with AES-256-GCM. That key is protected by your master password through scrypt and kept only in memory while OwnShell is unlocked. Details in [Install & first launch](/getting-started#how-your-data-is-protected).
 
 ### I forgot my master password.
 
@@ -56,7 +56,7 @@ No. Use password authentication or import your private key into **Vault → SSH 
 
 ### Can I import hosts from another tool?
 
-Not yet. Hosts are created in OwnShell or restored from an OwnShell backup.
+Yes, from your OpenSSH config: Servers → import button, or `⌘K` → "Import hosts from ~/.ssh/config". See [Terminals & SSH](/features/ssh). Other tools' formats are not supported yet.
 
 ### Can I reach a database that only listens on localhost?
 

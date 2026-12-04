@@ -64,6 +64,7 @@ Database dumps use the official tools:
 
 - Export to `.sql` or `.sql.gz` (schema only, data only, selected tables and `pg_dump` options).
 - Import `.sql` / `.sql.gz`, optionally after truncating or dropping existing tables.
+- PostgreSQL and MySQL imports stop at the first SQL error and report it; statements before it stay imported. OwnShell first checks the whole file and refuses client commands (such as `\!` or `system`), `LOAD DATA`, and PostgreSQL strings with a backslash right before a quote (export those with `COPY`, the `pg_dump` default, instead of `--inserts`). Owner changes (`ALTER ... OWNER TO`) are skipped.
 - SQLite exports a SQL dump (like `sqlite3 .dump`). An import runs in one transaction, so a failing import leaves the database unchanged.
 - Redis exports an RDB snapshot. To restore it, stop Redis on the server and replace its `dump.rdb`; OwnShell does not import RDB files. `redis-cli` cannot check the server's host name, so a Redis export with SSL needs the mode **Require, don't verify**.
 - PostgreSQL, MySQL and Redis passwords reach the dump tools through stdin and environment variables, never through the command line, so other users on the server cannot read them with `ps`.
@@ -82,4 +83,4 @@ Run **aggregation pipelines** on a collection: a JSON array of stages. Extended 
 
 ## External CLI
 
-For direct connections, open `psql`, `mysql`, `mongosh`, `redis-cli` or `sqlite3` in a local terminal with the connection details filled in.
+For direct connections, open `psql`, `mysql`, `mongosh`, `redis-cli` or `sqlite3` in a local terminal with the connection details filled in. `mongosh` asks for the password in the terminal: it only takes a password on its command line, where other programs on your Mac could read it.

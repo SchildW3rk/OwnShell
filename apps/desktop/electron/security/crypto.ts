@@ -207,7 +207,8 @@ class CryptoManager {
       // Store new master key in memory only after the reset is committed, and only if the app
       // was not locked meanwhile (the reset stays committed; the new password unlocks it).
       if (generation === this.lockGeneration) {
-        this.lock();
+        // Not lock(): swapping the key is no user lock and must not fail unlocks queued behind it.
+        if (this.masterKey) wipeBuffer(this.masterKey);
         this.masterKey = newMasterKey;
       } else {
         wipeBuffer(newMasterKey);
@@ -226,12 +227,18 @@ class CryptoManager {
    * Unlock the app with master password
    */
   unlock(password: string): Promise<boolean> {
-    return this.exclusive(() => this.unlockExclusive(password));
+    // Captured now, not when the queued job starts: a lock between the two must win.
+    const generation = this.lockGeneration;
+    return this.exclusive(() => this.unlockExclusive(password, generation));
   }
 
-  private async unlockExclusive(password: string): Promise<boolean> {
+  /** Changes on every lock; callers compare it to see whether a lock happened in between. */
+  getLockGeneration(): number {
+    return this.lockGeneration;
+  }
+
+  private async unlockExclusive(password: string, generation: number): Promise<boolean> {
     if (!this.settingsQueries) throw new Error('Crypto manager not initialized');
-    const generation = this.lockGeneration;
 
     logger.info('Attempting to unlock app');
 

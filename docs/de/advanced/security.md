@@ -10,7 +10,7 @@ Bitte melde Sicherheitsprobleme vertraulich über GitHub: Öffne das [OwnShell-R
 
 - **Verschlüsselung:** Jedes Passwort, jeder Schlüssel, Token und jedes Zertifikat wird mit AES-256-GCM verschlüsselt, bevor es auf die Festplatte kommt.
 - **Master-Passwort:** Der Schlüssel ist über scrypt (N = 2¹⁷, r = 8, p = 1) mit deinem Master-Passwort geschützt. Das macht es langsam und teuer, das Passwort aus einer kopierten Vault-Datei zu erraten. Vaults aus 2.2.0 oder älter werden beim nächsten Entsperren automatisch umgestellt.
-- **Dateizugriff:** Unter macOS und Linux kann nur dein Benutzerkonto die Vault-Datei (`ownshell.db`), ihre Journal-Dateien und exportierte Backups lesen (Rechte 0600, Datenordner 0700); OwnShell setzt die Rechte bei jedem Start. Unter Windows schützen die Rechte deines Benutzerprofils. Gelöschte Werte werden in der Datei überschrieben.
+- **Dateizugriff:** Unter macOS und Linux kann nur dein Benutzerkonto die Vault-Datei (`ownshell.db`), ihre Journal-Dateien und exportierte Backups lesen (Rechte 0600, Datenordner 0700); OwnShell setzt die Rechte bei jedem Start. Unter Windows schützen die Rechte deines Benutzerprofils. SQLite überschreibt gelöschte Werte in der Datenbankdatei; ältere Kopien (etwa Time Machine) betrifft das nicht.
 - **Sperren:** Beim Sperren schließt OwnShell zwischengespeicherte S3-Verbindungen, bricht laufende OAuth-Anmeldungen ab, und das Fenster vergisst die geladenen Daten. Host-Passwörter erreichen nie das App-Fenster; der Hintergrundprozess liest sie nur zum Verbinden.
 - **Backups:** verschlüsselt mit AES-256-GCM, der Schlüssel kommt aus dem Backup-Passwort (scrypt, gleiche Stärke). Dateien über 64 MB oder solche, die entpackt mehr als 256 MB ergeben, werden abgelehnt.
 

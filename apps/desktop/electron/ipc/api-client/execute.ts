@@ -32,6 +32,7 @@ import type { TokenStore } from '../../http/oauth';
 import { createCookieJar } from './cookies';
 import { createTokenStore, oauthTokenProvider } from './oauth';
 import {
+  confirmSecretVariables,
   exportCurl,
   loadCollectionChain,
   loadVariableScopes,
@@ -173,6 +174,11 @@ export async function prepareForSend(
     {
       scopes,
       variablesLocked: locked,
+      confirmSecretVariables: async (urls, used, direct) => {
+        await confirmSecretVariables(db, config, urls, used, direct);
+        if (!cryptoManager.isUnlocked()) throw new ApiRequestError('VAULT_LOCKED', 'Unlock OwnShell to use secret variables');
+        if (signal.aborted) throw new ApiRequestError('CANCELLED', 'Request cancelled');
+      },
       authChain: revealed.chain,
       validateAuthDestination: savedRequest && ((url, headers) =>
         assertSavedAuthDestination(savedRequest, config, url, headers)),
@@ -182,7 +188,7 @@ export async function prepareForSend(
       webSocket: options.webSocket,
     }
   );
-  if (savedRequest && !cryptoManager.isUnlocked()) {
+  if ((savedRequest || prepared.secretVariables?.length) && !cryptoManager.isUnlocked()) {
     throw new ApiRequestError('VAULT_LOCKED', 'Unlock OwnShell to use saved auth');
   }
   return prepared;

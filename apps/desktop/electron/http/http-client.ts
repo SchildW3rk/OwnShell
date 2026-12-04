@@ -105,6 +105,10 @@ export function decideRedirect(
     (response.status === 303 && current.method !== 'HEAD') ||
     ((response.status === 301 || response.status === 302) && current.method === 'POST');
   const sameOrigin = target.origin === current.url.origin;
+  // A Location can echo a value in any position, including in the authority.
+  if (!sameOrigin && current.secretVariables?.length) {
+    return { follow: false, notice: 'REDIRECT_SECRET_VARIABLES' };
+  }
   // Same rule as browsers/fetch: credentials are not handed to another origin,
   // including the header or query param that API-key auth added.
   const credentialHeaders = new Set(['authorization', 'cookie', 'proxy-authorization', 'host']);
@@ -131,6 +135,7 @@ export function decideRedirect(
       headers,
       body: toGet ? undefined : current.body,
       // Kept for later hops, so an echo on any later cross-origin hop is stripped too.
+      secretVariables: current.secretVariables,
       authHeaderNames: current.authHeaderNames,
       authQueryNames: current.authQueryNames,
     },

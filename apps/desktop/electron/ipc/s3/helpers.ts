@@ -1,23 +1,24 @@
 import { S3ConnectionQueries, SettingsQueries, type Database, type S3ConnectionConfig, type S3ConnectionsTable } from '@ownshell/core';
+import { BrowserWindow, type WebContents } from 'electron';
 import type { Kysely } from 'kysely';
 import { S3Adapter, s3ClientCache } from '../../s3/s3-adapter';
 import { cryptoManager } from '../../security/crypto';
 import { logger } from '../../logger';
-import { assertS3Endpoint, destinationKind, endpointHostname, resolveDestination } from '../../s3/endpoint';
+import { assertS3Endpoint, destinationKind, endpointHostname, privateAddressSet, resolveDestination } from '../../s3/endpoint';
 import { confirmPrivateDestination, s3ApprovalKey } from './private-destination';
 
 export interface S3ApprovalSettings extends Pick<SettingsQueries, 'get'> {
-  approve(connection: S3ConnectionsTable, endpoint: string): Promise<boolean>;
+  approve(connection: S3ConnectionsTable, destination: string): Promise<boolean>;
 }
 export function createS3ApprovalSettings(db: Kysely<Database>): S3ApprovalSettings {
   const settings = new SettingsQueries(db);
   return {
     get: (key) => settings.get(key),
-    approve: (connection, endpoint) => db.transaction().execute(async (trx) => {
+    approve: (connection, destination) => db.transaction().execute(async (trx) => {
       const current = await new S3ConnectionQueries(trx).getById(connection.id);
       if (!cryptoManager.isUnlocked() || current?.endpoint !== connection.endpoint ||
           current.updated_at !== connection.updated_at) return false;
-      await new SettingsQueries(trx).set({ key: s3ApprovalKey(connection.id), value: endpoint, updated_at: Date.now() });
+      await new SettingsQueries(trx).set({ key: s3ApprovalKey(connection.id), value: destination, updated_at: Date.now() });
       return true;
     }),
   };
@@ -28,8 +29,9 @@ const pendingApprovals = new Map<string, Promise<boolean>>();
 export async function getDecryptedConfig(
   s3Queries: S3ConnectionQueries,
   connectionId: string,
-  settings: S3ApprovalSettings
-): Promise<{ config: S3ConnectionConfig; privateApproved: boolean } | null> {
+  settings: S3ApprovalSettings,
+  sender?: WebContents
+): Promise<{ config: S3ConnectionConfig; approvedAddresses: string[] } | null> {
   const connection = await s3Queries.getById(connectionId);
 
   if (!connection) {
@@ -40,21 +42,24 @@ export async function getDecryptedConfig(
   if (!cryptoManager.isUnlocked()) throw new Error('App is locked - cannot access S3 credentials');
   const url = assertS3Endpoint(connection.endpoint, true);
   const addresses = await resolveDestination(endpointHostname(url));
-  const privateTarget = addresses.some(({ address }) => destinationKind(address) === 'private');
+  const approvedAddresses = privateAddressSet(addresses);
   if (url.protocol === 'http:' && addresses.some(({ address }) => destinationKind(address) !== 'private')) {
     throw new Error('Invalid S3 endpoint');
   }
 
-  if (privateTarget) {
+  if (approvedAddresses.length) {
+    const destination = JSON.stringify([url.href, approvedAddresses]);
     const key = s3ApprovalKey(connectionId);
-    if (await settings.get(key) !== url.href) {
-      const approvalId = JSON.stringify([key, url.href, connection.updated_at]);
+    if (await settings.get(key) !== destination) {
+      const approvalId = JSON.stringify([key, destination, connection.updated_at]);
       let approval = pendingApprovals.get(approvalId);
       if (!approval) {
-        approval = confirmPrivateDestination('s3', url.href, settings).finally(() => pendingApprovals.delete(approvalId));
+        const parent = sender ? BrowserWindow.fromWebContents?.(sender) : undefined;
+        approval = confirmPrivateDestination('s3', [url.href, ...approvedAddresses].join('\n'), settings, parent)
+          .finally(() => pendingApprovals.delete(approvalId));
         pendingApprovals.set(approvalId, approval);
       }
-      if (!await approval || !await settings.approve(connection, url.href)) return null;
+      if (!await approval || !await settings.approve(connection, destination)) return null;
     }
   }
 
@@ -70,7 +75,7 @@ export async function getDecryptedConfig(
   }
 
   return {
-    privateApproved: privateTarget,
+    approvedAddresses,
     config: {
       endpoint: connection.endpoint,
       region: connection.region,
@@ -84,9 +89,10 @@ export async function getDecryptedConfig(
 export async function getS3Adapter(
   s3Queries: S3ConnectionQueries,
   connectionId: string,
-  settings: S3ApprovalSettings
+  settings: S3ApprovalSettings,
+  sender?: WebContents
 ): Promise<S3Adapter> {
-  const saved = await getDecryptedConfig(s3Queries, connectionId, settings);
+  const saved = await getDecryptedConfig(s3Queries, connectionId, settings, sender);
 
   if (!saved) {
     throw new Error('S3 connection not found');
@@ -96,7 +102,7 @@ export async function getS3Adapter(
     throw new Error('App is locked - cannot access S3 credentials');
   }
 
-  return s3ClientCache.getOrCreate(connectionId, saved.config, saved.privateApproved);
+  return s3ClientCache.getOrCreate(connectionId, saved.config, saved.approvedAddresses);
 }
 
 export function getErrorMessage(error: unknown): string {

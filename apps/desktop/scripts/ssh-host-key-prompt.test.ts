@@ -38,6 +38,7 @@ type Host = {
   label: string;
   hostname: string;
   port: number;
+  username: string;
   jump_host_id: string | null;
   host_key_fingerprint: string | null;
 };
@@ -52,6 +53,7 @@ function reset() {
     label: 'prod',
     hostname: 'prod.example',
     port: 22,
+    username: 'deploy',
     jump_host_id: null,
     host_key_fingerprint: null,
   });
@@ -60,15 +62,29 @@ function reset() {
     label: 'bastion',
     hostname: 'bastion.example',
     port: 22,
+    username: 'jump',
     jump_host_id: null,
     host_key_fingerprint: 'SHA256:pinned',
   });
 }
+// Map-backed stand-in; the real transaction is covered by ssh-host-key-claim.test.ts.
+const route = (id: string) => {
+  const hops = [];
+  for (let next: string | null = id; next && hosts.has(next) && !hops.some((h) => h.id === next); ) {
+    const { id: hopId, hostname, port, username, jump_host_id } = hosts.get(next)!;
+    hops.push({ id: hopId, hostname, port, username, jump_host_id });
+    next = jump_host_id;
+  }
+  return hops;
+};
 initHostKeyStore({
   getById: async (id: string) => (hosts.has(id) ? { ...hosts.get(id)! } : undefined),
-  claimHostKey: async (id: string, fingerprint: string) => {
+  getRoute: async (id: string) => route(id),
+  claimHostKey: async (id: string, fingerprint: string, shown: unknown, isCancelled: () => boolean) => {
     const host = hosts.get(id)!;
-    return (host.host_key_fingerprint ??= fingerprint);
+    if (host.host_key_fingerprint) return host.host_key_fingerprint;
+    if (JSON.stringify(route(id)) !== JSON.stringify(shown) || isCancelled()) return null;
+    return (host.host_key_fingerprint = fingerprint);
   },
 } as unknown as HostQueries);
 
@@ -177,7 +193,16 @@ test('native ssh: a stored key is enforced, otherwise OpenSSH asks', () => {
   ]) {
     assert.ok(hostKeyArgs(fingerprint).includes(option), option);
   }
-  assert.deepEqual(hostKeyArgs(null), ['-o', 'StrictHostKeyChecking=ask']);
+  // Without a pin OpenSSH must still ask: SSHFP and the localhost exemption may not skip it.
+  // Connection sharing stays: a shared socket is the user's own ssh and known_hosts.
+  assert.deepEqual(hostKeyArgs(null), [
+    '-o',
+    'StrictHostKeyChecking=ask',
+    '-o',
+    'VerifyHostKeyDNS=no',
+    '-o',
+    'NoHostAuthenticationForLocalhost=no',
+  ]);
   // A tampered value must never reach the KnownHostsCommand line.
   assert.throws(() => hostKeyArgs("SHA256:x' ; touch /tmp/pwned #"));
 });

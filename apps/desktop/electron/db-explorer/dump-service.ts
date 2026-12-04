@@ -12,7 +12,7 @@ import { dbConnectionManager } from './connection-manager';
 import { findSessionByHostId } from '../ipc/ssh';
 import { logger } from '../logger';
 import { clearDatabase } from './dump/clear-database';
-import { exportLocal, importLocal } from './dump/local-runner';
+import { exportLocal, importLocal, privateCopy } from './dump/local-runner';
 import { assertSafeSqlDump } from './dump/sql-filter';
 import { exportSQLite, importSQLite, SqlImportError } from './dump/sqlite-runner';
 import { exportViaSSH, importViaSSH } from './dump/ssh-runner';
@@ -123,7 +123,11 @@ class DatabaseDumpService {
     options: ImportOptions,
     onProgress?: ProgressCallback
   ): Promise<{ success: boolean; error?: string }> {
-    const { connectionId, config, inputPath, compressed, clearMode } = options;
+    const { connectionId, config, compressed, clearMode } = options;
+    let { inputPath } = options;
+    let copy: Awaited<ReturnType<typeof privateCopy>> | undefined;
+    // After the checks passed, a filter error means the import stopped part way.
+    let checked = false;
 
     try {
       const connectionInfo = dbConnectionManager.getConnectionInfo(connectionId);
@@ -167,9 +171,13 @@ class DatabaseDumpService {
         );
       }
 
-      // Reject a dump with client commands before anything is cleared or imported.
+      // Reject a dump with client commands before anything is cleared or imported. The check and
+      // the import read the same private copy, so a file changed in between cannot slip through.
       if (config.type === 'postgres' || config.type === 'mysql') {
+        copy = await privateCopy(inputPath);
+        inputPath = copy.path;
         await assertSafeSqlDump(inputPath, compressed, config.type);
+        checked = true;
       }
 
       const effectiveSshSessionId = this.resolveSSHSessionId(sshSessionId, config);
@@ -216,10 +224,14 @@ class DatabaseDumpService {
         bytesProcessed: 0,
         stage: 'error',
         message,
-        ...(error instanceof SqlImportError ? { i18nKey: error.i18nKey, i18nParams: error.i18nParams } : {}),
+        ...(error instanceof SqlImportError
+          ? { i18nKey: error.i18nKey, i18nParams: checked ? { ...error.i18nParams, context: 'partial' } : error.i18nParams }
+          : {}),
       });
 
       return { success: false, error: message };
+    } finally {
+      await copy?.cleanup();
     }
   }
 

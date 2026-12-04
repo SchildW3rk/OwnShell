@@ -55,7 +55,7 @@ export function useCreateDBConnection() {
     }) => {
       const result = await window.electronAPI.dbConnections.create(data as any);
       if (!result.success) {
-        throw new Error(result.error || 'Failed to create connection');
+        throw new Error(result.i18nKey ? i18n.t(result.i18nKey) : result.error || i18n.t('db.createConnectionFailed'));
       }
       return result.connection;
     },
@@ -109,7 +109,7 @@ export function useUpdateDBConnection() {
     }) => {
       const result = await window.electronAPI.dbConnections.update(id, update);
       if (!result.success) {
-        throw new Error(result.error || 'Failed to update connection');
+        throw new Error(result.i18nKey ? i18n.t(result.i18nKey) : result.error || i18n.t('db.updateConnectionFailed'));
       }
       return { silent };
     },

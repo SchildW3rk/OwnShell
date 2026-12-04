@@ -26,7 +26,7 @@ Nicht automatisch. Nutze ein verschlüsseltes [Backup](/de/advanced/backup-resto
 
 ### Welche Verschlüsselung nutzt OwnShell?
 
-Secrets werden mit AES-256-GCM verschlüsselt. Der Schlüssel wird aus deinem Master-Passwort abgeleitet (PBKDF2-HMAC-SHA256, 100.000 Iterationen) und nur im Arbeitsspeicher gehalten, solange OwnShell entsperrt ist. Details unter [Installation & erster Start](/de/getting-started#so-sind-deine-daten-geschutzt).
+Secrets werden mit AES-256-GCM verschlüsselt. Dieser Schlüssel ist über scrypt mit deinem Master-Passwort geschützt und wird nur im Arbeitsspeicher gehalten, solange OwnShell entsperrt ist. Details unter [Installation & erster Start](/de/getting-started#so-sind-deine-daten-geschutzt).
 
 ### Ich habe mein Master-Passwort vergessen.
 
@@ -56,7 +56,7 @@ Nein. Nutze Passwort-Authentifizierung oder importiere deinen privaten Schlüsse
 
 ### Kann ich Hosts aus einem anderen Tool importieren?
 
-Noch nicht. Hosts werden in OwnShell angelegt oder aus einem OwnShell-Backup wiederhergestellt.
+Ja, aus deiner OpenSSH-Konfiguration: Server → Import-Knopf oder `⌘K` → „Hosts aus ~/.ssh/config importieren“. Siehe [Terminals & SSH](/de/features/ssh). Formate anderer Tools werden noch nicht unterstützt.
 
 ### Kann ich eine Datenbank erreichen, die nur auf localhost lauscht?
 

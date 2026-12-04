@@ -11,8 +11,8 @@ import { SqlImportError } from './sqlite-runner';
  * the user. These filters mirror how each client tokenizes its input and reject any dump that
  * could reach a client command, on every import path (local, SSH, Docker). Where the client
  * could read the input in more than one way (server settings like standard_conforming_strings
- * or NO_BACKSLASH_ESCAPES, client encodings), the ambiguous construct is rejected or rewritten
- * into a form every reading agrees on. Data is decoded as latin1 so every byte passes through
+ * or NO_BACKSLASH_ESCAPES, client encodings), the ambiguous construct is rejected; the filter
+ * never changes the dump's data. Data is decoded as latin1 so every byte passes through
  * unchanged, and no single line may grow past SQL_FILTER_LIMITS.maxLineBytes.
  */
 
@@ -25,7 +25,14 @@ interface LineFilter {
   line(text: string): string[];
 }
 
-class Rejected extends Error {}
+class Rejected extends Error {
+  constructor(
+    reason: string,
+    readonly i18nKey = 'db.importClientCommandRejected'
+  ) {
+    super(reason);
+  }
+}
 const reject = (reason: string): never => {
   throw new Rejected(reason);
 };
@@ -39,24 +46,31 @@ const PG_IDENT = /[A-Za-z0-9_$\x80-\xff]*/y;
 const PG_NUMBER = /\d+(\.\d*)?([eE][+-]?\d+)?/y;
 const PG_DOLLAR = /\$([A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*)?\$/y;
 const PG_QUOTE_STOP = /['\\]/g;
-// Lines pg_dump writes that must not reach psql: they switch databases or owners.
+/*
+ * Lines pg_dump writes that must not reach psql: they switch databases or owners. psql runs with
+ * ON_ERROR_STOP=1, so an owner the target server lacks would stop the import; pg_dump writes each
+ * `ALTER <object> ... OWNER TO` on one line. pg_dump 17 writes `SET transaction_timeout = 0`,
+ * which older servers reject; 0 is the default anyway.
+ */
 const PG_STRIPPED = [
   /^\\restrict\b/i,
   /^\\unrestrict\b/i,
   /^\\connect\b/i,
   /^DROP DATABASE\b/i,
   /^CREATE DATABASE\b/i,
-  /^ALTER DATABASE\b.*\bOWNER TO\b/i,
-  /^ALTER TABLE\b.*\bOWNER TO\b/i,
-  /^ALTER SEQUENCE\b.*\bOWNER TO\b/i,
-  /^ALTER FUNCTION\b.*\bOWNER TO\b/i,
-  /^ALTER TYPE\b.*\bOWNER TO\b/i,
+  /^ALTER\b.*\sOWNER TO (?:[A-Za-z_][\w$]*|"(?:[^"]|"")*");$/i,
+  /^SET transaction_timeout = 0;$/i,
 ];
 const PG_COPY_FROM_STDIN = /^[ \t\r\f]*COPY[ \t\r\f][\s\S]*[ \t\r\f]FROM[ \t\r\f]+STDIN[ \t\r\f]*;$/i;
 
 /**
  * How psql scans a quoted literal: 'plain' ('...' and N'...') depends on standard_conforming_strings,
  * 'e' (E'...') always reads backslash escapes, 'u' (U&'...') and 'bx' (B'...', X'...') never do.
+ * In 'plain' and 'e' literals a quote right after a backslash ends the literal or not depending
+ * on standard_conforming_strings and the client encoding. The dump can change both, also from
+ * dynamic SQL the filter cannot follow, so such a literal is rejected. Any other quote ends (or,
+ * doubled, continues) the literal in every mode and encoding: no multibyte client encoding has
+ * `'` as a trailing byte.
  */
 type PgQuote = 'plain' | 'e' | 'u' | 'bx';
 
@@ -64,7 +78,8 @@ type PgQuote = 'plain' | 'e' | 'u' | 'bx';
  * Follows psql's lexer (psqlscan.l): quotes, dollar quotes, nested comments and its statement
  * end rule (parentheses, CREATE FUNCTION ... BEGIN ATOMIC). Outside quotes nothing may start a
  * meta-command or a `:variable` expansion. COPY ... FROM stdin data passes unchanged; psql would
- * read that data as commands if the COPY failed, so ON_ERROR_STOP is on around each COPY.
+ * read that data as commands if the COPY failed, which psql's ON_ERROR_STOP=1 (command-builders)
+ * prevents: the first error ends the restore.
  */
 class PostgresLineFilter implements LineFilter {
   prelude: string[] = [];
@@ -78,27 +93,23 @@ class PostgresLineFilter implements LineFilter {
   private identifierCount = 0;
   private statementTokens = 0;
   private quote: PgQuote = 'plain';
-  /** Where the open plain literal starts on this line (-1: earlier line or not rewritable). */
-  private literalStart = -1;
-  private rewrite = false;
 
   line(text: string): string[] {
     if (text.includes('\0')) reject('NUL byte');
     if (this.copyData) {
       if (text === '\\.' || text === '\\.\r') {
         this.copyData = false;
-        return [text, '\\set ON_ERROR_STOP off'];
+        return [text];
       }
       return [text];
     }
-    if (this.state === 'code' && PG_STRIPPED.some((pattern) => pattern.test(text.trim()))) {
+    // These lines are short; the length cap keeps the patterns linear on huge lines.
+    if (this.state === 'code' && text.length < 4096 && PG_STRIPPED.some((pattern) => pattern.test(text.trim()))) {
       return [];
     }
 
     const startsInCode = this.state === 'code';
-    if (this.state === 'quote') this.literalStart = -1;
     const s = `${text}\n`;
-    const edits: Array<[number, number]> = [];
     let lineTokens = 0;
     let copy = false;
     let prefixAt = -1;
@@ -126,18 +137,13 @@ class PostgresLineFilter implements LineFilter {
           } else {
             this.state = 'code';
             i = m.index + 1;
-            if (this.rewrite) edits.push([this.literalStart, i]);
           }
         } else {
-          // `\'` ends the string or not depending on standard_conforming_strings and the client
-          // encoding, which the dump can change (also from dynamic SQL). A plain literal that
-          // starts on this line becomes U&'...' with doubled backslashes: the same value, and a
-          // literal psql never reads escapes in. Otherwise the dump is rejected.
+          // See PgQuote: `\'` is read differently depending on server settings.
           let j = m.index;
           while (s[j] === '\\') j++;
           if (s[j] === "'" && (this.quote === 'plain' || this.quote === 'e')) {
-            if (this.quote === 'plain' && this.literalStart >= 0) this.rewrite = true;
-            else reject('backslash before a quote');
+            throw new Rejected('backslash before a quote', 'db.importBackslashQuote');
           }
           i = j;
         }
@@ -167,9 +173,6 @@ class PostgresLineFilter implements LineFilter {
         if (c === "'") {
           this.state = 'quote';
           this.quote = prefixAt === i ? prefix : 'plain';
-          // A literal glued to a word (N'', foo'') cannot take a U& prefix.
-          this.literalStart = this.quote === 'plain' && !PG_IDENT_CHAR.test(s[i - 1] ?? '') ? i : -1;
-          this.rewrite = false;
           i++;
         } else if (c === '"') {
           this.state = 'ident';
@@ -190,7 +193,7 @@ class PostgresLineFilter implements LineFilter {
           PG_NUMBER.lastIndex = i;
           i += PG_NUMBER.exec(s)![0].length;
           // psql versions split `1end`, `0x1F`, `1_000` or `1$a$` differently.
-          if (/[A-Za-z0-9_$\x80-\xff]/.test(s[i])) reject('ambiguous number');
+          if (PG_IDENT_CHAR.test(s[i])) reject('ambiguous number');
         } else if (PG_IDENT_START.test(c)) {
           PG_IDENT.lastIndex = i + 1;
           const word = s.slice(i, i + 1 + PG_IDENT.exec(s)![0].length);
@@ -220,24 +223,24 @@ class PostgresLineFilter implements LineFilter {
                 reject('COPY other than COPY ... FROM stdin');
               }
               this.copyData = true;
-              return ['\\set ON_ERROR_STOP on', withEdits(text, edits)];
+              return [text];
             }
           }
         } else i++;
       }
     }
     if (copy) reject('COPY other than COPY ... FROM stdin');
-    if (this.state === 'quote' && this.rewrite) reject('backslash before a quote');
-    return [withEdits(text, edits)];
+    return [text];
   }
 
   /** Mirrors psql's BEGIN ... END tracking; returns true when the word starts a COPY. */
   private word(word: string, firstOnLine: boolean): boolean {
     const lower = word.toLowerCase();
-    if (lower === 'copy') {
-      // psql enters COPY mode only for a statement that starts with COPY; allow just the
-      // one-line form pg_dump writes, where data starts on the next line.
-      if (!firstOnLine || this.statementTokens !== 1) reject('COPY inside a statement');
+    // Only a statement that starts with COPY can put psql into COPY mode (the server asks for the
+    // data); elsewhere `copy` is a plain word, such as a column name. Allow just the one-line form
+    // pg_dump writes, where data starts on the next line.
+    if (lower === 'copy' && this.statementTokens === 1) {
+      if (!firstOnLine) reject('COPY inside a line');
       return true;
     }
 
@@ -257,15 +260,6 @@ class PostgresLineFilter implements LineFilter {
     }
     return false;
   }
-}
-
-/** Turns each plain literal [start, end) into U&'...' with doubled backslashes (same value). */
-function withEdits(text: string, edits: Array<[number, number]>): string {
-  let out = text;
-  for (const [start, end] of edits.reverse()) {
-    out = `${out.slice(0, start)}U&${out.slice(start, end).replace(/\\/g, '\\\\')}${out.slice(end)}`;
-  }
-  return out;
 }
 
 // Long names of mysql/mariadb client commands (`\h` lists them). Only `use` and `delimiter`
@@ -308,6 +302,16 @@ function latin1Fold(text: string): string {
   return out;
 }
 
+/** `delimiter` in every spelling the clients' latin1 folding reads as DELIMITER (no per-word copy). */
+const MYSQL_DELIMITER_WORD = new RegExp(
+  [...'DELIMITER']
+    .map((letter) => {
+      const bytes = Array.from({ length: 256 }, (_, code) => String.fromCharCode(code));
+      return `[${bytes.filter((c) => latin1Fold(c) === letter).join('')}]`;
+    })
+    .join('')
+);
+
 /** The client command a line or statement starts with, as find_command() would see it ('' if none). */
 function mysqlCommandName(text: string): string {
   const start = text.search(MYSQL_WORD_START);
@@ -325,7 +329,8 @@ function mysqlCommandName(text: string): string {
  * command-builders), so no multibyte character can hide a backslash or quote from it.
  *
  * Older clients ignore --loose-sandbox / --loose-system-command=0; that is fine because this
- * filter alone keeps every client command out, the switches are only a second layer.
+ * filter alone keeps every client command and LOAD DATA LOCAL out, the switches are only a
+ * second layer.
  */
 class MysqlLineFilter implements LineFilter {
   prelude = [
@@ -404,6 +409,8 @@ class MysqlLineFilter implements LineFilter {
         this.endStatement();
         i += this.delimiter.length;
       } else if (c === '#' || (c === '-' && s[i + 1] === '-' && this.dashComment(s[i + 2]))) {
+        // The server reads a comment as a space: `LOAD#\nDATA` is `LOAD DATA`.
+        if (this.statement) this.add(' ');
         i = s.length;
       } else if (c === '/' && s[i + 1] === '*') {
         if (this.versionComment) reject('comment inside a version comment');
@@ -422,6 +429,7 @@ class MysqlLineFilter implements LineFilter {
           this.add(s.slice(i, end + 2));
           i = end + 2;
         } else {
+          if (this.statement) this.add(' ');
           this.state = 'comment';
           i += 2;
         }
@@ -433,7 +441,7 @@ class MysqlLineFilter implements LineFilter {
         MYSQL_WORD.lastIndex = i;
         const word = MYSQL_WORD.exec(s)![0];
         // Clients act on `delimiter ` anywhere outside strings, also in the middle of a word.
-        if (latin1Fold(word).includes('DELIMITER')) reject('DELIMITER inside a statement');
+        if (MYSQL_DELIMITER_WORD.test(word)) reject('DELIMITER inside a statement');
         this.add(word);
         i += word.length;
       } else {
@@ -481,6 +489,9 @@ class MysqlLineFilter implements LineFilter {
       .toUpperCase();
     // Dynamic SQL could change sql_mode behind the filter's back.
     if (/^(PREPARE|EXECUTE)\b/.test(sql)) reject('PREPARE/EXECUTE');
+    // LOAD DATA/XML LOCAL makes the client send a file the server names; --local-infile=0 is the
+    // second layer. mysqldump never writes LOAD statements.
+    if (/^LOAD\b/.test(sql)) reject('LOAD DATA');
     if (sqlMode) {
       const modes = [...sql.matchAll(/'([^']*)'/g)].flatMap((m) => m[1].split(','));
       if (truncated || !MYSQL_MODE_STATEMENT.test(sql) || modes.some((mode) => MYSQL_UNSAFE_MODES.has(mode.trim()))) {
@@ -566,7 +577,7 @@ export class SQLFilterTransform extends Transform {
       callback(
         new SqlImportError(
           `Import rejected: line ${this.lineCount} contains a client command or a construct the import does not allow (${error.message})`,
-          'db.importClientCommandRejected',
+          error.i18nKey,
           { line: this.lineCount }
         )
       );

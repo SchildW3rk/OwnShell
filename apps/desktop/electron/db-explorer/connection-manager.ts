@@ -284,6 +284,18 @@ export class DBConnectionManager {
   }
 
   /**
+   * Disconnect every session opened from a saved profile, e.g. after its read-only flag,
+   * target or credentials changed: a reconnect is the only way they apply.
+   */
+  async disconnectForConfig(configId: string): Promise<number> {
+    const connectionIds = Array.from(this.connections.values())
+      .filter((connection) => connection.configId === configId)
+      .map((connection) => connection.id);
+    await Promise.all(connectionIds.map((id) => this.disconnect(id)));
+    return connectionIds.length;
+  }
+
+  /**
    * Disconnect all connections for a specific SSH session.
    */
   async disconnectForSession(sshSessionId: string): Promise<void> {
@@ -307,9 +319,10 @@ export class DBConnectionManager {
    * Test a database connection without saving it.
    */
   async testConnection(
-    config: TestConnectionConfig
+    config: TestConnectionConfig,
+    confirm?: Parameters<typeof testDatabaseConnection>[1]
   ): Promise<{ success: boolean; error?: string; code?: string }> {
-    return testDatabaseConnection(config);
+    return testDatabaseConnection(config, confirm);
   }
 
   private async createAdapterForConnection(

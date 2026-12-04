@@ -47,7 +47,7 @@ export function setupDBExplorerHandlers(mainWindow: BrowserWindow, db: Kysely<Da
 
   logger.info('Setting up Database Explorer IPC handlers');
 
-  setupDBConnectionHandlers(context);
+  setupDBConnectionHandlers(context, settingsQueries);
   setupDBExplorerCoreHandlers(context);
   setupRedisHandlers();
   setupMongoDBHandlers();

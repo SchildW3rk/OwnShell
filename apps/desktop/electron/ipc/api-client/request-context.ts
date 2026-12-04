@@ -4,7 +4,7 @@
  */
 
 import { SETTINGS_KEYS, SettingsQueries, type ApiCollectionsTable, type ApiRequestsTable, type Database } from '@ownshell/core';
-import { app, dialog } from 'electron';
+import { app, BrowserWindow, dialog, type MessageBoxOptions } from 'electron';
 import { api as de } from '../../../src/i18n/locales/de/common.json';
 import { api as en } from '../../../src/i18n/locales/en/common.json';
 import type { Kysely } from 'kysely';
@@ -16,6 +16,7 @@ import {
   ApiRequestError,
   prepareRequestWithPlaceholders,
   resolveAuth,
+  type SecretVariableUse,
   type VariableScope,
 } from '../../http/prepare-request';
 import type { HttpRequestConfig, HttpResponse } from '../../http/types';
@@ -24,9 +25,11 @@ import { cryptoManager } from '../../security/crypto';
 
 async function getDecryptedVariables(
   db: Kysely<Database>,
-  environmentId: string
-): Promise<{ variables: Record<string, string>; locked: boolean }> {
-  if (!cryptoManager.isUnlocked()) return { variables: {}, locked: true };
+  environmentId: string,
+  publicOnly: boolean
+): Promise<{ variables: Record<string, string>; secretKeys: Set<string>; locked: boolean }> {
+  const secretKeys = new Set<string>();
+  const locked = publicOnly || !cryptoManager.isUnlocked();
 
   const environment = await db
     .selectFrom('vault_environments')
@@ -35,15 +38,17 @@ async function getDecryptedVariables(
     .executeTakeFirst();
   if (!environment) {
     logger.warn('Environment not found for API request', { environmentId });
-    return { variables: {}, locked: false };
+    return { variables: {}, secretKeys, locked: false };
   }
 
   const encryptedVars = JSON.parse(environment.variables) as Array<{
     key: string;
     value_encrypted: string;
   }>;
-  const variables: Record<string, string> = {};
+  const variables: Record<string, string> = Object.create(null);
   for (const variable of encryptedVars) {
+    secretKeys.add(variable.key);
+    if (locked) continue;
     try {
       variables[variable.key] = cryptoManager.decryptData(variable.value_encrypted);
     } catch {
@@ -51,7 +56,7 @@ async function getDecryptedVariables(
       logger.error('Failed to decrypt environment variable', { key: variable.key });
     }
   }
-  return { variables, locked: false };
+  return { variables, secretKeys, locked };
 }
 
 export interface ChainEntry {
@@ -135,6 +140,38 @@ export async function confirmAuthDestination(
   if (response !== 1) {
     throw new ApiRequestError('AUTH_DESTINATION_CHANGED', labels.cancelled);
   }
+}
+
+/** This approval applies only to the assembled send, never to a renderer-saved route. */
+export async function confirmSecretVariables(
+  db: Kysely<Database>,
+  config: HttpRequestConfig,
+  urls: URL[],
+  used: SecretVariableUse[],
+  direct = false
+): Promise<void> {
+  const settings = new SettingsQueries(db);
+  const language = await settings.get(SETTINGS_KEYS.LANGUAGE);
+  const labels = (language === 'de' ? de : en).confirmSecretVariables;
+  const hostId = direct ? null : config.networkHostId;
+  const host = hostId && await db.selectFrom('hosts').select('hostname').where('id', '=', hostId).executeTakeFirst();
+  const options: MessageBoxOptions = {
+    type: 'warning',
+    message: labels.message,
+    detail: [
+      ...new Set(urls.map((url) => url.origin)),
+      hostId ? `SSH: ${host && host.hostname || hostId}` : labels.direct,
+      ...(!direct && config.verifyTls === false ? [labels.insecure] : []),
+      ...new Set(used.map(({ scope }) => labels.scopes[scope])),
+    ].join('\n'),
+    buttons: [labels.cancel, labels.allow],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  };
+  const window = BrowserWindow.getFocusedWindow?.() ?? BrowserWindow.getAllWindows?.()[0];
+  const { response } = window ? await dialog.showMessageBox(window, options) : await dialog.showMessageBox(options);
+  if (response !== 1) throw new ApiRequestError('AUTH_DESTINATION_CHANGED', labels.cancelled);
 }
 
 /** A reference can resolve from the vault now or after a variable scope changes. */
@@ -260,19 +297,19 @@ export async function loadVariableScopes(
   const fromJson = (json: string | null | undefined) => {
     const result = resolveVariableMap(json, decrypt);
     locked ||= result.locked;
-    return result.variables;
+    return { variables: result.variables, secretKeys: result.secretKeys };
   };
   const scopes: VariableScope[] = [{ scope: 'request', variables: requestVariables(config.variables) }];
   chain.forEach((entry, index) =>
-    scopes.push({ scope: index === chain.length - 1 ? 'collection' : 'folder', variables: fromJson(entry.variables) })
+    scopes.push({ scope: index === chain.length - 1 ? 'collection' : 'folder', id: entry.id, ...fromJson(entry.variables) })
   );
-  if (config.environmentId && !publicOnly) {
-    const environment = await getDecryptedVariables(db, config.environmentId);
+  if (config.environmentId) {
+    const environment = await getDecryptedVariables(db, config.environmentId, publicOnly);
     locked ||= environment.locked;
-    scopes.push({ scope: 'environment', variables: environment.variables });
+    scopes.push({ scope: 'environment', id: config.environmentId, ...environment });
   }
   const globals = await new SettingsQueries(db).get(GLOBAL_VARIABLES_SETTING);
-  scopes.push({ scope: 'global', variables: fromJson(globals) });
+  scopes.push({ scope: 'global', ...fromJson(globals) });
   return { scopes, locked };
 }
 

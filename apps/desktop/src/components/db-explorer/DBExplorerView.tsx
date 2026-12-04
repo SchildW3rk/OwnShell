@@ -133,28 +133,27 @@ export const DBExplorerView: React.FC<DBExplorerViewProps> = ({
     if (!activeConnectionId) return;
 
     let cancelled = false;
+    const reset = () => {
+      if (cancelled) return;
+      setActiveConnectionId(null);
+      setSelectedTable(null);
+      setSelectedSchema(undefined);
+      setPage(0);
+    };
     void window.electronAPI.dbExplorer
       .status(activeConnectionId)
       .then((result) => {
-        if (cancelled) return;
-        if (!result?.success || result.state?.status !== 'connected') {
-          setActiveConnectionId(null);
-          setSelectedTable(null);
-          setSelectedSchema(undefined);
-          setPage(0);
-        }
+        if (!result?.success || result.state?.status !== 'connected') reset();
       })
-      .catch(() => {
-        if (!cancelled) {
-          setActiveConnectionId(null);
-          setSelectedTable(null);
-          setSelectedSchema(undefined);
-          setPage(0);
-        }
-      });
+      .catch(reset);
+    // Main ends the session itself when its profile's read-only flag, target or credentials change.
+    const unsubscribe = window.electronAPI.dbExplorer.onConnectionStatus((state) => {
+      if (state.connectionId === activeConnectionId && state.status === 'disconnected') reset();
+    });
 
     return () => {
       cancelled = true;
+      unsubscribe();
     };
   }, [activeConnectionId]);
 

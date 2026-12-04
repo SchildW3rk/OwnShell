@@ -157,7 +157,7 @@ test('stored variables: only secrets are encrypted, kept when unchanged and neve
     encrypt,
     newId
   );
-  assert.deepEqual(resolveVariableMap(second, decrypt), { variables: { API_TOKEN: 't0p-s3cret' }, locked: false });
+  assert.deepEqual(resolveVariableMap(second, decrypt), { variables: { API_TOKEN: 't0p-s3cret' }, secretKeys: new Set(['API_TOKEN']), locked: false });
   assert.deepEqual(resolveVariableMap(first, null).locked, true);
   assert.deepEqual(resolveVariableMap(first, null).variables, { BASE: 'https://h' });
 
@@ -273,6 +273,7 @@ test('send end to end: scoped variables resolve, secrets never reach history or 
         scopes,
         variablesLocked: locked,
         authChain: chain,
+        confirmSecretVariables: async () => {},
         loadFile: noFiles,
       });
       response = await sendPreparedRequest(prepared, null, {

@@ -80,6 +80,14 @@ export type VariableScopeName = 'runtime' | 'request' | 'folder' | 'collection' 
 export interface VariableScope {
   scope: VariableScopeName;
   variables: Record<string, string>;
+  id?: string;
+  secretKeys?: ReadonlySet<string>;
+}
+
+export interface SecretVariableUse {
+  name: string;
+  scope: VariableScopeName;
+  scopeId?: string;
 }
 
 /** Built-in dynamic values; anything else starting with `$` is an unknown variable. */
@@ -98,6 +106,7 @@ export interface PrepareContext {
   /** Auth of the parent collections, nearest first. */
   authChain?: AuthSource[];
   validateAuthDestination?: (url: string, headers: Record<string, string>) => void;
+  confirmSecretVariables?: (urls: URL[], used: SecretVariableUse[], direct?: boolean) => Promise<void>;
   /**
    * OAuth 2.0: a valid access token for the resolved config. `sourceId` is the folder
    * the auth came from (undefined: the request's own). Undefined result: the
@@ -123,6 +132,7 @@ export interface PreparedRequest {
   /** Header / query names set by API-key auth; stripped when a redirect changes origin. */
   authHeaderNames?: string[];
   authQueryNames?: string[];
+  secretVariables?: SecretVariableUse[];
 }
 
 export type PreparedPart = { name: string; value: string } | { name: string; filePath: string };
@@ -133,6 +143,7 @@ export type ExportedRequest = Omit<PreparedRequest, 'url'> & { url: string };
 interface AssembledRequest extends Omit<PreparedRequest, 'url'> {
   urlText: string;
   query: Array<[string, string]>;
+  unapprovedSecrets: SecretVariableUse[];
 }
 
 interface FormDataItem extends KeyValueItem {
@@ -283,7 +294,7 @@ export async function prepareRequest(
   input: RequestInput,
   context: PrepareContext
 ): Promise<PreparedRequest> {
-  const { urlText, query, ...rest } = await assembleRequest(input, context, false);
+  const { urlText, query, unapprovedSecrets, ...rest } = await assembleRequest(input, context, false);
 
   let url: URL;
   try {
@@ -297,6 +308,11 @@ export async function prepareRequest(
       context.webSocket ? 'WebSocket URLs start with ws:// or wss://' : 'Only http and https URLs are supported'
     );
   }
+  if (rest.secretVariables?.length &&
+      (url.username || url.password || hasHeader(rest.headers, 'Host'))) {
+    throw new ApiRequestError('AUTH_DESTINATION_CHANGED', 'Secret variables require a verified request authority');
+  }
+  await approveSecretVariables(context, [url], unapprovedSecrets);
   if (query.length > 0) {
     // Append as text so the user's existing query keeps its exact encoding.
     const extra = new URLSearchParams(query).toString();
@@ -313,7 +329,7 @@ export async function prepareRequestWithPlaceholders(
   input: RequestInput,
   context: Pick<PrepareContext, 'authChain' | 'scopes'>
 ): Promise<ExportedRequest> {
-  const { urlText, query, ...rest } = await assembleRequest(
+  const { urlText, query, unapprovedSecrets: _, ...rest } = await assembleRequest(
     input,
     {
       variables: {},
@@ -336,6 +352,16 @@ export async function prepareRequestWithPlaceholders(
   return { ...rest, url: redactUrl(url) };
 }
 
+async function approveSecretVariables(
+  context: PrepareContext, urls: URL[], used: SecretVariableUse[], direct?: boolean
+): Promise<void> {
+  if (!used.length) return;
+  if (!context.confirmSecretVariables) {
+    throw new ApiRequestError('AUTH_DESTINATION_CHANGED', 'Secret variable destination requires approval');
+  }
+  await context.confirmSecretVariables(urls, used, direct);
+}
+
 async function assembleRequest(
   input: RequestInput,
   context: PrepareContext,
@@ -351,10 +377,24 @@ async function assembleRequest(
     if (name === '$isoTimestamp') return now.toISOString();
     return undefined;
   };
-  const interpolate = (text: string): string =>
+  const used: SecretVariableUse[] = [];
+  const unapprovedSecrets: SecretVariableUse[] = [];
+  const interpolate = (text: string, savedAuthField = false, redactSecret = false): string =>
     text.replace(/\{\{([^}]+)\}\}/g, (match, rawName: string) => {
       const name = rawName.trim();
-      const scope = scopes.find((entry) => Object.prototype.hasOwnProperty.call(entry.variables, name));
+      const scope = scopes.find((entry) => entry.secretKeys?.has(name) || Object.prototype.hasOwnProperty.call(entry.variables, name));
+      if (scope?.secretKeys?.has(name)) {
+        if (keepPlaceholders) return match;
+        if (Object.prototype.hasOwnProperty.call(scope.variables, name)) {
+          if (redactSecret) return 'ownshell-redacted-variable';
+          const use = { name, scope: scope.scope, scopeId: scope.id };
+          used.push(use);
+          if (!savedAuthField || !context.validateAuthDestination) unapprovedSecrets.push(use);
+          return scope.variables[name];
+        }
+        missing.add(name);
+        return match;
+      }
       if (scope) return scope.variables[name];
       if (keepPlaceholders) return match;
       const value = dynamic(name);
@@ -373,7 +413,16 @@ async function assembleRequest(
     throw new ApiRequestError('MISSING_VARIABLES', `Unknown variables: ${names}`, names, searched);
   };
 
-  const urlText = interpolate(input.url.trim());
+  const urlTemplate = input.url.trim();
+  const urlText = interpolate(urlTemplate);
+  if (used.length) {
+    const redacted = URL.parse(interpolate(urlTemplate, false, true));
+    const actual = URL.parse(urlText);
+    if (!redacted || !actual || redacted.origin.includes('ownshell-redacted-variable') ||
+        redacted.origin !== actual.origin || actual.username || actual.password) {
+      throw new ApiRequestError('AUTH_DESTINATION_CHANGED', 'Secret variables cannot select the URL authority');
+    }
+  }
   const query: Array<[string, string]> = enabledItems(input.params).map((item) => [
     interpolate(item.key),
     interpolate(item.value ?? ''),
@@ -387,7 +436,7 @@ async function assembleRequest(
   }
   // Auth secrets (also inherited ones) never leave as plain text in a placeholder export.
   const secret = (value: string, name: string) =>
-    keepPlaceholders ? placeholderFor(interpolate(value), name) : interpolate(value);
+    keepPlaceholders ? placeholderFor(interpolate(value), name) : interpolate(value, true);
 
   const auth = resolveAuth(input.authType, input.authConfig, context.authChain);
   let authHeaderNames: string[] | undefined;
@@ -423,18 +472,34 @@ async function assembleRequest(
         headers['Authorization'] = `${prefix} {{oauthAccessToken}}`;
         break;
       }
+      const oauthStart = unapprovedSecrets.length;
+      const endpointStart = used.length;
+      const tokenUrl = interpolate(auth.config.tokenUrl ?? '').trim();
+      const authUrl = interpolate(auth.config.authUrl ?? '').trim();
+      if (used.length !== endpointStart) {
+        throw new ApiRequestError('AUTH_DESTINATION_CHANGED', 'OAuth endpoints cannot contain secret variables');
+      }
       const resolved: ResolvedOAuth = {
         grantType: auth.config.grantType === 'authorization_code' ? 'authorization_code' : 'client_credentials',
-        tokenUrl: interpolate(auth.config.tokenUrl ?? '').trim(),
-        authUrl: interpolate(auth.config.authUrl ?? '').trim(),
+        tokenUrl,
+        authUrl,
         clientId: interpolate(auth.config.clientId ?? '').trim(),
-        clientSecret: interpolate(auth.config.clientSecret ?? ''),
+        clientSecret: interpolate(auth.config.clientSecret ?? '', true),
         scopes: interpolate(auth.config.scopes ?? '').trim(),
         audience: interpolate(auth.config.audience ?? '').trim(),
         clientAuth: auth.config.clientAuth === 'body' ? 'body' : 'basic',
       };
       // Never ask the token endpoint with an unresolved {{variable}}.
       throwIfMissing();
+      const oauthSecrets = unapprovedSecrets.splice(oauthStart);
+      if (oauthSecrets.length) {
+        const endpoints = [tokenUrl, ...(resolved.grantType === 'authorization_code' && authUrl ? [authUrl] : [])];
+        const urls = endpoints.map((endpoint) => URL.parse(endpoint));
+        if (urls.some((url) => !url || url.protocol !== 'https:' || url.username || url.password)) {
+          throw new ApiRequestError('AUTH_DESTINATION_CHANGED', 'OAuth secret variables require HTTPS endpoints');
+        }
+        await approveSecretVariables(context, urls as URL[], oauthSecrets, true);
+      }
       const token = context.oauthToken ? await context.oauthToken(resolved, auth.sourceId, urlText) : undefined;
       headers['Authorization'] = `${prefix} ${token ?? '{{oauthAccessToken}}'}`;
       break;
@@ -577,6 +642,8 @@ async function assembleRequest(
     body,
     parts,
     bodyFile,
+    unapprovedSecrets,
+    ...(used.length && { secretVariables: used }),
     ...(authHeaderNames && { authHeaderNames }),
     ...(authQueryNames && { authQueryNames }),
   };

@@ -29,10 +29,23 @@ function parseMongoUri(uri: string): ConnectionString | null {
   }
 }
 
+/** Removes every spelling of a case-insensitive key; returns whether one was there. */
+function deleteAll(map: { has(name: string): boolean; delete(name: string): unknown }, name: string): boolean {
+  let found = false;
+  // delete() removes one spelling (the first that matches), so repeat for `proxyPassword` + `PROXYPASSWORD`.
+  while (map.has(name)) {
+    map.delete(name);
+    found = true;
+  }
+  return found;
+}
+
 /**
  * Splits `user:password@` and secret-bearing options off a connection URI so no secret reaches
- * storage in plain text. Strings the driver would not accept fall back to a plain split:
- * credentials end at the last `@` before the first `/` or `?`.
+ * storage in plain text. A mongodb:// or mongodb+srv:// string must parse with the driver's
+ * parser, otherwise this throws (the driver could not use it either). Other `scheme://` strings
+ * (the form keeps them for PostgreSQL, MySQL, Redis; nothing connects with them) get a plain
+ * split: credentials end at the last `@` before the first `/` or `?`. Anything else throws.
  */
 export function splitUriCredentials(uri: string): SplitUri {
   const parsed = parseMongoUri(uri);
@@ -43,20 +56,21 @@ export function splitUriCredentials(uri: string): SplitUri {
     parsed.password = '';
     const secretOptions: string[] = [];
     for (const option of SECRET_OPTIONS) {
-      if (!parsed.searchParams.has(option)) continue;
-      parsed.searchParams.delete(option);
-      secretOptions.push(option);
+      if (deleteAll(parsed.searchParams, option)) secretOptions.push(option);
     }
-    const mechanism = parsed.searchParams.get('authMechanismProperties');
-    if (mechanism) {
-      const properties = new CommaAndColonSeparatedRecord(mechanism);
-      for (const property of SECRET_MECHANISM_PROPERTIES) {
-        if (!properties.has(property)) continue;
-        properties.delete(property);
+    const mechanisms = [...parsed.searchParams]
+      .filter(([key]) => key.toLowerCase() === 'authmechanismproperties')
+      .map(([, value]) => new CommaAndColonSeparatedRecord(value));
+    for (const property of SECRET_MECHANISM_PROPERTIES) {
+      if (mechanisms.map((properties) => deleteAll(properties, property)).includes(true)) {
         secretOptions.push(`authMechanismProperties.${property}`);
       }
-      if (properties.size) parsed.searchParams.set('authMechanismProperties', properties.toString());
-      else parsed.searchParams.delete('authMechanismProperties');
+    }
+    if (secretOptions.some((option) => option.startsWith('authMechanismProperties.'))) {
+      deleteAll(parsed.searchParams, 'authMechanismProperties');
+      for (const properties of mechanisms) {
+        if (properties.size) parsed.searchParams.append('authMechanismProperties', properties.toString());
+      }
     }
     // Unchanged strings stay byte-identical (toString re-encodes some option values).
     const changed = username || password || secretOptions.length;
@@ -64,8 +78,11 @@ export function splitUriCredentials(uri: string): SplitUri {
   }
 
   const match = /^([a-z][a-z0-9+.-]*:\/\/)([^/?]*)([\s\S]*)$/i.exec(uri);
-  const at = match ? match[2].lastIndexOf('@') : -1;
-  if (!match || at < 0) return { uri, username: null, password: null, secretOptions: [] };
+  if (!match || /^mongodb(\+srv)?:/i.test(uri)) {
+    throw new MongoUriOptionError('The connection string is not valid.', 'db.connectionUriInvalid');
+  }
+  const at = match[2].lastIndexOf('@');
+  if (at < 0) return { uri, username: null, password: null, secretOptions: [] };
 
   const [, scheme, authority, rest] = match;
   const userinfo = authority.slice(0, at);
@@ -92,10 +109,19 @@ export function applyUriCredentials(uri: string, username?: string | null, passw
   return parsed.toString();
 }
 
+export class MongoUriOptionError extends Error {
+  constructor(
+    message: string,
+    readonly i18nKey = 'db.mongoUriSecretOptions'
+  ) {
+    super(message);
+  }
+}
+
 /** A stored connection URI must not carry secrets that OwnShell cannot encrypt. */
 export function assertNoSecretUriOptions(split: SplitUri): void {
   if (split.secretOptions.length) {
-    throw new Error(
+    throw new MongoUriOptionError(
       `The connection string option ${split.secretOptions.join(', ')} holds a secret and cannot be saved. Remove it from the connection string.`
     );
   }
