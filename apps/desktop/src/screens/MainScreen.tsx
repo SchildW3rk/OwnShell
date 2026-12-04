@@ -38,6 +38,10 @@ import {
   useSshImportStore,
 } from '../features/servers/SshConfigImportDialog';
 import { BroadcastDialogHost, useBroadcastStore } from '../features/servers/BroadcastDialog';
+import {
+  MobileExportDialogHost,
+  useMobileExportStore,
+} from '../features/servers/MobileExportDialog';
 import { useNoteStore } from '../features/operational-notes/useNoteStore';
 
 const MainDialogs = React.lazy(() =>
@@ -413,8 +417,14 @@ export const MainScreen: React.FC = () => {
   const noteOpen = useNoteStore((state) => state.target !== null);
   const sshImportOpen = useSshImportStore((state) => state.isOpen);
   const broadcastOpen = useBroadcastStore((state) => state.isOpen);
+  const mobileExportOpen = useMobileExportStore((state) => state.hostIds !== null);
   useCommandPaletteShortcut(
-    !hasOpenDialog && !isPaletteOpen && !noteOpen && !sshImportOpen && !broadcastOpen,
+    !hasOpenDialog &&
+      !isPaletteOpen &&
+      !noteOpen &&
+      !sshImportOpen &&
+      !broadcastOpen &&
+      !mobileExportOpen,
     openPalette
   );
 
@@ -482,6 +492,9 @@ export const MainScreen: React.FC = () => {
       action('new-host', t('commandPalette.actions.newHost'), () => handleAddHost('ssh')),
       action('broadcast', t('commandPalette.actions.broadcast'), () =>
         useBroadcastStore.getState().open()
+      ),
+      action('mobile-export', t('commandPalette.actions.mobileExport'), () =>
+        useMobileExportStore.getState().open()
       ),
       action('import-ssh-config', t('commandPalette.actions.importSshConfig'), () =>
         useSshImportStore.getState().open()
@@ -719,6 +732,7 @@ export const MainScreen: React.FC = () => {
       <NoteDialogHost />
       <SshConfigImportDialogHost />
       <BroadcastDialogHost />
+      <MobileExportDialogHost />
 
       <UpdateNotification suppress={showSettings || showVault} />
     </div>

@@ -1,6 +1,14 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { FolderInput, MoreHorizontal, NotebookPen, Pencil, Star, Trash2 } from 'lucide-react';
+import {
+  FolderInput,
+  MoreHorizontal,
+  NotebookPen,
+  Smartphone,
+  Pencil,
+  Star,
+  Trash2,
+} from 'lucide-react';
 import { DropdownMenu, cn } from '@ownshell/ui';
 import type { DropdownMenuItem } from '@ownshell/ui';
 
@@ -10,6 +18,7 @@ interface SidebarItemActionsMenuProps {
   folderMenuItems?: DropdownMenuItem[];
   onEdit?: () => void;
   onOpenNote?: () => void;
+  onShare?: () => void;
   onDelete?: () => void;
   contextMenuPosition?: { x: number; y: number } | null;
   onCloseContextMenu?: () => void;
@@ -50,6 +59,7 @@ export const SidebarItemActionsMenu: React.FC<SidebarItemActionsMenuProps> = ({
   folderMenuItems,
   onEdit,
   onOpenNote,
+  onShare,
   onDelete,
   contextMenuPosition,
   onCloseContextMenu,
@@ -102,6 +112,15 @@ export const SidebarItemActionsMenu: React.FC<SidebarItemActionsMenuProps> = ({
       label: t('notes.open'),
       icon: <NotebookPen className="h-4 w-4" />,
       onClick: onOpenNote,
+    });
+  }
+
+  if (onShare) {
+    items.push({
+      id: 'share',
+      label: t('mobileExport.menu'),
+      icon: <Smartphone className="h-4 w-4" />,
+      onClick: onShare,
     });
   }
 
@@ -176,9 +195,7 @@ const SidebarFloatingActionMenu: React.FC<SidebarFloatingActionMenuProps> = ({
   const menuWidth = 224;
   const menuHeight = Math.max(40, items.length * 36 + 8);
   const left =
-    typeof window === 'undefined'
-      ? x
-      : Math.min(x, Math.max(8, window.innerWidth - menuWidth - 8));
+    typeof window === 'undefined' ? x : Math.min(x, Math.max(8, window.innerWidth - menuWidth - 8));
   const top =
     typeof window === 'undefined'
       ? y

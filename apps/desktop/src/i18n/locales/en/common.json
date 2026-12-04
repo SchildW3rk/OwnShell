@@ -1871,7 +1871,8 @@
       "quickAddSsh": "New SSH host {{target}}",
       "quickAddSftp": "New SFTP host {{target}}",
       "importSshConfig": "Import hosts from ~/.ssh/config",
-      "broadcast": "Run command on several hosts"
+      "broadcast": "Run command on several hosts",
+      "mobileExport": "Export hosts for your phone or other SSH apps"
     }
   },
   "notes": {
@@ -1959,5 +1960,21 @@
     "noOutput": "(no output)",
     "failed": "Command failed",
     "timedOut": "OwnShell stopped the command, but some servers keep it running. Check the host before running it again."
+  },
+  "mobileExport": {
+    "menu": "Open on phone",
+    "title": "Export for your phone or other SSH apps",
+    "description": "Take hosts to Termius, Blink, Prompt or any OpenSSH client. Scan a QR code for one host, or save an SSH config for several.",
+    "pickHosts": "Choose one or more hosts.",
+    "qrLabel": "QR code for {{name}}",
+    "scanTitle": "Scan with your phone camera",
+    "scanHint": "Your SSH app opens the connection. Combined with Tailscale or WireGuard this also works on the go.",
+    "qrSingleOnly": "Choose a single host to get a QR code.",
+    "configTitle": "SSH config",
+    "copy": "Copy",
+    "save": "Save file",
+    "copied": "SSH config copied",
+    "copyFailed": "Could not copy",
+    "noSecrets": "Contains no passwords or keys. On your phone, use a key created there and add its public key to the server."
   }
 }

@@ -1871,7 +1871,8 @@
       "quickAddSsh": "Neuer SSH-Host {{target}}",
       "quickAddSftp": "Neuer SFTP-Host {{target}}",
       "importSshConfig": "Hosts aus ~/.ssh/config importieren",
-      "broadcast": "Befehl auf mehreren Hosts ausführen"
+      "broadcast": "Befehl auf mehreren Hosts ausführen",
+      "mobileExport": "Hosts fürs Handy oder andere SSH-Apps exportieren"
     }
   },
   "notes": {
@@ -1959,5 +1960,21 @@
     "noOutput": "(keine Ausgabe)",
     "failed": "Befehl fehlgeschlagen",
     "timedOut": "OwnShell hat den Befehl abgebrochen, manche Server lassen ihn aber weiterlaufen. Prüfe den Host, bevor du ihn erneut ausführst."
+  },
+  "mobileExport": {
+    "menu": "Aufs Handy",
+    "title": "Fürs Handy oder andere SSH-Apps exportieren",
+    "description": "Hosts in Termius, Blink, Prompt oder jeden OpenSSH-Client übernehmen. Für einen Host den QR-Code scannen, für mehrere eine SSH-Config speichern.",
+    "pickHosts": "Einen oder mehrere Hosts auswählen.",
+    "qrLabel": "QR-Code für {{name}}",
+    "scanTitle": "Mit der Handy-Kamera scannen",
+    "scanHint": "Deine SSH-App öffnet die Verbindung. Zusammen mit Tailscale oder WireGuard klappt das auch unterwegs.",
+    "qrSingleOnly": "Für einen QR-Code genau einen Host auswählen.",
+    "configTitle": "SSH-Config",
+    "copy": "Kopieren",
+    "save": "Datei speichern",
+    "copied": "SSH-Config kopiert",
+    "copyFailed": "Kopieren fehlgeschlagen",
+    "noSecrets": "Enthält keine Passwörter oder Schlüssel. Nutze auf dem Handy einen dort erzeugten Schlüssel und hinterlege dessen öffentlichen Schlüssel auf dem Server."
   }
 }

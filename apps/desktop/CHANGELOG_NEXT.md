@@ -17,6 +17,10 @@
 - New host option "Keep terminal sessions on the server (tmux)". Each terminal tab attaches to its own tmux session (`ownshell-1`, `ownshell-2`, …), so programs keep running when Wi-Fi drops or the Mac sleeps.
 - When a connection is lost, press Enter in the terminal to reconnect; with the tmux option you continue exactly where you left off. Without tmux on the server, OwnShell says so and opens a normal shell.
 
+### Take hosts to your phone
+- Right-click a host → "Open on phone" shows a QR code (`ssh://user@host:port`) that SSH apps like Termius, Blink or Prompt open directly.
+- Export several hosts as an SSH config file (with jump hosts) to import into other SSH apps. Exports never contain passwords or keys.
+
 ## OwnShell 2.1
 
 ### Command palette

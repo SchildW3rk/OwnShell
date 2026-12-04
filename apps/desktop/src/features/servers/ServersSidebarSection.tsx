@@ -7,6 +7,7 @@ import { HostItem } from '../../components/HostItem';
 import { useNoteStore } from '../operational-notes/useNoteStore';
 import { useSshImportStore } from './SshConfigImportDialog';
 import { useBroadcastStore } from './BroadcastDialog';
+import { useMobileExportStore } from './MobileExportDialog';
 import { OrganizedSidebarSection } from '../../components/sidebar/OrganizedSidebarSection';
 import type { HostsTable, TerminalSession, WorkspacePane } from '../../screens/main-screen/types';
 
@@ -105,6 +106,7 @@ export const ServersSidebarSection: React.FC<ServersSidebarSectionProps> = ({
           onOpenNote={() =>
             useNoteStore.getState().open({ kind: 'host', id: host.id, name: host.label })
           }
+          onShare={() => useMobileExportStore.getState().open([host.id])}
           isSlim={isSlim}
           {...organizationActions}
         />

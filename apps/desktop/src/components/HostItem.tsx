@@ -25,6 +25,7 @@ export interface HostItemProps {
   onDelete?: () => void;
   /** Opens the encrypted operational note of this host. */
   onOpenNote?: () => void;
+  onShare?: () => void;
   isFavorite?: boolean;
   onToggleFavorite?: () => void;
   folderMenuItems?: DropdownMenuItem[];
@@ -40,13 +41,14 @@ export const HostItem: React.FC<HostItemProps> = ({
   onEdit,
   onDelete,
   onOpenNote,
+  onShare,
   isFavorite,
   onToggleFavorite,
   folderMenuItems,
   isSlim,
 }) => {
   const hasActions = Boolean(
-    onToggleFavorite || folderMenuItems?.length || onEdit || onDelete || onOpenNote
+    onToggleFavorite || folderMenuItems?.length || onEdit || onDelete || onOpenNote || onShare
   );
   const actionContextMenu = useSidebarItemContextMenu(hasActions);
 
@@ -150,6 +152,7 @@ export const HostItem: React.FC<HostItemProps> = ({
           folderMenuItems={folderMenuItems}
           onEdit={onEdit}
           onOpenNote={onOpenNote}
+          onShare={onShare}
           onDelete={onDelete}
           contextMenuPosition={actionContextMenu.contextMenuPosition}
           onCloseContextMenu={actionContextMenu.closeContextMenu}
