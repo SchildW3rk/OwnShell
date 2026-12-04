@@ -1,5 +1,6 @@
 'use strict';
-// Manual two-machine check for team vaults: drives the real app (build:vite first).
+// Manual two-machine check for team vaults: drives the real app. Fresh clone: npm ci, then
+// npm run build --workspace=@ownshell/ui and npm run build:vite --workspace=ownshell-desktop.
 //   node scripts/team-vault-e2e.cjs create <teamFolder> <profileName>  new profile, create vault, share items
 //   node scripts/team-vault-e2e.cjs join   <teamFolder> <profileDir>   new profile, join, edit a host
 //   node scripts/team-vault-e2e.cjs check  <teamFolder> <profileDir>   reopen profile, sync, print state
