@@ -5,6 +5,7 @@ import {
   MYSQL_CLIENT_LOCKDOWN,
   MYSQL_NO_DEFAULTS,
   MYSQL_NO_LOGIN_FILE_SHELL,
+  mysqlClient,
   shellTls,
   strictPipe,
   toolHost,
@@ -13,11 +14,19 @@ import {
   type DumpConfig,
 } from './command-builders';
 
-// Schema-qualified: a same-named table earlier in search_path (e.g. "$user") must not be hit.
-const PG_TRUNCATE =
-  "DO $$ DECLARE r RECORD; BEGIN FOR r IN (SELECT tablename FROM pg_tables WHERE schemaname = 'public') LOOP EXECUTE format('TRUNCATE TABLE public.%I CASCADE', r.tablename); END LOOP; END $$;";
-const PG_DROP =
-  "DO $$ DECLARE r RECORD; BEGIN FOR r IN (SELECT tablename FROM pg_tables WHERE schemaname = 'public') LOOP EXECUTE format('DROP TABLE IF EXISTS public.%I CASCADE', r.tablename); END LOOP; FOR r IN (SELECT viewname FROM pg_views WHERE schemaname = 'public') LOOP EXECUTE format('DROP VIEW IF EXISTS public.%I CASCADE', r.viewname); END LOOP; FOR r IN (SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'S') LOOP EXECUTE format('DROP SEQUENCE IF EXISTS public.%I CASCADE', r.relname); END LOOP; END $$;";
+/**
+ * Relations of every user schema: not the system schemas (`pg_` is reserved for them, which covers
+ * pg_catalog, pg_toast* and pg_temp*) or information_schema, and no extension member (deptype 'e').
+ */
+const pgUserRelations = (kinds: string) =>
+  `FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN (${kinds}) AND n.nspname <> 'information_schema' AND n.nspname !~ '^pg_' AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')`;
+
+// One TRUNCATE for all tables: no order to get right, CASCADE reaches tables that point at them.
+export const PG_TRUNCATE = `DO $$ DECLARE t text; BEGIN SELECT string_agg(format('%I.%I', n.nspname, c.relname), ', ') INTO t ${pgUserRelations("'r', 'p'")}; IF t IS NOT NULL THEN EXECUTE 'TRUNCATE TABLE ' || t || ' CASCADE'; END IF; END $$;`;
+
+// Tables first (their owned sequences and dependent views go with them), then what is left.
+// IF EXISTS: a CASCADE earlier in the loop may already have removed a listed relation.
+export const PG_DROP = `DO $$ DECLARE r RECORD; BEGIN FOR r IN SELECT c.relkind, n.nspname, c.relname ${pgUserRelations("'r', 'p', 'f', 'v', 'm', 'S'")} ORDER BY CASE c.relkind WHEN 'r' THEN 0 WHEN 'p' THEN 0 WHEN 'f' THEN 1 WHEN 'm' THEN 2 WHEN 'v' THEN 2 ELSE 3 END LOOP EXECUTE format('DROP %s IF EXISTS %I.%I CASCADE', CASE r.relkind WHEN 'f' THEN 'FOREIGN TABLE' WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW' WHEN 'S' THEN 'SEQUENCE' ELSE 'TABLE' END, r.nspname, r.relname); END LOOP; END $$;`;
 
 /**
  * SQL that prints one clear statement per table of the connected database. Each name is quoted
@@ -61,7 +70,7 @@ export function buildClearCommand(options: {
     }
 
     case 'mysql': {
-      const mysqlBase = `${MYSQL_NO_LOGIN_FILE_SHELL} mysql ${MYSQL_NO_DEFAULTS} --protocol=TCP`;
+      const mysqlBase = `${MYSQL_NO_LOGIN_FILE_SHELL} ${mysqlClient('mysql')} ${MYSQL_NO_DEFAULTS} --protocol=TCP`;
       const target = `${tls.args} -h ${host} -P ${shellQuote(port)} -u ${shellQuote(username || 'root')} ${shellQuote(database || 'mysql')}`;
       // The first client only lists the statements; one session runs them all after
       // FOREIGN_KEY_CHECKS=0 and stops at the first error. strictPipe fails if either side fails.

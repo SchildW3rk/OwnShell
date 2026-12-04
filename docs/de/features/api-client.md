@@ -171,6 +171,8 @@ Jeder Import erstellt einen neuen Ordner auf oberster Ebene. Nichts Bestehendes 
 }
 ```
 
+Bei `{{baseUrl}}/invoices` fragt OwnShell beim ersten Senden, ob die gespeicherten Zugangsdaten an den aufgelösten Server gehen dürfen. Die Freigabe gilt für den Request, die Quelle der Zugangsdaten, die SSH-Route und die TLS-Zertifikatsprüfung. Ändert sich durch `baseUrl` das Protokoll, der Hostname oder der Port, fragt OwnShell erneut. Andere Pfade auf demselben Server können die Freigabe weiterverwenden.
+
 Der Export ist deterministisch (feste Key-Reihenfolge, Reihenfolge der Seitenleiste, Einrückung mit 2 Leerzeichen), sodass Diffs klein bleiben. Er **lässt Secrets weg**: Werte geheimer Variablen sind leer, das OAuth-Client-Secret wird nie geschrieben, und Bearer-/Basic-/API-Key-Werte sowie sensible Header werden zu `{{placeholders}}`. Der ausgewählte SSH-Host, die Umgebung und die Cookie-Jar-Einstellung sind nicht Teil der Datei. Dateien einer neueren Haupt-Formatversion werden abgelehnt.
 
 ## Verlauf

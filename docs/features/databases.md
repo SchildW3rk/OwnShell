@@ -57,18 +57,23 @@ Database dumps use the official tools:
 | Engine | Tools |
 | --- | --- |
 | PostgreSQL | `pg_dump`, `psql` |
-| MySQL | `mysqldump`, `mysql` |
+| MySQL / MariaDB | `mysqldump`, `mysql` (or `mariadb-dump`, `mariadb` where only those exist, as in MariaDB 11) |
 | MongoDB | `mongodump`, `mongorestore` |
 | Redis | `redis-cli --rdb` (export only) |
 | SQLite | built in, no tool needed |
 
-- Export to `.sql` or `.sql.gz` (schema only, data only, selected tables and `pg_dump` options).
-- Import `.sql` / `.sql.gz`, optionally after truncating or dropping existing tables.
+- Export to `.sql` or `.sql.gz` (schema only, data only, selected tables and `pg_dump` options). A PostgreSQL data-only export leaves out `--clean` and `--create` (`pg_dump` cannot combine them with `--data-only`), so it holds only rows.
+- Import `.sql` / `.sql.gz`, optionally after clearing the target first:
+  - **PostgreSQL**: *Clear all data* empties every table in all schemas of the database with one `TRUNCATE ... CASCADE`; *Drop & recreate* drops every table, view, materialized view, sequence and foreign table there (`CASCADE` also removes objects that depend on them). System schemas and objects that belong to an extension stay; schemas, functions and types stay. Either runs in one transaction: if one object cannot be cleared (for example a missing permission), nothing is and the import does not start.
+  - **MySQL / MariaDB**: every table (and, when dropping, every view) of the connected database, with foreign key checks off; other databases on the server are not touched. It stops at the first error, and what was cleared before it stays cleared.
+  - **SQLite**: every table (and, when dropping, every view and trigger), in the same transaction as the import.
+  - MongoDB imports cannot clear first.
 - PostgreSQL and MySQL imports stop at the first SQL error and report it; statements before it may already have been applied. OwnShell first checks the whole file and refuses client commands (such as `\!` or `system`), `LOAD DATA`, client encodings such as SJIS, BIG5 or GBK, and PostgreSQL strings with a backslash right before a quote outside `pg_dump` output (`pg_dump` in the default COPY format or with `--inserts` imports normally; `--rows-per-insert` does not). Owner changes (`ALTER ... OWNER TO`) are skipped.
 - SQLite exports a SQL dump (like `sqlite3 .dump`). An import runs in one transaction, so a failing import leaves the database unchanged.
 - Redis exports an RDB snapshot. To restore it, stop Redis on the server and replace its `dump.rdb`; OwnShell does not import RDB files. `redis-cli` cannot check the server's host name, so a Redis export with SSL needs the mode **Require, don't verify**.
 - PostgreSQL, MySQL and Redis passwords reach the dump tools through stdin and environment variables, never through the command line, so other users on the server cannot read them with `ps`.
 - PostgreSQL, MySQL and Redis dumps use the connection's SSL mode and CA certificate. Verifying without a CA uses the system trust store with PostgreSQL 16+ tools; MySQL tools need the CA certificate to verify. In Docker mode the tools run inside the container (`docker exec`), reach the database on its loopback; exports and the interactive shell keep the container's client defaults, imports ignore option files; the port must be the one the database listens on inside the container.
+- MongoDB exports and imports connect like the explorer: a direct connection with a saved connection string uses it (replica set, `mongodb+srv`, options) with the connection's database; otherwise host and port, authenticating against the auth database (default `admin`). The password goes into a private temp file for the tool, never onto the command line.
 - For connections through an SSH host, the tools run **on the server** and the dump is streamed to your Mac, so they must be installed there. For direct connections they must be installed on your Mac. OwnShell tells you which tool is missing.
 
 ## Redis

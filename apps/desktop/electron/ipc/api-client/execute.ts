@@ -38,7 +38,7 @@ import {
   loadVariableScopes,
   revealAuthSecret,
   saveHistory,
-  assertSavedAuthDestination,
+  approveSavedAuthDestination,
 } from './request-context';
 import {
   cancelRequestSchema,
@@ -181,7 +181,7 @@ export async function prepareForSend(
       },
       authChain: revealed.chain,
       validateAuthDestination: savedRequest && ((url, headers) =>
-        assertSavedAuthDestination(savedRequest, config, url, headers)),
+        approveSavedAuthDestination(db, savedRequest, config, url, headers, signal)),
       // Token endpoint requests go direct, never through the request's SSH host; Cancel reaches them too.
       oauthToken: oauthTokenProvider(tokens, owner, { signal }),
       loadFile: (filePath, maxBytes) => loadRequestFile(filePath, pickedFiles, maxBytes),

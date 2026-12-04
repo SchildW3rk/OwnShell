@@ -40,7 +40,7 @@ SFTP transfers read and write only local files and folders you picked in a file 
 
 ## Connections and connection tests
 
-Testing S3 or MongoDB connections needs an unlocked app, and errors do not reveal details about other machines. Cloud metadata addresses (`169.254.169.254` and similar) are blocked for S3 and MongoDB, also for replica-set members the driver finds by name. Before MongoDB reaches a private or local address, or a server through an SSH tunnel, OwnShell asks once per app start. Before a saved connection reaches a private or local address for the first time (for example MinIO on your network), OwnShell asks you; the answer is remembered until the address changes. New S3 endpoints must use HTTPS; plain HTTP works only for saved connections to private addresses.
+Testing S3 or MongoDB connections needs an unlocked app, and errors do not reveal details about other machines. Cloud metadata addresses (`169.254.169.254` and similar) are blocked for S3 and MongoDB, also for replica-set members the driver finds later; if such a member is given as an IP address, OwnShell disconnects as soon as the driver tries to reach it. Proxy options and external authentication mechanisms are not supported for MongoDB. Before MongoDB reaches a private or local address, or a server through an SSH tunnel, OwnShell asks once per app start. Before a saved connection reaches a private or local address for the first time (for example MinIO on your network), OwnShell asks you; the answer is remembered until the address changes. Testing a new, unsaved S3 endpoint needs HTTPS; plain HTTP works only for saved connections to private addresses you confirmed.
 
 ## What OwnShell does not do
 

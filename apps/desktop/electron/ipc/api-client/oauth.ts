@@ -21,7 +21,7 @@ import { logger } from '../../logger';
 import { cryptoManager } from '../../security/crypto';
 import { safeHandle } from '../safe-ipc';
 import {
-  assertSavedAuthDestination,
+  approveSavedAuthDestination,
   confirmSecretVariables,
   loadCollectionChain,
   loadVariableScopes,
@@ -174,7 +174,7 @@ async function fetchNewToken(db: Kysely<Database>, store: TokenStore, config: Ht
       },
       authChain: revealed.chain,
       validateAuthDestination: revealed.savedRequest && ((url, headers) =>
-        assertSavedAuthDestination(revealed.savedRequest!, config, url, headers)),
+        approveSavedAuthDestination(db, revealed.savedRequest!, config, url, headers)),
       oauthToken: async (resolved, sourceId, url) => {
         if (!cryptoManager.isUnlocked()) throw new ApiRequestError('VAULT_LOCKED', 'Unlock OwnShell to obtain an OAuth token');
         const token = await provider(resolved, sourceId, folderOrigin ?? url);

@@ -4,7 +4,7 @@ import { MongoClient, type MongoClientOptions } from 'mongodb';
 import { ConnectionString } from 'mongodb-connection-string-url';
 import { confirmPrivateDestination } from '../../ipc/s3/private-destination';
 import { findSessionByHostId, getSSHClient } from '../../ipc/ssh';
-import { destinationKind, endpointHostname, resolveDestination } from '../../s3/endpoint';
+import { destinationKind, resolveDestination } from '../../s3/endpoint';
 import { cryptoManager } from '../../security/crypto';
 import { logger } from '../../logger';
 import { sshSessionManager } from '../../ssh/session-manager';
@@ -13,8 +13,13 @@ import { describeConnectionError } from './errors';
 import { buildTlsOptions } from './tls-options';
 import { applyUriCredentials } from './uri-credentials';
 import { setupDatabaseTunnel, stopDatabaseTunnel } from './tunnel';
+import {
+  assertSafeMongoOptions, isBlockedMongoHost, mongoAuthority, mongoTarget, parseMongoSeed,
+} from '../adapters/mongodb-adapter';
 import type { MongoDestinationGuard } from '../adapters/mongodb-adapter-types';
 import type { AnyAdapter, TestConnectionConfig } from './types';
+
+export { mongoAuthority };
 
 type MongoConfirmation = (...args: Parameters<typeof confirmPrivateDestination>) => Promise<boolean>;
 export type MongoTestCode = 'MONGO_TEST_SSH_SESSION_REQUIRED' | 'MONGO_TEST_SSH_IP_REQUIRED';
@@ -104,10 +109,6 @@ function shouldUseSshTunnel(config: TestConnectionConfig): boolean {
   return config.connectionMode === 'ssh' || config.sshTunnelEnabled === true;
 }
 
-export function mongoAuthority(host: string, port: number): string {
-  return `${isIP(host) === 6 ? `[${host}]` : host}:${port}`;
-}
-
 function mongoProbeUri(config: TestConnectionConfig): ConnectionString {
   if (!shouldUseSshTunnel(config) && config.connectionUri) {
     return new ConnectionString(applyUriCredentials(config.connectionUri, config.username, config.password));
@@ -121,6 +122,7 @@ function mongoProbeUri(config: TestConnectionConfig): ConnectionString {
   if (config.username && config.password) uri.password = encodeURIComponent(config.password);
   if (config.username) uri.searchParams.set('authSource', config.authDatabase || 'admin');
   if (config.replicaSet) uri.searchParams.set('replicaSet', config.replicaSet);
+  if (config.directConnection !== undefined) uri.searchParams.set('directConnection', String(config.directConnection));
   if (config.readPreference) uri.searchParams.set('readPreference', config.readPreference);
   return uri;
 }
@@ -161,31 +163,31 @@ async function resolveMongoSeeds(uri: ConnectionString): Promise<string[]> {
   return seeds;
 }
 
-function parseMongoSeed(seed: string): { host: string; port: number } {
-  // WHATWG HTTP authority parsing canonicalizes numeric aliases and IPv6.
-  if (!/^(?:\[[0-9a-f:.]+\]|[a-z0-9._-]+)(?::[0-9]+)?$/i.test(seed)) throw new Error('Invalid MongoDB seed');
-  const host = endpointHostname(new URL(`http://${seed}`));
-  // Keep an explicit :80, which the URL parser strips as its default.
-  const port = Number(/:(\d+)$/.exec(seed)?.[1] ?? 27017);
-  if (!port) throw new Error('Invalid MongoDB port');
-  return { host, port };
+async function resolveMongoDestination(host: string) {
+  if (isBlockedMongoHost(host)) throw new Error('Invalid MongoDB destination');
+  const addresses = await resolveDestination(host);
+  if (addresses.some(({ address }) => isBlockedMongoHost(address))) throw new Error('Invalid MongoDB destination');
+  return addresses;
 }
 
 /**
- * Checks a direct (not SSH) MongoDB connect like the test does: no seed may resolve to a metadata
- * address, and private seeds need the user's confirmation. The guard keeps both rules for hosts
+ * Checks a direct (not SSH) MongoDB connect: no seed (after SRV resolution) may be or resolve to a
+ * metadata address, and private seeds need one confirmation. The guard keeps both rules for hosts
  * the driver finds later (replica set members, SRV targets). Null when the user declined.
  */
 export async function guardMongoDestinations(
   config: TestConnectionConfig,
   confirm: (destination: string) => Promise<boolean>
 ): Promise<MongoDestinationGuard | null> {
-  const seeds = await resolveMongoSeeds(mongoProbeUri({ ...config, password: undefined }));
+  const uri = mongoProbeUri({ ...config, password: undefined });
+  assertSafeMongoOptions(uri);
+  const target = mongoTarget(uri);
+  const seeds = await resolveMongoSeeds(uri);
   if (!seeds.length || seeds.length > 20) throw new Error('Invalid MongoDB seed list');
   const privateSeeds: string[] = [];
   for (const seed of seeds) {
     const { host, port } = parseMongoSeed(seed);
-    const addresses = await resolveDestination(host);
+    const addresses = await resolveMongoDestination(host);
     if (addresses.some(({ address }) => destinationKind(address) === 'private')) {
       privateSeeds.push(mongoAuthority(host, port));
     }
@@ -199,7 +201,7 @@ export async function guardMongoDestinations(
   };
   // Resolved again at every socket, so a DNS answer cannot change after the check.
   const lookup: LookupFunction = (hostname, options, callback) => {
-    resolveDestination(hostname).then((addresses) => {
+    resolveMongoDestination(hostname).then((addresses) => {
       const matching = addresses.filter(({ family }) => !options.family || family === options.family);
       if (!matching.length || !matching.every(({ address }) => allowsAddress(address))) {
         callback(new Error('Invalid MongoDB destination'), '', 0);
@@ -207,16 +209,14 @@ export async function guardMongoDestinations(
       else callback(null, matching[0].address, matching[0].family);
     }, (error: Error) => callback(error, '', 0));
   };
-  return { lookup, allowsAddress };
+  return { lookup, allowsAddress, target };
 }
 
 export async function prepareMongoProbes(config: TestConnectionConfig) {
   const uri = mongoProbeUri(config);
-  for (const [name, value] of uri.searchParams) {
-    if (/^(proxy|tls.*file|authmechanismproperties)/i.test(name) ||
-        (name.toLowerCase() === 'authmechanism' && !/^(DEFAULT|SCRAM-SHA-(1|256)|PLAIN|MONGODB-X509)$/i.test(value))) {
-      throw new Error('Unsupported MongoDB probe option');
-    }
+  assertSafeMongoOptions(uri);
+  if ([...uri.searchParams.keys()].some((name) => /^(tls.*file|authmechanismproperties)/i.test(name))) {
+    throw new Error('Unsupported MongoDB probe option');
   }
 
   const seeds = await resolveMongoSeeds(uri);
@@ -226,7 +226,7 @@ export async function prepareMongoProbes(config: TestConnectionConfig) {
   }
   return Promise.all(seeds.map(async (seed) => {
     const { host, port } = parseMongoSeed(seed);
-    const addresses = await resolveDestination(host);
+    const addresses = await resolveMongoDestination(host);
     const lookup: LookupFunction = (hostname, options, callback) => {
       const matching = hostname === host ? addresses.filter(({ family }) => !options.family || family === options.family) : [];
       if (!matching.length) callback(new Error('Invalid MongoDB lookup'), '', 0);
@@ -283,7 +283,7 @@ async function testMongoConnection(
   const target = host.toLowerCase() === 'localhost' ? '127.0.0.1' : host;
   const docker = config.executionMode === 'docker';
   if (!docker && !isIP(target)) return { success: false, code: 'MONGO_TEST_SSH_IP_REQUIRED' };
-  if (!docker && destinationKind(target) === 'blocked') return { success: false };
+  if (!docker && isBlockedMongoHost(target)) return { success: false };
   const destination = docker ? config.dockerContainer : mongoAuthority(target, config.port);
   if (!destination || !await confirm('mongodb', `${destination} via ${session.hostname}`) ||
       !cryptoManager.isUnlocked()) return { success: false };
@@ -295,7 +295,7 @@ async function testMongoConnection(
   }, sessionId, connectionId, {
     reuseOnly: true,
     validateRemoteHost: (remoteHost) => {
-      if (!cryptoManager.isUnlocked() || destinationKind(remoteHost) === 'blocked') {
+      if (!cryptoManager.isUnlocked() || isBlockedMongoHost(remoteHost)) {
         throw new Error('Invalid MongoDB tunnel target');
       }
     },

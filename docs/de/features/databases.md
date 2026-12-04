@@ -57,18 +57,23 @@ Datenbank-Dumps nutzen die offiziellen Werkzeuge:
 | Engine | Werkzeuge |
 | --- | --- |
 | PostgreSQL | `pg_dump`, `psql` |
-| MySQL | `mysqldump`, `mysql` |
+| MySQL / MariaDB | `mysqldump`, `mysql` (oder `mariadb-dump`, `mariadb`, wo es nur diese gibt, wie bei MariaDB 11) |
 | MongoDB | `mongodump`, `mongorestore` |
 | Redis | `redis-cli --rdb` (nur Export) |
 | SQLite | eingebaut, kein Werkzeug nötig |
 
-- Export nach `.sql` oder `.sql.gz` (nur Schema, nur Daten, ausgewählte Tabellen und `pg_dump`-Optionen).
-- Import von `.sql` / `.sql.gz`, optional nach dem Leeren oder Löschen bestehender Tabellen.
+- Export nach `.sql` oder `.sql.gz` (nur Schema, nur Daten, ausgewählte Tabellen und `pg_dump`-Optionen). Ein PostgreSQL-Export „nur Daten“ lässt `--clean` und `--create` weg (`pg_dump` kombiniert sie nicht mit `--data-only`), er enthält also nur Zeilen.
+- Import von `.sql` / `.sql.gz`, optional nachdem das Ziel geleert wurde:
+  - **PostgreSQL**: *Alle Daten löschen* leert jede Tabelle in allen Schemas der Datenbank mit einem `TRUNCATE ... CASCADE`; *Löschen & neu erstellen* löscht dort jede Tabelle, View, Materialized View, Sequenz und Foreign Table (`CASCADE` entfernt auch davon abhängige Objekte). System-Schemas und Objekte, die zu einer Extension gehören, bleiben; Schemas, Funktionen und Typen bleiben. Beides läuft in einer Transaktion: Lässt sich ein Objekt nicht leeren oder löschen (etwa wegen fehlender Rechte), passiert nichts und der Import startet nicht.
+  - **MySQL / MariaDB**: jede Tabelle (beim Löschen auch jede View) der verbundenen Datenbank, mit ausgeschalteten Fremdschlüsselprüfungen; andere Datenbanken auf dem Server bleiben unberührt. Beim ersten Fehler hört es auf, schon Geleertes bleibt geleert.
+  - **SQLite**: jede Tabelle (beim Löschen auch jede View und jeder Trigger), in derselben Transaktion wie der Import.
+  - MongoDB-Importe können vorher nicht leeren.
 - PostgreSQL- und MySQL-Importe brechen beim ersten SQL-Fehler ab und melden ihn; Anweisungen davor können schon ausgeführt sein. OwnShell prüft vorher die ganze Datei und lehnt Client-Befehle (etwa `\!` oder `system`), `LOAD DATA`, Client-Kodierungen wie SJIS, BIG5 oder GBK und PostgreSQL-Strings mit einem Backslash direkt vor einem Anführungszeichen außerhalb von `pg_dump`-Ausgaben ab (`pg_dump` im Standard-COPY-Format oder mit `--inserts` lässt sich normal importieren, `--rows-per-insert` nicht). Besitzerwechsel (`ALTER ... OWNER TO`) werden übersprungen.
 - SQLite exportiert einen SQL-Dump (wie `sqlite3 .dump`). Ein Import läuft in einer Transaktion, ein fehlgeschlagener Import lässt die Datenbank also unverändert.
 - Redis exportiert einen RDB-Snapshot. Zum Wiederherstellen stoppst du Redis auf dem Server und ersetzt dessen `dump.rdb`; OwnShell importiert keine RDB-Dateien. `redis-cli` kann den Hostnamen des Servers nicht prüfen, deshalb braucht ein Redis-Export mit SSL den Modus **Erforderlich, nicht prüfen**.
 - PostgreSQL-, MySQL- und Redis-Passwörter erreichen die Dump-Werkzeuge über stdin und Umgebungsvariablen, nie über die Kommandozeile – andere Nutzer auf dem Server können sie also nicht mit `ps` mitlesen.
 - PostgreSQL-, MySQL- und Redis-Dumps nutzen den SSL-Modus und das CA-Zertifikat der Verbindung. Prüfen ohne CA nutzt bei PostgreSQL-Werkzeugen ab Version 16 den System-Zertifikatsspeicher; MySQL-Werkzeuge brauchen zum Prüfen das CA-Zertifikat. Im Docker-Modus laufen die Werkzeuge im Container (`docker exec`), erreichen die Datenbank über dessen Loopback; Exporte und die interaktive Shell behalten die Client-Standards des Containers, Importe ignorieren Optionsdateien; der Port muss der sein, auf dem die Datenbank im Container lauscht.
+- MongoDB-Exporte und -Importe verbinden sich wie der Explorer: Eine direkte Verbindung mit gespeichertem Connection String nutzt diesen (Replica Set, `mongodb+srv`, Optionen) mit der Datenbank der Verbindung; sonst Host und Port, angemeldet an der Auth-Datenbank (Standard `admin`). Das Passwort kommt in eine private temporäre Datei für das Werkzeug, nie auf die Kommandozeile.
 - Bei Verbindungen über einen SSH-Host laufen die Werkzeuge **auf dem Server** und der Dump wird zu deinem Mac gestreamt, daher müssen sie dort installiert sein. Bei direkten Verbindungen müssen sie auf deinem Mac installiert sein. OwnShell sagt dir, welches Werkzeug fehlt.
 
 ## Redis

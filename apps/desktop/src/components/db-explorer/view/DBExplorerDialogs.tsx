@@ -308,6 +308,7 @@ export function DBExplorerDialogs(props: DBExplorerDialogsProps) {
           isImporting={isImporting}
           progress={transferProgress}
           databaseName={selectedConnection?.database || selectedConnection?.name}
+          databaseType={selectedConnection?.type}
         />
       )}
     </>

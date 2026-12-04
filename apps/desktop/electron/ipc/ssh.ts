@@ -28,7 +28,7 @@ import { cryptoManager } from '../security/crypto';
 import { logger } from '../logger';
 import { sshSessionManager } from '../ssh/session-manager';
 import { sshWorkerManager } from '../ssh/worker-manager';
-import { initHostKeyStore, loadHostKeyCheck, loadHostRoute } from '../ssh/host-key-store';
+import { hostRouteKey, initHostKeyStore, isRouteCurrent, loadHostKeyCheck, loadHostRoute } from '../ssh/host-key-store';
 import { setupSSHDockerHandlers } from './ssh/docker';
 import { buildJumpChain } from './ssh/jump-chain';
 import { setupSSHConnectionHandlers } from './ssh/connection';
@@ -368,6 +368,12 @@ export function findSessionByHostId(hostId: string): string | null {
   return null;
 }
 
+/** True while the session's host is still stored with the route it was opened over (isRouteCurrent). */
+export async function isSessionRouteCurrent(sessionId: string): Promise<boolean> {
+  const session = sshSessionManager.getSession(sessionId);
+  return !!session && isRouteCurrent(session.hostId, session.route);
+}
+
 /**
  * Create a background SSH session for database connections
  * This creates an SSH connection without a terminal/shell - just for tunneling
@@ -437,7 +443,8 @@ export async function createBackgroundSSHSession(hostId: string): Promise<string
   const client = new SSH2Adapter();
 
   // Register session in SessionManager (no stream handler for background session)
-  sshSessionManager.createSession(sessionId, client, hostId, host.hostname, host.username);
+  sshSessionManager.createSession(sessionId, client, hostId, host.hostname, host.username).route =
+    hostRouteKey(route);
 
   // Connect to SSH server
   const connectionConfig = {

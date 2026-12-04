@@ -7,9 +7,8 @@
  */
 
 import * as fs from 'fs';
-import type { DBConnectionConfig, DBType } from '@ownshell/core';
+import type { DBType } from '@ownshell/core';
 import { dbConnectionManager } from './connection-manager';
-import { findSessionByHostId } from '../ipc/ssh';
 import { logger } from '../logger';
 import { clearDatabase } from './dump/clear-database';
 import { exportLocal, importLocal, privateCopy } from './dump/local-runner';
@@ -33,7 +32,6 @@ class DatabaseDumpService {
   ): Promise<{ success: boolean; error?: string; outputPath: string }> {
     const {
       connectionId,
-      config,
       outputPath,
       compress,
       tables,
@@ -45,7 +43,7 @@ class DatabaseDumpService {
     } = options;
 
     try {
-      const { sshSessionId, localPort } = this.assertTarget(options, false);
+      const { sshSessionId, localPort, config } = this.assertTarget(options, false);
 
       logger.info('Starting database export', {
         connectionId,
@@ -73,13 +71,12 @@ class DatabaseDumpService {
         );
       }
 
-      const effectiveSshSessionId = this.resolveSSHSessionId(sshSessionId, config);
       const commandOptions = { compress, tables, schemaOnly, dataOnly, clean, noOwner, create };
 
-      if (config.connectionMode === 'ssh' && effectiveSshSessionId) {
+      if (config.connectionMode === 'ssh' && sshSessionId) {
         return await exportViaSSH(
           config,
-          effectiveSshSessionId,
+          sshSessionId,
           config.port || 5432,
           outputPath,
           commandOptions,
@@ -115,14 +112,14 @@ class DatabaseDumpService {
     options: ImportOptions,
     onProgress?: ProgressCallback
   ): Promise<{ success: boolean; error?: string }> {
-    const { connectionId, config, compressed, clearMode } = options;
+    const { connectionId, compressed, clearMode } = options;
     let { inputPath } = options;
     let copy: Awaited<ReturnType<typeof privateCopy>> | undefined;
     // After the checks passed, a filter error means the import stopped part way.
     let checked = false;
 
     try {
-      const { sshSessionId, localPort } = this.assertTarget(options, true);
+      const { sshSessionId, localPort, config } = this.assertTarget(options, true);
       const stats = await fs.promises.stat(inputPath);
       const totalBytes = stats.size;
 
@@ -164,7 +161,6 @@ class DatabaseDumpService {
         checked = true;
       }
 
-      const effectiveSshSessionId = this.resolveSSHSessionId(sshSessionId, config);
       const port =
         config.connectionMode === 'ssh'
           ? config.port || 5432
@@ -180,15 +176,15 @@ class DatabaseDumpService {
         });
 
         this.assertTarget(options, true);
-        await clearDatabase(config, effectiveSshSessionId, port, clearMode);
+        await clearDatabase(config, sshSessionId, port, clearMode);
       }
 
       // Again after the clear and right before the restore starts writing.
       this.assertTarget(options, true);
-      if (config.connectionMode === 'ssh' && effectiveSshSessionId) {
+      if (config.connectionMode === 'ssh' && sshSessionId) {
         return await importViaSSH(
           config,
-          effectiveSshSessionId,
+          sshSessionId,
           port,
           inputPath,
           { compressed, totalBytes },
@@ -241,6 +237,8 @@ class DatabaseDumpService {
    * The session must still be open, belong to the profile `config` was loaded from, and that
    * profile must not have changed since (connection-manager bumps its revision on every change).
    * Imports also need a writable session. Called before each step that touches the database.
+   * Returns the config the session was opened with: the CLI targets that, never a fresh row read,
+   * and the SSH session the connection itself uses, never another one looked up by host.
    */
   private assertTarget(options: ExportOptions | ImportOptions, write: boolean) {
     const state = dbConnectionManager.getConnectionState(options.connectionId);
@@ -263,20 +261,6 @@ class DatabaseDumpService {
     return (dbConnectionManager.getAdapter(connectionId) as SQLiteAdapter).filePath;
   }
 
-  private resolveSSHSessionId(
-    sshSessionId: string | undefined,
-    config: DBConnectionConfig
-  ): string | undefined {
-    if (sshSessionId) return sshSessionId;
-    if (config.connectionMode !== 'ssh' || !config.sshHostId) return undefined;
-
-    const found = findSessionByHostId(config.sshHostId) || undefined;
-    logger.info('Looked up SSH session by host ID', {
-      sshHostId: config.sshHostId,
-      foundSessionId: found || 'NOT_FOUND',
-    });
-    return found;
-  }
 }
 
 export const databaseDumpService = new DatabaseDumpService();

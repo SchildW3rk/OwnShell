@@ -122,6 +122,14 @@ async function endProfileSessions(id: string): Promise<void> {
   shellSessions.delete(id);
 }
 
+/** Ends every profile's sessions and shells, e.g. after a backup restore replaced the rows. */
+export async function endAllProfileSessions(): Promise<void> {
+  dbConnectionManager.invalidateAllConfigs();
+  await dbConnectionManager.disconnectAll();
+  for (const ids of shellSessions.values()) for (const sessionId of ids) localPtyManager.kill(sessionId);
+  shellSessions.clear();
+}
+
 /** Validated CA columns for a create/update; null clears them. */
 function caColumns(pem: string | null) {
   if (pem === null) return { ssl_ca_encrypted: null, ssl_ca_fingerprint: null };

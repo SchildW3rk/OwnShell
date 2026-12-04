@@ -171,6 +171,8 @@ Every import creates a new top-level folder. Nothing existing is overwritten.
 }
 ```
 
+With `{{baseUrl}}/invoices`, OwnShell asks before sending saved credentials to the resolved server for the first time. The approval is saved for that request, credential source, SSH route and TLS verification setting. Changing `baseUrl` to a different scheme, hostname or port requires approval again. Other paths on the same origin can reuse the approval.
+
 The export is deterministic (fixed key order, sidebar order, 2-space indentation), so diffs stay small. It **leaves out secrets**: secret variable values are empty, the OAuth client secret is never written, and bearer/basic/API-key values and sensitive headers become `{{placeholders}}`. The selected SSH host, environment and cookie jar setting are not part of the file. Files from a newer major format version are refused.
 
 ## History

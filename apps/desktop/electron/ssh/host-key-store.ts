@@ -22,6 +22,22 @@ export function initHostKeyStore(queries: HostQueries): void {
 
 const sameRoute = (a: HostRouteHop[], b: HostRouteHop[]) => JSON.stringify(a) === JSON.stringify(b);
 
+/** Fingerprint of a route (target and jump hops) to store on a session opened over it. */
+export const hostRouteKey = (route: HostRouteHop[]): string => JSON.stringify(toHostRoute(route));
+
+/**
+ * True while `hostId` is still stored with the route `key` was taken from. An edited address,
+ * port, user or jump host means a session opened over `key` reaches another server: don't reuse it.
+ */
+export async function isRouteCurrent(hostId: string, key: string | undefined): Promise<boolean> {
+  if (!key) return false;
+  try {
+    return key === hostRouteKey(await store().getRoute(hostId));
+  } catch {
+    return false;
+  }
+}
+
 function store(): HostQueries {
   if (!hostQueries) {
     throw new SSHConnectionError('Host key store not initialized');

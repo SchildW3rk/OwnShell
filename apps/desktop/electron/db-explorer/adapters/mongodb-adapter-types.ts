@@ -33,6 +33,8 @@ export interface MongoDestinationGuard {
   lookup: LookupFunction;
   /** The same rule for IP literals, which the driver dials without a lookup */
   allowsAddress: (address: string) => boolean;
+  /** The canonical seed list (mongoTarget) checked before the driver can open a socket */
+  target: string;
 }
 
 export interface MongoCollectionInfo {

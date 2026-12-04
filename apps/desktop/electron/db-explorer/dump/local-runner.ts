@@ -44,7 +44,8 @@ export async function exportLocal(
       const writeStream = fs.createWriteStream(outputPath);
       let bytesWritten = 0;
 
-      const child = spawn(command, args, {
+      // toolCheck.dumpTool is this command resolved (mysqldump or mariadb-dump, or docker).
+      const child = spawn(toolCheck.dumpTool ?? command, args, {
         env: buildEnvVars(config, ca.caPath),
       });
 
@@ -148,7 +149,8 @@ export async function importLocal(
         reject(new Error(`Failed to read import file: ${err.message}`));
       });
 
-      const child = spawn(command, args, {
+      // toolCheck.restoreTool is this command resolved (mysql or mariadb, or docker).
+      const child = spawn(toolCheck.restoreTool ?? command, args, {
         env: { ...buildEnvVars(config, ca.caPath), ...env },
         stdio: ['pipe', 'pipe', 'pipe'],
       });

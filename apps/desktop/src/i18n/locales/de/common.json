@@ -1217,6 +1217,10 @@
       "truncateWarningDesc": "Dies löscht alle Zeilen aus allen Tabellen. Tabellenstrukturen bleiben erhalten.",
       "dropWarningTitle": "Alle Tabellen werden gelöscht und neu erstellt",
       "dropWarningDesc": "Dies löscht alle Tabellen inkl. ihrer Struktur. Stelle sicher, dass dein Dump CREATE TABLE-Anweisungen enthält.",
+      "truncateScopePostgres": "Leert jede Tabelle in allen Schemas dieser Datenbank, außer System-Schemas und Tabellen, die zu einer Extension gehören. CASCADE leert auch Tabellen, die auf sie verweisen. Läuft in einer Transaktion: Lässt sich eine Tabelle nicht leeren, wird nichts geleert. Tabellenstrukturen bleiben erhalten.",
+      "dropScopePostgres": "Löscht jede Tabelle, View, Materialized View, Sequenz und Foreign Table in allen Schemas dieser Datenbank, außer System-Schemas und Objekten, die zu einer Extension gehören. CASCADE entfernt auch Objekte, die davon abhängen. Schemas, Funktionen und Typen bleiben. Läuft in einer Transaktion: Lässt sich ein Objekt nicht löschen, wird nichts gelöscht. Stelle sicher, dass dein Dump CREATE TABLE-Anweisungen enthält.",
+      "truncateScopeMysql": "Leert jede Tabelle dieser Datenbank (andere Datenbanken auf dem Server bleiben unberührt). Fremdschlüsselprüfungen sind dabei aus. Beim ersten Fehler hört es auf; schon geleerte Tabellen bleiben leer. Tabellenstrukturen bleiben erhalten.",
+      "dropScopeMysql": "Löscht jede Tabelle und View dieser Datenbank samt ihren Triggern (andere Datenbanken auf dem Server bleiben unberührt). Stored Procedures und Funktionen bleiben. Beim ersten Fehler hört es auf; schon Gelöschtes bleibt gelöscht. Stelle sicher, dass dein Dump CREATE TABLE-Anweisungen enthält.",
       "preparing": "Import wird vorbereitet...",
       "clearingData": "Daten werden gelöscht...",
       "droppingTables": "Tabellen werden gelöscht...",
@@ -1470,6 +1474,9 @@
       }
     },
     "confirmAuthDestination": {
+      "direct": "Direkt",
+      "verifyTls": "TLS-Zertifikatsprüfung aktiviert",
+      "skipTlsVerification": "TLS-Zertifikatsprüfung deaktiviert",
       "message": "Gespeicherte API-Zugangsdaten für dieses Ziel zulassen?",
       "messageForFolder": "Dürfen Anfragen in diesem Ordner die gespeicherten API-Zugangsdaten verwenden?",
       "messageForImport": "Dürfen Anfragen aus diesem Import gespeicherte Variablen zur API-Authentifizierung verwenden?",

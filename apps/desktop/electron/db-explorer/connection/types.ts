@@ -1,4 +1,4 @@
-import type { DBType } from '@ownshell/core';
+import type { DBConnectionConfig, DBType } from '@ownshell/core';
 import type { DbSslMode } from './tls-options';
 import type { IMongoDBAdapter, IRedisAdapter, ISQLAdapter } from '../adapters';
 
@@ -7,6 +7,10 @@ export type AnyAdapter = ISQLAdapter | IRedisAdapter | IMongoDBAdapter;
 export interface ActiveConnection {
   id: string;
   configId: string;
+  /** The decrypted config this session was opened with; export/import target exactly this. */
+  config: DBConnectionConfig;
+  /** The profile revision `config` was read at; any later bump makes the session stale. */
+  configRevision: number;
   type: DBType;
   adapter: AnyAdapter;
   tunnelId?: string;

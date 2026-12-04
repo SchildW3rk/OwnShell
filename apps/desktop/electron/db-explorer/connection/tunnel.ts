@@ -5,6 +5,7 @@ import {
   getSSHAdapter,
   getSSHClient,
   isSessionConnected,
+  isSessionRouteCurrent,
 } from '../../ipc/ssh';
 import { sshSessionManager } from '../../ssh/session-manager';
 import { logger } from '../../logger';
@@ -33,6 +34,9 @@ export async function setupDatabaseTunnel(
 ): Promise<DatabaseTunnelResult> {
   if (guard?.reuseOnly && (!requestedSshSessionId || !isSessionConnected(requestedSshSessionId))) {
     throw new DBConnectionError('SSH session not connected', 'SSH_SESSION_NOT_CONNECTED');
+  }
+  if (guard?.reuseOnly && !(await isSessionRouteCurrent(requestedSshSessionId!))) {
+    throw new DBConnectionError('The SSH host changed since this session was opened. Reconnect it.', 'SSH_ROUTE_CHANGED');
   }
   const resolvedSession = guard?.reuseOnly
     ? { sshSessionId: requestedSshSessionId!, autoCreatedSshSession: false }
@@ -255,7 +259,8 @@ export async function resolveSshSession(
       requested &&
       !requested.isWorkerSession &&
       requested.hostId === config.sshHostId &&
-      isSessionConnected(requestedSshSessionId)
+      isSessionConnected(requestedSshSessionId) &&
+      (await isSessionRouteCurrent(requestedSshSessionId))
     ) {
       return { sshSessionId: requestedSshSessionId, autoCreatedSshSession: false };
     }
@@ -270,7 +275,7 @@ export async function resolveSshSession(
           ? 'worker-session'
           : requested.hostId !== config.sshHostId
             ? 'other-host'
-            : 'not-connected',
+            : 'not-connected-or-route-changed',
     });
   }
 

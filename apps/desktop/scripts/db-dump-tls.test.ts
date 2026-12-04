@@ -145,7 +145,7 @@ test('MySQL tools always use TCP so localhost cannot fall back to an unencrypted
   assert.match(buildRestoreCommand(my, 3307, true), /mysql --no-defaults --protocol=TCP /);
   assert.deepEqual(buildLocalRestoreCommand(my, '/tmp/ca.pem').args.slice(0, 2), ['--no-defaults', '--protocol=TCP']);
   const clear = buildClearCommand({ ...my, port: 3307, mode: 'drop' }) ?? '';
-  assert.equal((clear.match(/MYSQL_TEST_LOGIN_FILE=\/dev\/null mysql --no-defaults --protocol=TCP /g) ?? []).length, 2);
+  assert.equal((clear.match(/MYSQL_TEST_LOGIN_FILE=\/dev\/null sh -c .*? mysql --no-defaults --protocol=TCP /g) ?? []).length, 2);
 });
 
 test('local runner logs no raw arguments (docker exec carries MYSQL_PWD=…)', () => {
@@ -233,6 +233,6 @@ test('passwords never appear in a command line: the outer shell reads them from 
   }
   assert.throws(() => stdinSecret(cfg({ password: 'a\nb' })), /line breaks/);
   // MongoDB: the secret line is the mongodump/mongorestore --config file (db-dump-client-commands.test.ts).
-  assert.equal(stdinSecret(cfg({ type: 'mongodb', password: 'x' })), 'uri: "mongodb://u:x@db.internal:5432/shop"\n');
+  assert.equal(stdinSecret(cfg({ type: 'mongodb', password: 'x' })), 'uri: "mongodb://u:x@db.internal:5432/shop?authSource=admin"\n');
   fs.rmSync(dir, { recursive: true, force: true });
 });

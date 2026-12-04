@@ -1,4 +1,6 @@
 import type { DBConnectionConfig, DBType } from '@ownshell/core';
+import { ConnectionString } from 'mongodb-connection-string-url';
+import { applyUriCredentials } from '../connection/uri-credentials';
 import { shellQuote } from '../../utils/shell-quote';
 import { buildExecutableEnv } from '../../utils/executable-resolver';
 import type { DbSslMode } from '../connection/ssl-mode';
@@ -125,6 +127,21 @@ export const MYSQL_NO_LOGIN_FILE = { MYSQL_TEST_LOGIN_FILE: '/dev/null' };
 /** The same as a shell prefix for commands that run in sh (SSH, Docker, clear). */
 export const MYSQL_NO_LOGIN_FILE_SHELL = 'MYSQL_TEST_LOGIN_FILE=/dev/null';
 
+/** MariaDB 11+ images and packages ship only these names; MariaDB 10.x and Oracle MySQL have the old ones. */
+const MARIADB_NAMES: Record<'mysql' | 'mysqldump', string> = { mysql: 'mariadb', mysqldump: 'mariadb-dump' };
+
+/**
+ * Runs `mysql`/`mysqldump`, or MariaDB's own name where the old one is missing, with the arguments
+ * that follow (sh passes them as "$@", so --no-defaults stays the client's first argument).
+ * The old name wins where both exist: that is the client that worked before.
+ */
+export function mysqlClient(tool: 'mysql' | 'mysqldump'): string {
+  return `sh -c ${shellQuote(mysqlClientScript(tool))} ${tool}`;
+}
+
+const mysqlClientScript = (tool: 'mysql' | 'mysqldump') =>
+  `command -v ${tool} >/dev/null 2>&1 && exec ${tool} "$@"; exec ${MARIADB_NAMES[tool]} "$@"`;
+
 /**
  * psql restores stop at the first error (ON_ERROR_STOP=1): the target may just have been cleared,
  * so a failed statement must fail the import, and psql must never read COPY data as commands.
@@ -174,7 +191,7 @@ function secretValue(config: DumpConfig, port: number): string {
 
 /** The --config file content for a local mongodump/mongorestore, or undefined when no password is needed. */
 export function mongoConfigFile(config: DumpConfig): string | undefined {
-  return config.type === 'mongodb' && hasSecret(config) ? `${secretValue(localMongo(config), localMongoPort(config))}\n` : undefined;
+  return config.type === 'mongodb' && hasSecret(config) ? `uri: ${JSON.stringify(localMongoUri(config))}\n` : undefined;
 }
 
 export function dockerSecretFlag(config: SecretTarget): string {
@@ -234,9 +251,10 @@ export function buildDumpCommand(
   switch (type) {
     case 'postgres': {
       cmd = `${tls.env}pg_dump -h ${host} -p ${shellQuote(port)} -U ${shellQuote(username || 'postgres')}`;
-      if (options.clean !== false) cmd += ' --clean --if-exists';
+      // pg_dump refuses --clean (and ignores --create) with --data-only.
+      if (options.clean !== false && !options.dataOnly) cmd += ' --clean --if-exists';
       if (options.noOwner !== false) cmd += ' --no-owner --no-acl';
-      if (options.create) cmd += ' --create';
+      if (options.create && !options.dataOnly) cmd += ' --create';
       if (options.schemaOnly) cmd += ' --schema-only';
       if (options.dataOnly) cmd += ' --data-only';
       if (options.tables?.length) {
@@ -249,7 +267,7 @@ export function buildDumpCommand(
     }
 
     case 'mysql': {
-      cmd = `mysqldump --protocol=TCP${tls.args} -h ${host} -P ${shellQuote(port)} -u ${shellQuote(username || 'root')}`;
+      cmd = `${mysqlClient('mysqldump')} --protocol=TCP${tls.args} -h ${host} -P ${shellQuote(port)} -u ${shellQuote(username || 'root')}`;
       if (options.clean !== false) cmd += ' --add-drop-table';
       if (options.create) cmd += ' --databases';
       if (options.schemaOnly) cmd += ' --no-data';
@@ -306,7 +324,7 @@ export function buildRestoreCommand(config: DumpConfig, port: number, compressed
     }
 
     case 'mysql': {
-      dbCmd = `${MYSQL_NO_LOGIN_FILE_SHELL} mysql ${MYSQL_NO_DEFAULTS} --protocol=TCP ${MYSQL_CLIENT_LOCKDOWN.join(' ')}${tls.args} -h ${host} -P ${shellQuote(port)} -u ${shellQuote(username || 'root')} ${shellQuote(database || 'mysql')}`;
+      dbCmd = `${MYSQL_NO_LOGIN_FILE_SHELL} ${mysqlClient('mysql')} ${MYSQL_NO_DEFAULTS} --protocol=TCP ${MYSQL_CLIENT_LOCKDOWN.join(' ')}${tls.args} -h ${host} -P ${shellQuote(port)} -u ${shellQuote(username || 'root')} ${shellQuote(database || 'mysql')}`;
       break;
     }
 
@@ -354,8 +372,8 @@ export function buildLocalDumpCommand(
         String(port || 5432),
         '-U',
         username || 'postgres',
-        '--clean',
-        '--if-exists',
+        // pg_dump refuses --clean with --data-only.
+        ...(options.dataOnly ? [] : ['--clean', '--if-exists']),
         '--no-owner',
         '--no-acl',
       ];
@@ -510,7 +528,10 @@ export function wrapWithDockerExec(
   const passwordVar = secretVar(dbType);
   if (password && passwordVar) dockerArgs.push('-e', passwordVar);
 
-  dockerArgs.push(dockerContainer, baseCommand, ...baseArgs);
+  // Which client name the container has is only known inside it (see mysqlClient).
+  const tool = baseCommand === 'mysql' || baseCommand === 'mysqldump' ? baseCommand : undefined;
+  if (dbType === 'mysql' && tool) dockerArgs.push(dockerContainer, 'sh', '-c', mysqlClientScript(tool), tool, ...baseArgs);
+  else dockerArgs.push(dockerContainer, baseCommand, ...baseArgs);
 
   return { command: 'docker', args: dockerArgs };
 }
@@ -532,7 +553,7 @@ function localMongoTool(
   mongoConfigPath?: string
 ): { command: string; args: string[] } {
   if (!hasSecret(config)) {
-    return { command: tool, args: ['--uri', buildMongoURI(localMongo(config), localMongoPort(config)), ...flags] };
+    return { command: tool, args: ['--uri', localMongoUri(config), ...flags] };
   }
   if (config.executionMode === 'docker' && config.dockerContainer) {
     return { command: 'sh', args: ['-c', mongoScript(tool, flags.join(' '))] };
@@ -541,11 +562,45 @@ function localMongoTool(
   return { command: tool, args: ['--config', mongoConfigPath, ...flags] };
 }
 
+/** host/port target; authenticates against authDatabase (default admin), as the explorer does. */
 export function buildMongoURI(config: DBConnectionConfig, port: number): string {
   const { host, username, password, database } = config;
   const auth =
     username && password ? `${encodeURIComponent(username)}:${encodeURIComponent(password)}@` : '';
-  return `mongodb://${auth}${host || '127.0.0.1'}:${port}/${database || 'admin'}`;
+  const authSource = auth ? `?authSource=${encodeURIComponent(config.authDatabase || 'admin')}` : '';
+  return `mongodb://${auth}${host || '127.0.0.1'}:${port}/${encodeURIComponent(database || 'admin')}${authSource}`;
+}
+
+/**
+ * The target of a local mongodump/mongorestore: the stored connection URI (replica set, SRV,
+ * options) where the explorer connects with it, i.e. a local connection outside Docker (a
+ * container reaches the server on its own loopback). Otherwise host/port.
+ */
+function localMongoUri(config: DumpConfig): string {
+  if (!config.connectionUri || config.connectionMode === 'ssh' || config.executionMode === 'docker') {
+    return buildMongoURI(localMongo(config), localMongoPort(config));
+  }
+  return mongoToolUri(config.connectionUri, config);
+}
+
+/**
+ * The stored URI with the explorer's database as its path (the tools dump and restore the path's
+ * database) and the stored credentials. The driver authenticates against the path's database
+ * unless authSource is set, so moving the path pins the source it had (SCRAM and the default).
+ */
+export function mongoToolUri(uri: string, config: Pick<DBConnectionConfig, 'database' | 'username' | 'password'>): string {
+  const parsed = new ConnectionString(uri);
+  const pathDb = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
+  if (config.database && pathDb !== config.database) {
+    const mechanism = parsed.searchParams.get('authMechanism');
+    // Only with a user: the database tools try to log in whenever authSource is set.
+    const pin = config.username && !parsed.searchParams.has('authSource') && (!mechanism || /^SCRAM-/i.test(mechanism));
+    if (pin) {
+      parsed.searchParams.set('authSource', pathDb || 'admin');
+    }
+    parsed.pathname = `/${encodeURIComponent(config.database)}`;
+  }
+  return applyUriCredentials(parsed.toString(), config.username, config.password);
 }
 
 export function buildEnvVars(config: DumpConfig, caPath?: string): NodeJS.ProcessEnv {
@@ -565,7 +620,7 @@ export function buildEnvVars(config: DumpConfig, caPath?: string): NodeJS.Proces
       case 'mongodb':
         // Only a container needs it (docker exec -e); a local tool reads the --config file.
         if (hasSecret(config) && config.executionMode === 'docker' && config.dockerContainer) {
-          env[MONGO_CONFIG_VAR] = secretValue(localMongo(config), localMongoPort(config));
+          env[MONGO_CONFIG_VAR] = `uri: ${JSON.stringify(localMongoUri(config))}`;
         }
         break;
     }

@@ -5,7 +5,7 @@
  * Handles connection lifecycle, tunnel creation, and error recovery.
  */
 
-import { isIP } from 'node:net';
+import { isBlockedMongoHost } from './adapters/mongodb-adapter';
 import { v4 as uuidv4 } from 'uuid';
 import type { BrowserWindow } from 'electron';
 import {
@@ -20,7 +20,6 @@ import { createNetworkAdapter, createSQLiteAdapter } from './connection/adapter-
 import { describeConnectionError, formatConnectionError } from './connection/errors';
 import { downloadRemoteSqlite, removeRemoteSqliteCopy } from './connection/remote-sqlite';
 import { guardMongoDestinations, mongoAuthority, testDatabaseConnection } from './connection/test-connection';
-import { destinationKind } from '../s3/endpoint';
 import { cryptoManager } from '../security/crypto';
 import {
   disconnectAutoCreatedSshSessionIfUnused,
@@ -38,6 +37,8 @@ export class DBConnectionManager {
   private connections: Map<string, ActiveConnection> = new Map();
   /** Bumped whenever a profile's sessions are ended because it changed or was deleted. */
   private configRevisions = new Map<string, number>();
+  /** Added to every profile's revision; bumped when all profiles change at once (backup restore). */
+  private revisionEpoch = 0;
   private mainWindow: BrowserWindow | null = null;
 
   /**
@@ -49,12 +50,17 @@ export class DBConnectionManager {
 
   /** Read before loading a profile and pass to connect(), which refuses if the profile changed since. */
   configRevision(configId: string): number {
-    return this.configRevisions.get(configId) ?? 0;
+    return this.revisionEpoch + (this.configRevisions.get(configId) ?? 0);
   }
 
   /** Makes every connect that read the profile before now refuse to register its session. */
   invalidateConfig(configId: string): void {
-    this.configRevisions.set(configId, this.configRevision(configId) + 1);
+    this.configRevisions.set(configId, (this.configRevisions.get(configId) ?? 0) + 1);
+  }
+
+  /** invalidateConfig for every profile, e.g. before a backup restore replaces all rows. */
+  invalidateAllConfigs(): void {
+    this.revisionEpoch++;
   }
 
   /**
@@ -84,6 +90,8 @@ export class DBConnectionManager {
     const connection: ActiveConnection = {
       id: connectionId,
       configId: config.id,
+      config: { ...config },
+      configRevision: revision,
       type: config.type,
       adapter: null as unknown as AnyAdapter,
       readOnly: config.readOnly === true,
@@ -251,6 +259,8 @@ export class DBConnectionManager {
    * Get connection info for dump/export operations.
    */
   getConnectionInfo(connectionId: string): {
+    config: DBConnectionConfig;
+    configRevision: number;
     sshSessionId?: string;
     localPort?: number;
     type: DBType;
@@ -263,6 +273,8 @@ export class DBConnectionManager {
     }
 
     return {
+      config: connection.config,
+      configRevision: connection.configRevision,
       sshSessionId: connection.sshSessionId,
       localPort: connection.localPort,
       type: connection.type,
@@ -387,7 +399,8 @@ export class DBConnectionManager {
       const tunnelResult = await setupDatabaseTunnel(config, sshSessionId, connectionId, isMongo ? {
         validateRemoteHost: async (remoteHost, sshHostname) => {
           const target = remoteHost.replace(/^\[|\]$/g, '');
-          if (isIP(target) && destinationKind(target) === 'blocked') throw refuse();
+          // The SSH server resolves hostnames, so aliases to metadata are outside this check.
+          if (isBlockedMongoHost(target)) throw refuse();
           if (!await confirmDestination(`${mongoAuthority(target, config.port ?? 27017)} via ${sshHostname}`)) throw refuse();
           assertUnlocked();
         },

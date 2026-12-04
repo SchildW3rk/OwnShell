@@ -4,6 +4,7 @@
  */
 
 import { SettingsQueries, type ApiCollectionsTable, type ApiRequestsTable, type Database } from '@ownshell/core';
+import { createHash } from 'node:crypto';
 import { BrowserWindow, dialog, type MessageBoxOptions } from 'electron';
 import { api as de } from '../../../src/i18n/locales/de/common.json';
 import { api as en } from '../../../src/i18n/locales/en/common.json';
@@ -133,17 +134,23 @@ export function hasStoredAuth(type: ChainEntry['auth_type'], config: string): bo
 export async function confirmAuthDestination(
   db: Kysely<Database>,
   origin?: string,
-  importing = false
+  importing = false,
+  route?: { hostname?: string; verifyTls: boolean }
 ): Promise<void> {
   const language = await nativeDialogLanguage(new SettingsQueries(db));
   const labels = (language === 'de' ? de : en).confirmAuthDestination;
   const { response } = await dialog.showMessageBox({
     type: 'warning',
     message: importing ? labels.messageForImport : origin ? labels.message : labels.messageForFolder,
-    detail: origin,
+    detail: route ? [
+      origin,
+      route.hostname ? `SSH: ${JSON.stringify(route.hostname)}` : labels.direct,
+      route.verifyTls ? labels.verifyTls : labels.skipTlsVerification,
+    ].join('\n') : origin,
     buttons: [labels.cancel, labels.allow],
     defaultId: 0,
     cancelId: 0,
+    noLink: true,
   });
   if (response !== 1) {
     throw new ApiRequestError('AUTH_DESTINATION_CHANGED', labels.cancelled);
@@ -208,22 +215,52 @@ function assertLiteralOAuthEndpoints(tokenUrl: unknown, authUrl: unknown): void 
   }
 }
 
-type SavedRequest = Pick<ApiRequestsTable, 'url' | 'collection_id' | 'network_host_id' | 'verify_tls'>;
+type SavedRequest = Pick<ApiRequestsTable, 'id' | 'url' | 'collection_id' | 'network_host_id' | 'verify_tls'> & {
+  authSource: string;
+};
 
-export function assertSavedAuthDestination(
+export async function approveSavedAuthDestination(
+  db: Kysely<Database>,
   request: SavedRequest,
   config: HttpRequestConfig,
-  url: string,
-  headers: Record<string, string>
-): void {
-  if (!cryptoManager.isUnlocked()) throw new ApiRequestError('VAULT_LOCKED', 'Unlock OwnShell to use saved auth');
-  const origin = savedRequestOrigin(request.url);
-  if (!origin || savedRequestOrigin(url) !== origin ||
+  url: URL,
+  headers: Record<string, string>,
+  signal?: AbortSignal
+): Promise<void> {
+  const assertActive = () => {
+    if (!cryptoManager.isUnlocked()) throw new ApiRequestError('VAULT_LOCKED', 'Unlock OwnShell to use saved auth');
+    if (signal?.aborted) throw new ApiRequestError('CANCELLED', 'Request cancelled');
+  };
+  assertActive();
+  const savedOrigin = savedRequestOrigin(request.url);
+  const usesSavedTemplate = request.url.includes('{{') && request.url.trim() === config.url.trim();
+  const verifyTls = config.verifyTls !== false;
+  if ((savedOrigin ? url.origin !== savedOrigin : !usesSavedTemplate) ||
       (config.networkHostId ?? null) !== request.network_host_id ||
-      (config.verifyTls === false && request.verify_tls !== 0) ||
+      (!verifyTls && request.verify_tls !== 0) || url.username || url.password ||
       Object.keys(headers).some((name) => name.toLowerCase() === 'host')) {
     throw new ApiRequestError('AUTH_DESTINATION_CHANGED', 'Stored auth requires its saved origin and route');
   }
+  if (savedOrigin) return;
+
+  // This setting is main-process-only and is excluded from external formats and backups.
+  const key = `api.savedAuthDestination.${request.id}`;
+  const binding = JSON.stringify([url.origin, request.authSource, request.network_host_id, verifyTls]);
+  const settings = new SettingsQueries(db);
+  if (await settings.get(key) === binding) {
+    assertActive();
+    return;
+  }
+  const route = request.network_host_id && await db.selectFrom('hosts').select('hostname')
+    .where('id', '=', request.network_host_id).executeTakeFirst();
+  assertActive();
+  await confirmAuthDestination(db, url.origin, false, {
+    hostname: request.network_host_id ? (route && route.hostname) || request.network_host_id : undefined,
+    verifyTls,
+  });
+  assertActive();
+  await settings.set({ key, value: binding, updated_at: Date.now() });
+  assertActive();
 }
 
 /** Authority must be literal. Path/query variables may change without selecting another origin. */
@@ -249,7 +286,7 @@ export async function revealAuthSecret(
   if (!field) return { authConfig: config.authConfig, chain };
   const request = owner?.type === 'request'
     ? await db.selectFrom('api_requests')
-        .select(['url', 'collection_id', 'network_host_id', 'verify_tls', 'auth_type', 'auth_config'])
+        .select(['id', 'url', 'collection_id', 'network_host_id', 'verify_tls', 'auth_type', 'auth_config'])
         .where('id', '=', owner.id).executeTakeFirst()
     : undefined;
   const source = auth.sourceId ? chain.find((entry) => entry.id === auth.sourceId) : undefined;
@@ -287,7 +324,10 @@ export async function revealAuthSecret(
     if (!request || (source && (request.collection_id !== config.collectionId || request.auth_type !== 'inherit'))) {
       throw new ApiRequestError('AUTH_DESTINATION_CHANGED', 'Stored auth requires its saved request');
     }
-    savedRequest = request;
+    const authSource = createHash('sha256')
+      .update(JSON.stringify([source ? 'collection' : 'request', source?.id ?? request.id, auth.type, stored?.auth_config]))
+      .digest('hex');
+    savedRequest = { ...request, authSource };
   }
   return source
     ? {

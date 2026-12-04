@@ -47,6 +47,8 @@ import { cryptoManager } from '../security/crypto';
 import { decodePayload, encodePayload, type NoteCrypto } from '../ipc/operational-notes';
 import { caCertificateFingerprint } from '../db-explorer/connection/tls-options';
 import { splitUriCredentials } from '../db-explorer/connection/uri-credentials';
+import { dbConnectionManager } from '../db-explorer/connection-manager';
+import { endAllProfileSessions } from '../ipc/database-explorer/connections';
 import { logger } from '../logger';
 import {
   VaultData,
@@ -425,6 +427,9 @@ export class BackupManager {
       throw new Error('App must be unlocked to restore vault');
     }
 
+    // Profile rows are replaced under the same ids: refuse connects that read the old rows, and
+    // after the write end the sessions and shells opened from them (like a profile edit does).
+    dbConnectionManager.invalidateAllConfigs();
     // Run entire restore in a transaction
     await this.db.transaction().execute(async (trx) => {
       logger.info('Transaction started');
@@ -692,6 +697,7 @@ export class BackupManager {
 
       logger.info('Vault restore complete');
     });
+    await endAllProfileSessions();
   }
 
   /**

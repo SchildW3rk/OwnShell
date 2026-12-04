@@ -107,7 +107,7 @@ export interface PrepareContext {
   uuid?: () => string;
   /** Auth of the parent collections, nearest first. */
   authChain?: AuthSource[];
-  validateAuthDestination?: (url: string, headers: Record<string, string>) => void;
+  validateAuthDestination?: (url: URL, headers: Record<string, string>) => Promise<void>;
   confirmSecretVariables?: (urls: URL[], used: SecretVariableUse[], direct?: boolean) => Promise<void>;
   /**
    * OAuth 2.0: a valid access token for the resolved config. `sourceId` is the folder
@@ -143,6 +143,7 @@ export type PreparedPart = { name: string; value: string } | { name: string; fil
 export type ExportedRequest = Omit<PreparedRequest, 'url'> & { url: string };
 
 interface AssembledRequest extends Omit<PreparedRequest, 'url'> {
+  authType: RequestAuthType;
   urlText: string;
   query: Array<[string, string]>;
   unapprovedSecrets: SecretVariableUse[];
@@ -292,29 +293,37 @@ function escapeMultipartName(value: string): string {
   return value.replace(/"/g, '%22').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
 }
 
-export async function prepareRequest(
-  input: RequestInput,
-  context: PrepareContext
-): Promise<PreparedRequest> {
-  const { urlText, query, unapprovedSecrets, ...rest } = await assembleRequest(input, context, false);
-
+function parseRequestUrl(urlText: string, webSocket = false): URL {
   let url: URL;
   try {
     url = new URL(urlText);
   } catch {
     throw new ApiRequestError('INVALID_URL', 'Invalid URL');
   }
-  if (context.webSocket ? url.protocol !== 'ws:' && url.protocol !== 'wss:' : url.protocol !== 'http:' && url.protocol !== 'https:') {
+  if (webSocket ? url.protocol !== 'ws:' && url.protocol !== 'wss:' : url.protocol !== 'http:' && url.protocol !== 'https:') {
     throw new ApiRequestError(
       'INVALID_URL',
-      context.webSocket ? 'WebSocket URLs start with ws:// or wss://' : 'Only http and https URLs are supported'
+      webSocket ? 'WebSocket URLs start with ws:// or wss://' : 'Only http and https URLs are supported'
     );
   }
+  return url;
+}
+
+export async function prepareRequest(
+  input: RequestInput,
+  context: PrepareContext
+): Promise<PreparedRequest> {
+  const { urlText, query, unapprovedSecrets, authType, ...rest } = await assembleRequest(input, context, false);
+
+  const url = parseRequestUrl(urlText, context.webSocket);
   if (rest.secretVariables?.length &&
       (url.username || url.password || hasHeader(rest.headers, 'Host'))) {
     throw new ApiRequestError('AUTH_DESTINATION_CHANGED', 'Secret variables require a verified request authority');
   }
   await approveSecretVariables(context, [url], unapprovedSecrets);
+  if (authType !== 'oauth2') {
+    await context.validateAuthDestination?.(url, rest.headers);
+  }
   if (query.length > 0) {
     // Append as text so the user's existing query keeps its exact encoding.
     const extra = new URLSearchParams(query).toString();
@@ -331,7 +340,7 @@ export async function prepareRequestWithPlaceholders(
   input: RequestInput,
   context: Pick<PrepareContext, 'authChain' | 'scopes'>
 ): Promise<ExportedRequest> {
-  const { urlText, query, unapprovedSecrets: _, ...rest } = await assembleRequest(
+  const { urlText, query, unapprovedSecrets: _, authType: _authType, ...rest } = await assembleRequest(
     input,
     {
       variables: {},
@@ -468,13 +477,11 @@ async function assembleRequest(
       }
       break;
     case 'oauth2': {
-      context.validateAuthDestination?.(urlText, headers);
       const prefix = auth.config.headerPrefix?.trim() || 'Bearer';
       if (keepPlaceholders) {
         headers['Authorization'] = `${prefix} {{oauthAccessToken}}`;
         break;
       }
-      context.validateAuthDestination?.(urlText, headers);
       const oauthStart = unapprovedSecrets.length;
       const endpointStart = used.length;
       const tokenUrl = interpolate(auth.config.tokenUrl ?? '').trim();
@@ -504,13 +511,14 @@ async function assembleRequest(
         await approveSecretVariables(context, urls as URL[], oauthSecrets, true);
         resolved.variableSources = oauthSecrets.map(({ scope, scopeId, name }) => [scope, name, scopeId]);
       }
+      if (context.validateAuthDestination) {
+        await context.validateAuthDestination(parseRequestUrl(urlText, context.webSocket), headers);
+      }
       const token = context.oauthToken ? await context.oauthToken(resolved, auth.sourceId, urlText) : undefined;
       headers['Authorization'] = `${prefix} ${token ?? '{{oauthAccessToken}}'}`;
       break;
     }
   }
-
-  if (auth.type !== 'oauth2') context.validateAuthDestination?.(urlText, headers);
 
   // GraphQL over HTTP is always a POST with a JSON body, whatever method is stored.
   const method = input.bodyType === 'graphql' && !context.webSocket ? 'POST' : input.method;
@@ -647,6 +655,7 @@ async function assembleRequest(
     parts,
     bodyFile,
     unapprovedSecrets,
+    authType: auth.type,
     ...(used.length && { secretVariables: used }),
     ...(authHeaderNames && { authHeaderNames }),
     ...(authQueryNames && { authQueryNames }),

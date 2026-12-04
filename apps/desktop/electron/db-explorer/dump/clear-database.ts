@@ -20,8 +20,8 @@ export async function clearDatabase(
   const clearCommand = buildClearCommand({ ...config, port, mode });
 
   if (!clearCommand) {
-    logger.info('Clear not supported for database type', { type });
-    return;
+    // Importing without the clear the user asked for would mix old and new data.
+    throw new Error(`Clearing a ${type} database before import is not supported.`);
   }
 
   if (config.connectionMode === 'ssh') {

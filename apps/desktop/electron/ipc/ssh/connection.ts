@@ -5,7 +5,7 @@ import { cryptoManager } from '../../security/crypto';
 import { logger } from '../../logger';
 import { sshSessionManager } from '../../ssh/session-manager';
 import { sshWorkerManager } from '../../ssh/worker-manager';
-import { loadHostKeyCheck, loadHostRoute } from '../../ssh/host-key-store';
+import { hostRouteKey, loadHostKeyCheck, loadHostRoute } from '../../ssh/host-key-store';
 import { safeHandle } from '../safe-ipc';
 import { sshConnectSchema } from '../schemas/ssh';
 import { SSHAuthenticationError, SSHConnectionError, SSHTimeoutError } from '@ownshell/core';
@@ -136,6 +136,7 @@ export function setupSSHConnectionHandlers(ctx: SSHIPCContext) {
             null, // streamHandler added later
             false // not a worker session
           );
+          managedSession.route = hostRouteKey(route);
 
           // Connect to SSH server (with or without jump hosts)
           if (jumpChain.length > 0) {

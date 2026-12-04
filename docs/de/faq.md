@@ -42,7 +42,7 @@ Keine Analytics, kein Nutzungs-Tracking, keine automatischen Crash- oder Diagnos
 
 ### Wie prüft OwnShell SSH-Host-Keys?
 
-Bei der ersten Verbindung zeigt OwnShell den Fingerprint des Server-Schlüssels und verbindet erst nach deiner Bestätigung; spätere Verbindungen werden verweigert, wenn sich der Schlüssel ändert. Das native Terminal akzeptiert nur den in OwnShell gespeicherten Schlüssel oder verlässt sich, wenn keiner gespeichert ist, auf die `known_hosts` von OpenSSH und fragt bei unbekannten Servern. Siehe [Host-Key-Prüfung](/de/features/ssh#host-key-prufung).
+Bei der ersten Verbindung zeigt der eingebaute SSH-Client von OwnShell den Fingerprint des Server-Schlüssels und verbindet erst nach deiner Bestätigung; spätere Verbindungen werden verweigert, wenn sich der Schlüssel ändert. Das native Terminal akzeptiert nur den in OwnShell gespeicherten Schlüssel oder verlässt sich, wenn keiner gespeichert ist, auf die `known_hosts` von OpenSSH und fragt bei unbekannten Servern. Siehe [Host-Key-Prüfung](/de/features/ssh#host-key-prufung).
 
 ## Verbindungen
 

@@ -1217,6 +1217,10 @@
       "truncateWarningDesc": "This will delete all rows from all tables. Table structures remain intact.",
       "dropWarningTitle": "All tables will be dropped and recreated",
       "dropWarningDesc": "This will delete all tables including their structure. Make sure your dump file contains CREATE TABLE statements.",
+      "truncateScopePostgres": "Empties every table in all schemas of this database, except system schemas and tables that belong to an extension. CASCADE also empties tables that reference them. Runs in one transaction: if one table cannot be emptied, nothing is. Table structures remain.",
+      "dropScopePostgres": "Drops every table, view, materialized view, sequence and foreign table in all schemas of this database, except system schemas and objects that belong to an extension. CASCADE also removes objects that depend on them. Schemas, functions and types remain. Runs in one transaction: if one object cannot be dropped, nothing is. Make sure your dump contains CREATE TABLE statements.",
+      "truncateScopeMysql": "Empties every table of this database (other databases on the server are not touched). Foreign key checks are off while it runs. It stops at the first error; tables emptied before it stay empty. Table structures remain.",
+      "dropScopeMysql": "Drops every table and view of this database, with their triggers (other databases on the server are not touched). Stored procedures and functions remain. It stops at the first error; what was dropped before it stays dropped. Make sure your dump contains CREATE TABLE statements.",
       "preparing": "Preparing import...",
       "clearingData": "Clearing data...",
       "droppingTables": "Dropping tables...",
@@ -1470,6 +1474,9 @@
       }
     },
     "confirmAuthDestination": {
+      "direct": "Direct",
+      "verifyTls": "TLS certificate verification enabled",
+      "skipTlsVerification": "TLS certificate verification disabled",
       "message": "Allow this destination to use saved API authentication?",
       "messageForFolder": "Allow requests in this folder to use the saved API authentication?",
       "messageForImport": "Allow requests in this import to use saved API authentication variables?",

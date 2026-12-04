@@ -12,7 +12,9 @@ Security release. An independent review found 21 issues; this release addresses 
 - SQLite dumps with `PRAGMA writable_schema` (the `sqlite3` tool writes it for full-text search tables) are refused, with a message that says why.
 - MySQL and MariaDB imports ignore client option files (`~/.my.cnf`, `~/.mylogin.cnf`), so they cannot switch the safety options off.
 - Imports and exports always use the open connection's own profile, and stop if that profile changes or the connection becomes read-only.
-- “Clear before import” for MySQL and MariaDB works with any table name (spaces, backticks, accents) and stops the import if clearing fails. PostgreSQL clears only tables in the `public` schema.
+- “Clear before import” for MySQL and MariaDB works with any table name (spaces, backticks, accents) and stops the import if clearing fails. For PostgreSQL, clearing now covers tables in all schemas of the database (not only `public`), except system and extension objects, in one transaction; the import dialog says exactly what is removed.
+- Imports and exports use exactly the settings of the open connection. Restoring a vault backup closes open database connections and shells.
+- MariaDB 11 servers in Docker mode work for export, clear and import (OwnShell falls back to `mariadb` and `mariadb-dump` when `mysql` is missing). PostgreSQL data-only exports work again. MongoDB exports use the saved connection string (replica set, `mongodb+srv`) and the right authentication database.
 - The file is checked and imported from a private copy, so changing it during the import has no effect.
 - SQLite imports check exactly the text SQLite runs (a hidden byte-order mark could slip `ATTACH` through).
 - MongoDB backups and restores no longer put the password in the process list (needs MongoDB Database Tools 100.3 or newer when a password is set). The MongoDB shell (`mongosh`) now asks for the password itself instead of receiving it on the command line.
@@ -40,7 +42,9 @@ Security release. An independent review found 21 issues; this release addresses 
 - Host passwords are no longer handed to the app window; they stay in the background process and are used only to connect.
 - Testing S3 and MongoDB connections needs an unlocked app. Cloud metadata addresses are always blocked. The first time a saved connection reaches a private or local address (for example MinIO on your network), OwnShell asks you; plain HTTP works only for such saved connections. The answer is tied to the addresses the name resolved to; if they change, OwnShell asks again.
 - SFTP transfers only read and write local files and folders you picked in a dialog or dragged into the window. Transfers still queued after a restart pause and ask you to pick the files again.
-- MongoDB connections get the same checks as connection tests: the app must be unlocked, cloud metadata addresses are blocked (also for replica-set members), and private, local or SSH-tunnelled servers need a confirmation once per app start.
+- MongoDB connections get the same checks as connection tests: the app must be unlocked, cloud metadata addresses are blocked (also for replica-set members), and private, local or SSH-tunnelled servers need a confirmation once per app start. Proxy options and the AWS, Kerberos and OIDC authentication mechanisms are not supported for MongoDB.
+- Saved API credentials work with a variable base URL such as `{{baseUrl}}/invoices`: OwnShell asks once for the server the variable points to and asks again when it changes.
+- Database tunnels reuse an open SSH connection only if the host's address and jump hosts have not changed.
 - Security dialogs from the background process (server key, private addresses, secret variables) use your system language when you have not chosen one.
 - Locking clears cached S3 connections, stops pending OAuth sign-ins and clears loaded data from the window; views reload after unlocking. Open terminals and connections stay open.
 

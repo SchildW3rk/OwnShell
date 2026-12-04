@@ -15,12 +15,16 @@ import {
   buildLocalRestoreCommand,
   buildRestoreCommand,
   mongoConfigFile,
+  mongoToolUri,
+  MYSQL_NO_LOGIN_FILE_SHELL,
+  mysqlClient,
   stdinSecret,
   type DumpConfig,
 } from '../electron/db-explorer/dump/command-builders';
 import { assertSafeSqlDump, SQLFilterTransform, sqlRestoreError, type DumpDialect } from '../electron/db-explorer/dump/sql-filter';
 import { applySqliteScript, SqlImportError, type SqliteHandle } from '../electron/db-explorer/dump/sqlite-runner';
-import { buildClearCommand, mysqlClearList } from '../electron/db-explorer/dump/clear-command-builder';
+import { buildClearCommand, mysqlClearList, PG_DROP, PG_TRUNCATE } from '../electron/db-explorer/dump/clear-command-builder';
+import { shellQuote } from '../electron/utils/shell-quote';
 import { ClientOutputError, logSafeError } from '../electron/db-explorer/dump/types';
 
 async function filter(
@@ -548,7 +552,7 @@ test('MongoDB passwords never reach a command line: the URI goes into a private 
     assert.doesNotMatch(cmd, /--uri/);
   }
   assert.match(docker, /docker exec -i -e OWNSHELL_MONGO_CONFIG /);
-  assert.equal(stdinSecret(c, 27017), `uri: "mongodb://admin:${encoded}@db.internal:27017/app"\n`);
+  assert.equal(stdinSecret(c, 27017), `uri: "mongodb://admin:${encoded}@db.internal:27017/app?authSource=admin"\n`);
 
   // The shell writes the config file, the tool reads it, and the file is gone afterwards.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ownshell-fake-mongo-'));
@@ -563,7 +567,7 @@ test('MongoDB passwords never reach a command line: the URI goes into a private 
     const run = (cmd: string, input: string) =>
       execFileSync('/bin/sh', ['-c', cmd], { input, env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } }).toString();
     const out = run(remote[0], stdinSecret(c, 27017)!);
-    assert.match(out, /^--config \S+ --archive\|uri: "mongodb:\/\/admin:p%40ss'word%20%24\(id\)@db\.internal:27017\/app"\n-rw-------\n$/);
+    assert.match(out, /^--config \S+ --archive\|uri: "mongodb:\/\/admin:p%40ss'word%20%24\(id\)@db\.internal:27017\/app\?authSource=admin"\n-rw-------\n$/);
     assert.equal(fs.existsSync(fs.readFileSync(path.join(dir, 'mongodump.path'), 'utf8').trim()), false);
     // Restore: the archive after the secret line reaches mongorestore unchanged.
     const restored = run(buildRestoreCommand(c, 27017, false), `${stdinSecret(c, 27017)}ARCHIVE`);
@@ -578,12 +582,12 @@ test('MongoDB passwords never reach a command line: the URI goes into a private 
     command: 'mongorestore',
     args: ['--config', '/tmp/x/mongo.yaml', '--archive'],
   });
-  assert.equal(mongoConfigFile(local), `uri: "mongodb://admin:${encoded}@localhost:27017/app"\n`);
+  assert.equal(mongoConfigFile(local), `uri: "mongodb://admin:${encoded}@localhost:27017/app?authSource=admin"\n`);
   const localDocker = mongo({ connectionMode: 'local', executionMode: 'docker', dockerContainer: 'mongo' });
   const dumped = buildLocalDumpCommand(localDocker, { compress: true });
   assert.deepEqual(dumped.args.slice(0, 6), ['exec', '-i', '-e', 'OWNSHELL_MONGO_CONFIG', 'mongo', 'sh']);
   assert.ok(!dumped.args.join(' ').includes(encoded));
-  assert.equal(buildEnvVars(localDocker).OWNSHELL_MONGO_CONFIG, `uri: "mongodb://admin:${encoded}@127.0.0.1:27017/app"`);
+  assert.equal(buildEnvVars(localDocker).OWNSHELL_MONGO_CONFIG, `uri: "mongodb://admin:${encoded}@127.0.0.1:27017/app?authSource=admin"`);
   // A local tool reads the --config file; the URI does not also go into its environment.
   assert.equal(buildEnvVars(local).OWNSHELL_MONGO_CONFIG, undefined);
   // Without a password nothing is secret and the plain --uri stays.
@@ -609,14 +613,15 @@ test('mysql restores turn off client commands, LOCAL INFILE and reconnects where
   assert.ok(buildRestoreCommand(my, 3306, false).includes(`mysql ${lockdown.join(' ')} `));
   // No option file may turn force or load-data-local-dir back on, in a container either.
   const docker = mongo({ type: 'mysql', password: 'x', executionMode: 'docker', dockerContainer: 'db' });
-  assert.match(buildRestoreCommand(docker, 3306, false), /'MYSQL_TEST_LOGIN_FILE=\/dev\/null mysql --no-defaults --protocol=TCP /);
+  assert.match(buildRestoreCommand(docker, 3306, false), /'MYSQL_TEST_LOGIN_FILE=\/dev\/null sh -c .*? mysql --no-defaults --protocol=TCP /);
   assert.deepEqual(buildLocalRestoreCommand(docker).args.slice(0, 7), ['exec', '-i', '-e', 'MYSQL_TEST_LOGIN_FILE', '-e', 'MYSQL_PWD', 'db']);
-  assert.deepEqual(buildLocalRestoreCommand(docker).args.slice(7, 9), ['mysql', '--no-defaults']);
-  assert.match(buildClearCommand({ type: 'mysql', port: 3306, mode: 'drop', database: 'app' })!, /MYSQL_TEST_LOGIN_FILE=\/dev\/null mysql --no-defaults /);
+  assert.deepEqual(buildLocalRestoreCommand(docker).args.slice(7, 9), ['sh', '-c']);
+  assert.deepEqual(buildLocalRestoreCommand(docker).args.slice(10, 12), ['mysql', '--no-defaults']);
+  assert.match(buildClearCommand({ type: 'mysql', port: 3306, mode: 'drop', database: 'app' })!, /MYSQL_TEST_LOGIN_FILE=\/dev\/null sh -c .*? mysql --no-defaults /);
   assert.deepEqual(buildLocalRestoreCommand(my).args.slice(0, lockdown.length), lockdown);
   // Oracle MySQL reads ~/.mylogin.cnf even with --no-defaults; its password would beat MYSQL_PWD.
   assert.deepEqual(buildLocalRestoreCommand(my).env, { MYSQL_TEST_LOGIN_FILE: '/dev/null' });
-  assert.match(buildRestoreCommand(my, 3306, false), /MYSQL_TEST_LOGIN_FILE=\/dev\/null mysql --no-defaults /);
+  assert.match(buildRestoreCommand(my, 3306, false), /MYSQL_TEST_LOGIN_FILE=\/dev\/null sh -c .*? mysql --no-defaults /);
 });
 
 test('psql restores stop at the first SQL error and ignore ~/.psqlrc', () => {
@@ -708,12 +713,12 @@ test('an import checks and restores the same private copy, even if the file chan
   const originalInfo = dbConnectionManager.getConnectionInfo;
   sshSessionManager.getSession = (() => ({ isWorkerSession: false, client: adapter })) as never;
   const originalState = dbConnectionManager.getConnectionState;
-  dbConnectionManager.getConnectionInfo = (() => ({ status: 'connected', sshSessionId: 's' })) as never;
+  const config = { id: 'c', name: 'n', type: 'postgres', host: 'db', port: 5432, database: 'd', username: 'u', connectionMode: 'ssh' } as DBConnectionConfig;
+  dbConnectionManager.getConnectionInfo = (() => ({ status: 'connected', sshSessionId: 's', config, configRevision: 0 })) as never;
   dbConnectionManager.getConnectionState = (() => ({ status: 'connected', configId: 'c', readOnly: false })) as never;
   try {
     const input = path.join(dir, 'dump.sql');
     fs.writeFileSync(input, 'SELECT 1;\n');
-    const config = { id: 'c', name: 'n', type: 'postgres', host: 'db', port: 5432, database: 'd', username: 'u', connectionMode: 'ssh' } as DBConnectionConfig;
     const result = await databaseDumpService.importDatabase(
       { connectionId: 'c', config, configRevision: 0, inputPath: input, compressed: false },
       (progress) => {
@@ -821,10 +826,96 @@ test('MySQL clear: the listed statements and FOREIGN_KEY_CHECKS=0 run in one ses
   assert.match(list, /HEX\(CONCAT\('TRUNCATE TABLE ', '`', REPLACE\(table_name, '`', '``'\), '`'\)\)/);
   assert.match(list, /table_schema = DATABASE\(\) AND table_type = 'BASE TABLE';$/);
   assert.match(mysqlClearList('drop'), /IF\(table_type = 'VIEW', 'DROP VIEW IF EXISTS ', 'DROP TABLE IF EXISTS '\)/);
-  // PostgreSQL: one transaction, no ~/.psqlrc, schema-qualified names.
+  // PostgreSQL: one transaction (one -c), no ~/.psqlrc, schema-qualified names.
   const pg = buildClearCommand({ type: 'postgres', port: 5432, mode: 'truncate', database: 'd' })!;
   assert.match(pg, /^psql -X -q -v ON_ERROR_STOP=1 /);
-  assert.match(pg, /format\('\\''TRUNCATE TABLE public\.%I CASCADE'\\''/);
+  assert.equal(pg.match(/ -c /g)?.length, 1);
+  assert.ok(pg.includes(shellQuote(PG_TRUNCATE)));
+});
+
+test('PostgreSQL clear reaches every user schema, but not system schemas or extension members', () => {
+  for (const sql of [PG_TRUNCATE, PG_DROP]) {
+    assert.doesNotMatch(sql, /'public'/);
+    assert.match(sql, /n\.nspname <> 'information_schema' AND n\.nspname !~ '\^pg_'/);
+    assert.match(sql, /NOT EXISTS \(SELECT 1 FROM pg_depend d WHERE d\.classid = 'pg_class'::regclass AND d\.objid = c\.oid AND d\.deptype = 'e'\)/);
+    assert.match(sql, /format\('%I\.%I'|%I\.%I CASCADE/);
+  }
+  // One TRUNCATE over all tables; DROP covers every relation kind a dump recreates.
+  assert.match(PG_TRUNCATE, /c\.relkind IN \('r', 'p'\).*EXECUTE 'TRUNCATE TABLE ' \|\| t \|\| ' CASCADE'/);
+  assert.match(PG_DROP, /c\.relkind IN \('r', 'p', 'f', 'v', 'm', 'S'\)/);
+  assert.match(PG_DROP, /DROP %s IF EXISTS %I\.%I CASCADE/);
+});
+
+test('MySQL tools: the old client name where it exists, MariaDB 11 names otherwise; --no-defaults stays first', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ownshell-mariadb-'));
+  try {
+    // PATH holds only this dir, so a real client on the machine cannot answer.
+    fs.symlinkSync('/bin/sh', path.join(dir, 'sh'));
+    const fake = (name: string) =>
+      fs.writeFileSync(path.join(dir, name), `#!/bin/sh\necho "${name} $MYSQL_TEST_LOGIN_FILE $*"\n`, { mode: 0o755 });
+    const run = (cmd: string) => execFileSync('/bin/sh', ['-c', cmd], { env: { PATH: dir } }).toString();
+    const restore = `${MYSQL_NO_LOGIN_FILE_SHELL} ${mysqlClient('mysql')} --no-defaults -h 'a b'`;
+    fake('mariadb');
+    fake('mariadb-dump');
+    assert.equal(run(restore), "mariadb /dev/null --no-defaults -h a b\n");
+    assert.equal(run(`${mysqlClient('mysqldump')} --protocol=TCP`), 'mariadb-dump  --protocol=TCP\n');
+    fake('mysql');
+    assert.equal(run(restore), "mysql /dev/null --no-defaults -h a b\n");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  // Every MySQL path goes through it: SSH/Docker dump, restore, clear, and docker exec from the app.
+  const my = mongo({ type: 'mysql', password: 'x' });
+  const docker = mongo({ type: 'mysql', password: 'x', executionMode: 'docker', dockerContainer: 'db', connectionMode: 'local' });
+  for (const cmd of [buildDumpCommand(my, 3306, {}), buildRestoreCommand(my, 3306, false), buildClearCommand({ type: 'mysql', port: 3306, mode: 'truncate' })!]) {
+    assert.match(cmd, /exec mariadb(-dump)? "\$@"/);
+  }
+  assert.deepEqual(buildLocalDumpCommand(docker, { compress: false }).args.slice(5, 7), ['sh', '-c']);
+  assert.equal(buildLocalDumpCommand(docker, { compress: false }).args[8], 'mysqldump');
+});
+
+test('PostgreSQL data-only export leaves out --clean and --create (pg_dump refuses the pair)', () => {
+  const pg = mongo({ type: 'postgres', password: 'x' });
+  const dataOnly = buildDumpCommand(pg, 5432, { compress: false, dataOnly: true, create: true });
+  assert.match(dataOnly, /--data-only/);
+  assert.doesNotMatch(dataOnly, /--clean|--if-exists|--create/);
+  assert.match(buildDumpCommand(pg, 5432, { compress: false }), /--clean --if-exists/);
+  const local = buildLocalDumpCommand({ ...pg, connectionMode: 'local' }, { compress: false, dataOnly: true }).args;
+  assert.ok(local.includes('--data-only') && !local.includes('--clean') && !local.includes('--if-exists'), local.join(' '));
+  assert.ok(buildLocalDumpCommand({ ...pg, connectionMode: 'local' }, { compress: false }).args.includes('--clean'));
+});
+
+test('MongoDB tools use the stored connection URI the explorer uses, with the explorer database and stored credentials', () => {
+  const plain = mongo({ connectionMode: 'local', password: undefined, username: undefined, database: 'app' });
+  // Replica set, SRV and options stay; the path becomes the explorer's database.
+  const rs = { ...plain, connectionUri: 'mongodb://h1:27017,h2:27018/?replicaSet=rs0&readPreference=secondary' };
+  assert.deepEqual(buildLocalDumpCommand(rs, { compress: false }).args, [
+    '--uri',
+    'mongodb://h1:27017,h2:27018/app?replicaSet=rs0&readPreference=secondary',
+    '--archive',
+  ]);
+  // Without a user nothing pins authSource (the tools would then try to log in).
+  assert.equal(mongoToolUri('mongodb+srv://cluster.example.net/admin?retryWrites=true', plain), 'mongodb+srv://cluster.example.net/app?retryWrites=true');
+  // With a user the source the URI had is kept: its path database, or admin, or an explicit authSource.
+  const user = { database: 'app', username: 'u@x', password: 'p:w/' };
+  assert.equal(mongoToolUri('mongodb+srv://cluster.example.net/?w=majority', user), 'mongodb+srv://u%40x:p%3Aw%2F@cluster.example.net/app?w=majority&authSource=admin');
+  assert.equal(mongoToolUri('mongodb://h/users', user), 'mongodb://u%40x:p%3Aw%2F@h/app?authSource=users');
+  assert.equal(mongoToolUri('mongodb://h/x?authSource=ext', user), 'mongodb://u%40x:p%3Aw%2F@h/app?authSource=ext');
+  assert.equal(mongoToolUri('mongodb://h/app', user), 'mongodb://u%40x:p%3Aw%2F@h/app');
+  // The URI with the password goes into the --config file, never onto the command line.
+  const secret = mongo({ connectionMode: 'local', connectionUri: 'mongodb://h1,h2/?replicaSet=rs0' });
+  assert.equal(mongoConfigFile(secret), `uri: "mongodb://admin:${encodeURIComponent("p@ss'word $(id)")}@h1,h2/app?replicaSet=rs0&authSource=admin"\n`);
+  // SSH and Docker reach one server by host/port (the explorer ignores the URI over SSH; a container uses its loopback).
+  assert.equal(stdinSecret({ ...secret, connectionMode: 'ssh' }, 27017), `uri: "mongodb://admin:${encodeURIComponent("p@ss'word $(id)")}@db.internal:27017/app?authSource=admin"\n`);
+  assert.equal(
+    buildEnvVars({ ...secret, executionMode: 'docker', dockerContainer: 'm' }).OWNSHELL_MONGO_CONFIG,
+    `uri: "mongodb://admin:${encodeURIComponent("p@ss'word $(id)")}@127.0.0.1:27017/app?authSource=admin"`
+  );
+});
+
+test('an import that should clear a database type without a clear fails instead of importing over old data', async () => {
+  const { clearDatabase } = await import('../electron/db-explorer/dump/clear-database');
+  await assert.rejects(clearDatabase(mongo({ connectionMode: 'local' }), undefined, 27017, 'truncate'), /not supported/);
 });
 
 /** Stubs the session, SSH and log for dump-service tests; returns what ran and what was logged. */
@@ -856,7 +947,9 @@ async function dumpServiceHarness(state: { configId: string; readOnly?: boolean 
     warn: logger.warn,
   };
   sshSessionManager.getSession = (() => ({ isWorkerSession: false, client: adapter })) as never;
-  dbConnectionManager.getConnectionInfo = (() => ({ status: 'connected', sshSessionId: 's' })) as never;
+  // The config the session was opened with; the dump service runs against this one.
+  const config = { id: state.configId, name: 'n', type: 'mysql', host: 'db', port: 3306, database: 'd', username: 'u', connectionMode: 'ssh' };
+  dbConnectionManager.getConnectionInfo = (() => ({ status: 'connected', sshSessionId: 's', config, configRevision: 0 })) as never;
   dbConnectionManager.getConnectionState = (() => ({ status: 'connected', readOnly: false, ...state })) as never;
   dbConnectionManager.configRevision = (() => revision) as never;
   for (const level of ['error', 'info', 'debug', 'warn'] as const) {

@@ -331,7 +331,51 @@ test('stored bearer, basic and API-key auth requires the saved origin after inte
   }
 });
 
-test('folder auth cannot be borrowed by an unrelated request or a saved variable authority', async () => {
+test('saved bearer auth remembers the approved resolved origin and prompts for changes', async (t) => {
+  const { db, invoke } = await setup();
+  t.after(() => db.destroy());
+  let allowed = false;
+  const confirm = t.mock.method(dialog, 'showMessageBox', async (_options: { detail?: string }) => ({ response: Number(allowed) }));
+  const url = '{{baseUrl}}/invoices';
+  const create = { name: 'Invoices', url, auth_type: 'bearer' };
+  const request = await invoke('api:requests:create', { ...create, auth_config: '{"token":"TOKEN-SECRET"}' });
+  const config = (baseUrl: string) => ({
+    ...sendConfig(request, null),
+    url,
+    authType: 'bearer' as const,
+    authConfig: request.auth_config,
+    variables: JSON.stringify([{ key: 'baseUrl', value: baseUrl }]),
+  });
+  const original = config('https://api.test');
+  const moved = config('https://api.test:8443');
+  const rejected = { code: 'AUTH_DESTINATION_CHANGED' };
+  await assert.rejects(sentHeaders(db, original), rejected);
+  assert.equal(confirm.mock.callCount(), 1);
+  allowed = true;
+  assert.equal((await sentHeaders(db, original)).headers.Authorization, 'Bearer TOKEN-SECRET');
+  assert.equal((await sentHeaders(db, config('https://api.test/v2'))).url, 'https://api.test/v2/invoices');
+  assert.equal(confirm.mock.callCount(), 2);
+
+  allowed = false;
+  await assert.rejects(sentHeaders(db, moved), rejected);
+  assert.match(confirm.mock.calls[2].arguments[0].detail ?? '', /^https:\/\/api\.test:8443\n/);
+  assert.equal((await sentHeaders(db, original)).url, 'https://api.test/invoices');
+  assert.equal(confirm.mock.callCount(), 3);
+  allowed = true;
+  assert.equal((await sentHeaders(db, moved)).headers.Authorization, 'Bearer TOKEN-SECRET');
+  assert.equal((await sentHeaders(db, moved)).url, 'https://api.test:8443/invoices');
+  assert.equal(confirm.mock.callCount(), 4);
+
+  await assert.rejects(sentHeaders(db, { ...moved, networkHostId: 'other-route' }), rejected);
+  await assert.rejects(sentHeaders(db, { ...moved, verifyTls: false }), rejected);
+  assert.equal(confirm.mock.callCount(), 4);
+
+  await invoke('api:requests:update', request.id, { auth_type: 'bearer', auth_config: '{"token":"rotated"}' });
+  assert.equal((await sentHeaders(db, moved)).headers.Authorization, 'Bearer rotated');
+  assert.equal(confirm.mock.callCount(), 5);
+});
+
+test('folder auth cannot be borrowed by an unrelated request and requires approval for a variable authority', async (t) => {
   const { db, invoke } = await setup();
   const folder = await invoke('api:collections:create', {
     name: 'F', auth_type: 'bearer', auth_config: '{"token":"TOKEN-SECRET"}',
@@ -344,11 +388,17 @@ test('folder auth cannot be borrowed by an unrelated request or a saved variable
     url: 'https://{{host}}/data',
     auth_type: 'inherit',
   });
-  await assert.rejects(sentHeaders(db, {
+  let allowed = false;
+  const confirm = t.mock.method(dialog, 'showMessageBox', async (_options: { detail?: string }) => ({ response: Number(allowed) }));
+  const config = {
     ...sendConfig(request, folder.id),
     url: 'https://{{host}}/data',
     variables: JSON.stringify([{ key: 'host', value: 'other.test' }]),
-  }), { code: 'AUTH_DESTINATION_CHANGED' });
+  };
+  await assert.rejects(sentHeaders(db, config), { code: 'AUTH_DESTINATION_CHANGED' });
+  assert.match(confirm.mock.calls[0].arguments[0].detail ?? '', /^https:\/\/other\.test\n/);
+  allowed = true;
+  assert.equal((await sentHeaders(db, config)).headers.Authorization, 'Bearer TOKEN-SECRET');
 });
 
 test('OAuth acquisition uses the saved token endpoint and a save cannot rebind the secret', async (t) => {
