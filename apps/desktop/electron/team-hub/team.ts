@@ -14,6 +14,7 @@ import {
   checkItem,
   claimProof,
   infoSchema,
+  policyResponseSchema,
   inviteLink,
   joinCode,
   newBoxKey,
@@ -36,7 +37,7 @@ import {
   type WireItem,
 } from '@ownshell/sync-protocol';
 import { fieldSchemas, type RemoteItems, type TeamPayload } from '../team-vault/format';
-import { deleteTeamRows, syncItems, withTeamLock, type MasterCrypto, type SyncResult } from '../team-vault/sync';
+import { deleteTeamRows, keepUnsentAsPersonal, syncItems, withTeamLock, type MasterCrypto, type SyncResult } from '../team-vault/sync';
 import { fetchCertificate, hubRequest, type HubEndpoint } from './client';
 
 export interface HubConfig {
@@ -223,8 +224,12 @@ async function open(db: Kysely<Database>, crypto: MasterCrypto, teamId: string):
     if (cfg.status === 'removed') return 'removed';
   }
   const removed = async () => {
-    // Access was taken away: drop the shared items, as the others expect.
-    await db.transaction().execute((trx) => deleteTeamRows(trx, teamId));
+    // Access was taken away (shown by a member list signed by the owner): drop the shared
+    // items, as the others expect, but keep what this Mac never managed to send.
+    await db.transaction().execute(async (trx) => {
+      await keepUnsentAsPersonal(trx, crypto, teamId, Buffer.from(cfg.hashKey, 'base64url'));
+      await deleteTeamRows(trx, teamId);
+    });
     await db.deleteFrom('team_vault_items').where('team_vault_id', '=', teamId).execute();
     cfg.status = 'removed';
     cfg.permission = null;
@@ -235,8 +240,18 @@ async function open(db: Kysely<Database>, crypto: MasterCrypto, teamId: string):
   try {
     raw = await hubRequest(ep, 'GET', '/v1/sync', { auth: auth(cfg) });
   } catch (error) {
-    if ((error as Error).message === 'team:unknown-device' || (error as Error).message === 'team:not-member') return removed();
-    throw error;
+    const code = (error as Error).message;
+    if (code !== 'team:unknown-device' && code !== 'team:not-member') throw error;
+    // The server's word alone is not enough: only a newer member list signed by the owner
+    // that leaves this Mac out counts as removal.
+    const signed = await hubRequest(ep, 'GET', '/v1/policy', { auth: auth(cfg) }).catch(() => null);
+    const parsed = signed ? policyResponseSchema.safeParse(signed) : null;
+    if (!parsed?.success) throw new Error('team:not-member');
+    const latest = verifyPolicy(parsed.data.policy, cfg.root);
+    if (latest.org !== cfg.org || latest.version <= cfg.policyVersion || latest.members.some((m) => m.device === cfg.device)) {
+      throw new Error('team:not-member');
+    }
+    return removed();
   }
   const response = syncResponseSchema.parse(raw);
   const policy = verifyPolicy(response.policy, cfg.root);

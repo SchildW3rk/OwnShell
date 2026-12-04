@@ -237,6 +237,26 @@ export function syncTeamVault(db: Kysely<Database>, crypto: MasterCrypto, team: 
   return run;
 }
 
+/**
+ * Turns shared rows with changes that never reached the others (new or edited since the last
+ * sync) into personal rows, so losing access does not lose your own work.
+ */
+export async function keepUnsentAsPersonal(db: Trx, crypto: MasterCrypto, teamId: string, hashKey: Buffer): Promise<void> {
+  const states = new Map(
+    (await db.selectFrom('team_vault_items').selectAll().where('team_vault_id', '=', teamId).execute()).map((s) => [`${s.kind}:${s.item_id}`, s.hash])
+  );
+  const teamKeys = new Set((await teamRows(db, teamId, 'key')).keys());
+  const teamHosts = new Set((await teamRows(db, teamId, 'host')).keys());
+  for (const kind of TEAM_KINDS) {
+    for (const row of (await teamRows(db, teamId, kind)).values()) {
+      const fields = localFields(crypto, kind, row, teamKeys, teamHosts);
+      const hash = typeof fields === 'string' ? null : fieldsHash(hashKey, kind, fields);
+      if (hash !== null && states.get(`${kind}:${row.id}`) === hash) continue;
+      await db.updateTable(TABLE[kind] as 'hosts').set({ team_vault_id: null }).where('id', '=', row.id).execute();
+    }
+  }
+}
+
 /** Deletes every shared row of a team (keys still used by personal hosts become personal). */
 export async function deleteTeamRows(db: Trx, teamId: string): Promise<void> {
   for (const table of ['hosts', 'snippets', 'vault_credentials'] as const) {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -105,12 +106,25 @@ test('team server: owner, approval, read-only, write, conflict copy, removal wit
     assert.deepEqual((await syncHub(a.db, a.crypto, id)).issues.map((i) => i.reason), ['invalid-file']);
     hub.store.db.prepare('UPDATE items SET body = ? WHERE kind = ? AND id = ?').run(tampered.body, tampered.kind, tampered.id);
 
+    // A server that merely claims "not a member" cannot make a Mac delete anything.
+    const policyRow = hub.store.db.prepare("SELECT value FROM meta WHERE key = 'policy'").get() as { value: string };
+    const forged = JSON.parse(policyRow.value);
+    forged.policy.members = forged.policy.members.filter((m: { device: string }) => m.device !== bDevice);
+    hub.store.db.prepare("UPDATE meta SET value = ? WHERE key = 'policy'").run(JSON.stringify(forged));
+    await assert.rejects(syncHub(b.db, b.crypto, id), /team:(not-member|bad-policy)/);
+    assert.ok(await hostRow(b, 1), 'nothing deleted on an unsigned removal');
+    hub.store.db.prepare("UPDATE meta SET value = ? WHERE key = 'policy'").run(policyRow.value);
+
+    // An edit B never got to send survives B's removal as a personal item.
+    await b.db.updateTable('hosts').set({ label: 'B offline edit', updated_at: Date.now() }).where('id', '=', uuid(2)).execute();
+
     // Removal: new team key, every item re-signed by the owner; the removed Mac loses access.
     await hubAdmin(a.db, a.crypto, id, { type: 'remove', device: bDevice });
     const removed = await syncHub(b.db, b.crypto, id);
     assert.equal(removed.status, 'removed');
     assert.equal((await b.db.selectFrom('hosts').select('id').where('team_vault_id', '=', id).execute()).length, 0);
     assert.ok(await b.db.selectFrom('hosts').select('id').where('label', '=', 'web (B)').executeTakeFirst(), 'personal copy kept');
+    assert.deepEqual({ ...(await b.db.selectFrom('hosts').select(['label', 'team_vault_id']).where('id', '=', uuid(2)).executeTakeFirst()) }, { label: 'B offline edit', team_vault_id: null });
     const after = await syncHub(a.db, a.crypto, id);
     assert.deepEqual(after.issues, []);
     assert.equal((await hostRow(a, 1))!.port, 2222);
@@ -140,6 +154,11 @@ test('team server: hub refuses writes it should not accept', async () => {
     await assert.rejects(hubRequest(ep, 'GET', '/v1/sync', { auth: { device: cfg.device, sign: newSigningKey() } }), /team:unknown-device/);
     await assert.rejects(hubRequest(ep, 'GET', '/v1/sync'), /team:clock/, 'unsigned request');
     await assert.rejects(hubRequest({ ...ep, fp: 'A'.repeat(43) }, 'GET', '/v1/info'), /team:wrong-server/);
+
+    // Join requests: few per address, so one machine cannot fill the queue.
+    const ask = () => { const k = newSigningKey(); return hubRequest(ep, 'POST', '/v1/join', { body: { device: randomUUID(), name: 'x', sign: k.pub, box: k.pub } }); };
+    for (let i = 0; i < 3; i += 1) await ask();
+    await assert.rejects(ask(), /team:too-many-requests/);
   } finally {
     hub.stop();
   }

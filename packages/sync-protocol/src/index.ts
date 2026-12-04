@@ -34,6 +34,10 @@ export const MAX_ITEM_DATA = 512 * 1024; // base64url of one sealed item
 export const MAX_MEMBERS = 200;
 export const MAX_PENDING = 20;
 export const MAX_ITEMS = 5000;
+/** All stored items together: a key rotation re-uploads them in one request (hub limit 64 MiB). */
+export const MAX_TEAM_BYTES = 48 * 1024 * 1024;
+export const PENDING_TTL_MS = 60 * 60_000;
+export const MAX_PENDING_PER_ADDRESS = 3;
 export const AUTH_WINDOW_MS = 5 * 60_000;
 export const AUTH_HEADERS = { device: 'x-ownshell-device', time: 'x-ownshell-time', sig: 'x-ownshell-sig' } as const;
 
@@ -358,6 +362,7 @@ export const syncResponseSchema = z.object({
 export type SyncResponse = z.infer<typeof syncResponseSchema>;
 
 export const statusResponseSchema = z.object({ status: z.enum(['pending', 'member', 'unknown']) });
+export const policyResponseSchema = z.object({ policy: signedPolicySchema });
 
 export const claimBodySchema = z.object({ policy: signedPolicySchema });
 export const policyBodySchema = z.object({

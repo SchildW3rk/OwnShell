@@ -25,6 +25,7 @@ The log shows a **setup code**, for example `Setup code: 05SD-PNK5-YZFZ-X57E`. I
 - Its data lives in the Docker volume `ownshell-hub`. Back up that volume.
 - The compose file uses host networking so that OwnShell finds the server in the local network (Linux). Without it, publish port 7464 and set `HUB_ADDRESS` to the server's address; OwnShell then still finds it, or you connect by address.
 - For people outside the office network, make the server reachable over your VPN (for example WireGuard). The server itself needs no domain and no certificate from outside: OwnShell pins its self-signed certificate.
+- Do not put the server on the open internet. Anyone who reaches it can ask to join; a request expires after an hour and one address can have at most three open, but only your VPN keeps strangers out.
 
 ## Set up the team
 

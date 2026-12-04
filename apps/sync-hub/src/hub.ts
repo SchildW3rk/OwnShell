@@ -15,6 +15,9 @@ import {
   AUTH_WINDOW_MS,
   MAX_ITEMS,
   MAX_PENDING,
+  MAX_PENDING_PER_ADDRESS,
+  MAX_TEAM_BYTES,
+  PENDING_TTL_MS,
   allows,
   checkItem,
   claimBodySchema,
@@ -70,8 +73,12 @@ export function openStore(file: string) {
     PRAGMA journal_mode = WAL;
     CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS items (kind TEXT NOT NULL, id TEXT NOT NULL, rev INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY (kind, id));
-    CREATE TABLE IF NOT EXISTS requests (device TEXT PRIMARY KEY, body TEXT NOT NULL, created_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS requests (device TEXT PRIMARY KEY, body TEXT NOT NULL, created_at INTEGER NOT NULL, address TEXT NOT NULL DEFAULT '');
+    -- Removed devices may still fetch the signed member list, so they can see they were removed.
+    CREATE TABLE IF NOT EXISTS former (device TEXT PRIMARY KEY, sign TEXT NOT NULL);
   `);
+  const columns = db.prepare('PRAGMA table_info(requests)').all() as Array<{ name: string }>;
+  if (!columns.some((c) => c.name === 'address')) db.exec("ALTER TABLE requests ADD COLUMN address TEXT NOT NULL DEFAULT ''");
   const get = (key: string) => (db.prepare('SELECT value FROM meta WHERE key = ?').get(key) as { value: string } | undefined)?.value;
   const set = (key: string, value: string) => db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
   const transaction = <T>(fn: () => T): T => {
@@ -116,8 +123,8 @@ export function createHub(options: { dataDir: string; name: string; port: number
     return { ownshellHub: 1, name: options.name, claimed: !!p, org: p?.org ?? null, root: p?.root ?? null, teamName: p?.name ?? null };
   };
 
-  /** Verifies the request signature; returns the member or pending device that sent it. */
-  function authenticate(req: IncomingMessage, body: string): { device: string; member?: Member; request?: JoinRequest } {
+  /** Verifies the request signature; returns the member, pending or removed device that sent it. */
+  function authenticate(req: IncomingMessage, body: string): { device: string; member?: Member; request?: JoinRequest; former?: boolean } {
     const device = String(req.headers[AUTH_HEADERS.device] ?? '');
     const time = String(req.headers[AUTH_HEADERS.time] ?? '');
     const sig = String(req.headers[AUTH_HEADERS.sig] ?? '');
@@ -125,9 +132,10 @@ export function createHub(options: { dataDir: string; name: string; port: number
     const member = policy()?.members.find((m) => m.device === device);
     const pendingRow = member ? undefined : (db.prepare('SELECT body FROM requests WHERE device = ?').get(device) as { body: string } | undefined);
     const request = pendingRow ? (JSON.parse(pendingRow.body) as JoinRequest) : undefined;
-    const signKey = member?.sign ?? request?.sign;
+    const formerKey = member || request ? undefined : (db.prepare('SELECT sign FROM former WHERE device = ?').get(device) as { sign: string } | undefined)?.sign;
+    const signKey = member?.sign ?? request?.sign ?? formerKey;
     if (!signKey || !verifyText(signKey, requestText(req.method ?? '', req.url ?? '', time, body), sig)) throw new HttpError(401, 'unknown-device');
-    return { device, member, request };
+    return { device, member, request, former: !!formerKey };
   }
 
   function requireMember(req: IncomingMessage, body: string, need: 'read' | 'admin' = 'read'): Member {
@@ -158,7 +166,7 @@ export function createHub(options: { dataDir: string; name: string; port: number
     return {};
   }
 
-  function join(body: string) {
+  function join(body: string, address: string) {
     const p = policy();
     if (!p) throw new HttpError(409, 'not-claimed');
     const parsed = joinRequestSchema.safeParse(JSON.parse(body));
@@ -171,15 +179,18 @@ export function createHub(options: { dataDir: string; name: string; port: number
       if (known.sign !== request.sign || known.box !== request.box) throw new HttpError(409, 'device-taken');
       return { status: 'pending' };
     }
+    // Anyone who reaches the server can ask: requests expire and one address gets few slots.
+    db.prepare('DELETE FROM requests WHERE created_at < ?').run(Date.now() - PENDING_TTL_MS);
     const count = (db.prepare('SELECT COUNT(*) AS n FROM requests').get() as { n: number }).n;
-    if (count >= MAX_PENDING) throw new HttpError(429, 'too-many-requests');
-    db.prepare('INSERT INTO requests (device, body, created_at) VALUES (?, ?, ?)').run(request.device, JSON.stringify(request), Date.now());
+    const fromAddress = (db.prepare('SELECT COUNT(*) AS n FROM requests WHERE address = ?').get(address) as { n: number }).n;
+    if (count >= MAX_PENDING || fromAddress >= MAX_PENDING_PER_ADDRESS) throw new HttpError(429, 'too-many-requests');
+    db.prepare('INSERT INTO requests (device, body, created_at, address) VALUES (?, ?, ?, ?)').run(request.device, JSON.stringify(request), Date.now(), address);
     return { status: 'pending' };
   }
 
   function sync(member: Member) {
     const requests = member.permission === 'admin'
-      ? (db.prepare('SELECT body FROM requests ORDER BY created_at').all() as Array<{ body: string }>).map((r) => JSON.parse(r.body) as JoinRequest)
+      ? (db.prepare('SELECT body FROM requests WHERE created_at >= ? ORDER BY created_at').all(Date.now() - PENDING_TTL_MS) as Array<{ body: string }>).map((r) => JSON.parse(r.body) as JoinRequest)
       : [];
     const items = currentItems().map((row) => ({ ...(JSON.parse(row.body) as WireItem), rev: String(row.rev) }));
     return { policy: signedPolicy()!, items, requests };
@@ -202,6 +213,8 @@ export function createHub(options: { dataDir: string; name: string; port: number
       if ((current ? String(current.rev) : null) !== envelope.parent) throw new HttpError(409, 'conflict');
       if (!current && envelope.deleted) throw new HttpError(409, 'conflict');
       if (!current && (db.prepare('SELECT COUNT(*) AS n FROM items').get() as { n: number }).n >= MAX_ITEMS) throw new HttpError(413, 'too-many-items');
+      const stored = (db.prepare('SELECT COALESCE(SUM(LENGTH(body)), 0) AS n FROM items WHERE NOT (kind = ? AND id = ?)').get(envelope.kind, envelope.id) as { n: number }).n;
+      if (stored + body.length > MAX_TEAM_BYTES) throw new HttpError(413, 'too-large');
       const rev = nextRev();
       db.prepare('INSERT INTO items (kind, id, rev, body) VALUES (?, ?, ?, ?) ON CONFLICT(kind, id) DO UPDATE SET rev = excluded.rev, body = excluded.body')
         .run(envelope.kind, envelope.id, rev, JSON.stringify(item));
@@ -251,6 +264,9 @@ export function createHub(options: { dataDir: string; name: string; port: number
         }
       }
       store.set('policy', JSON.stringify(parsed.data.policy));
+      for (const old of current.members) {
+        if (!next.members.some((m) => m.device === old.device)) db.prepare('INSERT OR REPLACE INTO former (device, sign) VALUES (?, ?)').run(old.device, old.sign);
+      }
       for (const m of next.members) db.prepare('DELETE FROM requests WHERE device = ?').run(m.device);
       for (const device of parsed.data.reject ?? []) db.prepare('DELETE FROM requests WHERE device = ?').run(device);
       return {};
@@ -271,7 +287,12 @@ export function createHub(options: { dataDir: string; name: string; port: number
         case 'POST /v1/claim':
           return send(200, claim(req, body));
         case 'POST /v1/join':
-          return send(200, join(body));
+          return send(200, join(body, req.socket.remoteAddress ?? ''));
+        case 'GET /v1/policy': {
+          const { member, former } = authenticate(req, body);
+          if (!member && !former) throw new HttpError(403, 'not-member');
+          return send(200, { policy: signedPolicy() });
+        }
         case 'GET /v1/status': {
           const { member, request } = authenticate(req, body);
           return send(200, { status: member ? 'member' : request ? 'pending' : 'unknown' });
