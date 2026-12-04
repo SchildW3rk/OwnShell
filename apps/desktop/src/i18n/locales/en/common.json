@@ -1864,7 +1864,8 @@
       "vault": "Open vault",
       "goTo": "Go to {{name}}",
       "quickAddSsh": "New SSH host {{target}}",
-      "quickAddSftp": "New SFTP host {{target}}"
+      "quickAddSftp": "New SFTP host {{target}}",
+      "importSshConfig": "Import hosts from ~/.ssh/config"
     }
   },
   "notes": {
@@ -1898,5 +1899,35 @@
         "project": "Former project"
       }
     }
+  },
+  "sshImport": {
+    "open": "Import from ~/.ssh/config",
+    "title": "Import from ~/.ssh/config",
+    "description": "Hosts found in {{path}}. Hosts you already have are not selected.",
+    "notFound": "No SSH config found at {{path}}.",
+    "empty": "{{path}} contains no concrete hosts (wildcard entries are not imported).",
+    "loadFailed": "Could not read the SSH config",
+    "skippedBlocks": "Include and Match lines are not supported and were skipped.",
+    "via": "via {{host}}",
+    "firstHopOnly": "(first hop only)",
+    "alreadyAdded": "Already added",
+    "keysTitle": "SSH keys",
+    "keysHint": "Selected key files are copied into the encrypted vault.",
+    "defaultKeys": "Default keys (~/.ssh/id_*)",
+    "fileMissing": "file not found",
+    "keyFor": "Key for {{name}}",
+    "importFile": "Import {{name}} into the vault",
+    "useVaultKey": "Vault key: {{name}}",
+    "noKey": "No key (add a password later)",
+    "passphrase": "Key passphrase",
+    "import_one": "Import {{count}} host",
+    "import_other": "Import {{count}} hosts",
+    "done": "Imported {{hosts}} hosts and {{keys}} keys",
+    "keyErrors": "Could not import key file: {{files}}. Check the passphrase.",
+    "withoutKey_one": "{{count}} host has no key; add a password before connecting.",
+    "withoutKey_other": "{{count}} hosts have no key; add a password before connecting.",
+    "unresolvedJumps_one": "{{count}} jump host could not be matched; set it in the host settings.",
+    "unresolvedJumps_other": "{{count}} jump hosts could not be matched; set them in the host settings.",
+    "failed": "Import failed"
   }
 }

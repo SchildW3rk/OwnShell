@@ -1864,7 +1864,8 @@
       "vault": "Vault öffnen",
       "goTo": "Gehe zu {{name}}",
       "quickAddSsh": "Neuer SSH-Host {{target}}",
-      "quickAddSftp": "Neuer SFTP-Host {{target}}"
+      "quickAddSftp": "Neuer SFTP-Host {{target}}",
+      "importSshConfig": "Hosts aus ~/.ssh/config importieren"
     }
   },
   "notes": {
@@ -1898,5 +1899,35 @@
         "project": "Ehemaliges Projekt"
       }
     }
+  },
+  "sshImport": {
+    "open": "Aus ~/.ssh/config importieren",
+    "title": "Aus ~/.ssh/config importieren",
+    "description": "Gefundene Hosts in {{path}}. Bereits vorhandene Hosts sind nicht ausgewählt.",
+    "notFound": "Keine SSH-Config unter {{path}} gefunden.",
+    "empty": "{{path}} enthält keine konkreten Hosts (Platzhalter-Einträge werden nicht importiert).",
+    "loadFailed": "SSH-Config konnte nicht gelesen werden",
+    "skippedBlocks": "Include- und Match-Zeilen werden nicht unterstützt und wurden übersprungen.",
+    "via": "über {{host}}",
+    "firstHopOnly": "(nur erster Sprung)",
+    "alreadyAdded": "Schon vorhanden",
+    "keysTitle": "SSH-Schlüssel",
+    "keysHint": "Ausgewählte Schlüsseldateien werden in den verschlüsselten Vault kopiert.",
+    "defaultKeys": "Standardschlüssel (~/.ssh/id_*)",
+    "fileMissing": "Datei nicht gefunden",
+    "keyFor": "Schlüssel für {{name}}",
+    "importFile": "{{name}} in den Vault importieren",
+    "useVaultKey": "Vault-Schlüssel: {{name}}",
+    "noKey": "Kein Schlüssel (Passwort später eintragen)",
+    "passphrase": "Passphrase des Schlüssels",
+    "import_one": "{{count}} Host importieren",
+    "import_other": "{{count}} Hosts importieren",
+    "done": "{{hosts}} Hosts und {{keys}} Schlüssel importiert",
+    "keyErrors": "Schlüsseldatei konnte nicht importiert werden: {{files}}. Bitte Passphrase prüfen.",
+    "withoutKey_one": "{{count}} Host hat keinen Schlüssel; bitte vor dem Verbinden ein Passwort eintragen.",
+    "withoutKey_other": "{{count}} Hosts haben keinen Schlüssel; bitte vor dem Verbinden ein Passwort eintragen.",
+    "unresolvedJumps_one": "{{count}} Jump-Host wurde nicht gefunden; bitte in den Host-Einstellungen setzen.",
+    "unresolvedJumps_other": "{{count}} Jump-Hosts wurden nicht gefunden; bitte in den Host-Einstellungen setzen.",
+    "failed": "Import fehlgeschlagen"
   }
 }

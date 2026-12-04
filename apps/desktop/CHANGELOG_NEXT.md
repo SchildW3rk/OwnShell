@@ -4,6 +4,11 @@
 - Filter the Servers, File Transfer, Databases and Storage lists by name, hostname, user or folder. Several words narrow the list (for example `prod web`).
 - Save a filter as a view and switch to it with one click, for example "All production servers".
 
+### Import from ~/.ssh/config
+- Import hosts from your SSH config (Servers → import button, or `⌘K` → "Import hosts from ~/.ssh/config"). You see a preview and choose which hosts to add; hosts you already have are not selected.
+- HostName, User, Port, IdentityFile and ProxyJump are taken over. Key files can be copied into the encrypted vault (with their passphrase) or replaced by a key you already have in the vault.
+- `Include` and `Match` lines are not followed yet, and only the first ProxyJump hop is used.
+
 ## OwnShell 2.1
 
 ### Command palette

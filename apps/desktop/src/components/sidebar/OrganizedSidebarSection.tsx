@@ -54,6 +54,8 @@ interface OrganizedSidebarSectionProps<TItem> {
   isLoading?: boolean;
   emptyMessage?: string;
   addTitle: string;
+  /** Extra header buttons shown before "New folder". */
+  extraHeaderActions?: React.ReactNode;
   onAddItem: () => void;
   onRefreshItems?: () => void | Promise<void>;
   getItemMeta: (item: TItem) => OrganizedItemMeta;
@@ -91,6 +93,7 @@ export function OrganizedSidebarSection<TItem>({
   isLoading,
   emptyMessage,
   addTitle,
+  extraHeaderActions,
   onAddItem,
   onRefreshItems,
   getItemMeta,
@@ -241,6 +244,7 @@ export function OrganizedSidebarSection<TItem>({
 
   const headerActions = (
     <div className="flex items-center gap-1">
+      {extraHeaderActions}
       <Button
         type="button"
         variant="ghost"

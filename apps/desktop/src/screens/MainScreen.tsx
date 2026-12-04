@@ -33,6 +33,10 @@ import {
 import type { QuickAccessFavorite } from '../../electron/preload/quick-access';
 import { parseQuickAddHost, type QuickAddHost } from '../lib/command-palette';
 import { NoteDialogHost } from '../features/operational-notes/NoteDialog';
+import {
+  SshConfigImportDialogHost,
+  useSshImportStore,
+} from '../features/servers/SshConfigImportDialog';
 import { useNoteStore } from '../features/operational-notes/useNoteStore';
 
 const MainDialogs = React.lazy(() =>
@@ -44,12 +48,7 @@ export const MainScreen: React.FC = () => {
   const queryClient = useQueryClient();
 
   const { hosts, loadHosts, deleteHost, isLoading: isLoadingHosts } = useHostStore();
-  const {
-    sessions,
-    createSession,
-    createLocalSession,
-    setActiveSession,
-  } = useTerminalStore(
+  const { sessions, createSession, createLocalSession, setActiveSession } = useTerminalStore(
     useShallow((state) => ({
       sessions: state.sessions,
       createSession: state.createSession,
@@ -87,9 +86,7 @@ export const MainScreen: React.FC = () => {
   const [editingHost, setEditingHost] = useState<HostsTable | undefined>();
   const [defaultConnectionType, setDefaultConnectionType] = useState<'ssh' | 'sftp_only'>('ssh');
   const [hostPrefill, setHostPrefill] = useState<QuickAddHost | undefined>();
-  const [editingS3Connection, setEditingS3Connection] = useState<
-    EditingS3Connection | undefined
-  >();
+  const [editingS3Connection, setEditingS3Connection] = useState<EditingS3Connection | undefined>();
 
   // Delete confirmation states
   const [deleteHostConfirm, setDeleteHostConfirm] = useState<HostsTable | null>(null);
@@ -413,7 +410,11 @@ export const MainScreen: React.FC = () => {
     setIsPaletteOpen(true);
   }, []);
   const noteOpen = useNoteStore((state) => state.target !== null);
-  useCommandPaletteShortcut(!hasOpenDialog && !isPaletteOpen && !noteOpen, openPalette);
+  const sshImportOpen = useSshImportStore((state) => state.isOpen);
+  useCommandPaletteShortcut(
+    !hasOpenDialog && !isPaletteOpen && !noteOpen && !sshImportOpen,
+    openPalette
+  );
 
   // Global shortcut (⌥Space) and menu bar: main shows the window, we open what was asked for.
   const quickAccessRef = useRef({
@@ -477,6 +478,9 @@ export const MainScreen: React.FC = () => {
     return [
       action('local-terminal', t('commandPalette.actions.localTerminal'), handleLocalTerminalOpen),
       action('new-host', t('commandPalette.actions.newHost'), () => handleAddHost('ssh')),
+      action('import-ssh-config', t('commandPalette.actions.importSshConfig'), () =>
+        useSshImportStore.getState().open()
+      ),
       action('new-database', t('commandPalette.actions.newDatabase'), () => setIsDBModalOpen(true)),
       action('new-storage', t('commandPalette.actions.newStorage'), () => setIsS3ModalOpen(true)),
       action('new-api-request', t('commandPalette.actions.newApiRequest'), () =>
@@ -708,6 +712,7 @@ export const MainScreen: React.FC = () => {
       )}
 
       <NoteDialogHost />
+      <SshConfigImportDialogHost />
 
       <UpdateNotification suppress={showSettings || showVault} />
     </div>

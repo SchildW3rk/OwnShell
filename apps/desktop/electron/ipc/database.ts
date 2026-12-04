@@ -21,6 +21,7 @@ import { registerSidebarFolderHandlers } from './database/sidebar-folders';
 import { registerSnippetHandlers } from './database/snippets';
 import { registerTunnelHandlers } from './database/tunnels';
 import { registerProjectHandlers } from './database/projects';
+import { setupSshConfigHandlers } from './ssh-config';
 
 export function setupDatabaseHandlers(db: Kysely<Database>) {
   const hostQueries = new HostQueries(db);
@@ -38,6 +39,7 @@ export function setupDatabaseHandlers(db: Kysely<Database>) {
   registerTunnelHandlers(db);
   registerSnippetHandlers(db);
   registerProjectHandlers(projectQueries);
+  setupSshConfigHandlers(hostQueries, keyQueries);
 
   logger.info('Database IPC handlers setup complete');
 }

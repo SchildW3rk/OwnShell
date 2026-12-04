@@ -1,8 +1,11 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import { FileInput } from 'lucide-react';
+import { Button } from '@ownshell/ui';
 
 import { HostItem } from '../../components/HostItem';
 import { useNoteStore } from '../operational-notes/useNoteStore';
+import { useSshImportStore } from './SshConfigImportDialog';
 import { OrganizedSidebarSection } from '../../components/sidebar/OrganizedSidebarSection';
 import type { HostsTable, TerminalSession, WorkspacePane } from '../../screens/main-screen/types';
 
@@ -49,6 +52,19 @@ export const ServersSidebarSection: React.FC<ServersSidebarSectionProps> = ({
       emptyMessage={t('sidebar.noHosts')}
       addTitle={t('sidebar.addHost', 'New host')}
       onAddItem={() => onAddHost('ssh')}
+      extraHeaderActions={
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => useSshImportStore.getState().open()}
+          className="no-drag h-6 w-6 p-0 text-shell-panel-muted hover:text-shell-panel-foreground"
+          title={t('sshImport.open')}
+          aria-label={t('sshImport.open')}
+        >
+          <FileInput className="w-3.5 h-3.5" />
+        </Button>
+      }
       onUpdateItemOrganization={onUpdateHostOrganization}
       getItemMeta={(host) => ({
         id: host.id,
