@@ -21,7 +21,6 @@ export function createCryptoApi(ipcRenderer: IpcRenderer) {
     lock: () => ipcRenderer.invoke('crypto:lock'),
     isUnlocked: () => ipcRenderer.invoke('crypto:is-unlocked'),
     encryptData: (plaintext: string) => ipcRenderer.invoke('crypto:encrypt-data', plaintext),
-    decryptData: (encrypted: string) => ipcRenderer.invoke('crypto:decrypt-data', encrypted),
     resetWithRecovery: (recoveryKey: string, newPassword: string) =>
       ipcRenderer.invoke('crypto:reset-with-recovery', recoveryKey, newPassword) as Promise<{
         success: boolean;

@@ -15,7 +15,7 @@ import {
 import { formatBytes } from './format';
 import { SQLFilterTransform, sqlRestoreError } from './sql-filter';
 import { checkLocalTools } from './tool-checker';
-import type { DumpCommandOptions, ProgressCallback } from './types';
+import { ClientOutputError, type DumpCommandOptions, type ProgressCallback } from './types';
 
 export async function exportLocal(
   config: DumpConfig,
@@ -72,7 +72,7 @@ export async function exportLocal(
       child.on('close', async (code) => {
         if (code !== 0) {
           writeStream.destroy();
-          reject(new Error(stderr || `Export failed with exit code ${code}`));
+          reject(new ClientOutputError(stderr || `Export failed with exit code ${code}`, `Export failed with exit code ${code}`));
           return;
         }
 
@@ -114,7 +114,7 @@ export async function importLocal(
 
   const ca = await writeToolFiles(config);
   try {
-    const { command, args } = buildLocalRestoreCommand(config, ca.caPath, ca.mongoConfigPath);
+    const { command, args, env } = buildLocalRestoreCommand(config, ca.caPath, ca.mongoConfigPath);
     // args can hold MYSQL_PWD=… for docker exec
     logger.debug('Local import command', { command, argCount: args.length });
 
@@ -149,7 +149,7 @@ export async function importLocal(
       });
 
       const child = spawn(command, args, {
-        env: buildEnvVars(config, ca.caPath),
+        env: { ...buildEnvVars(config, ca.caPath), ...env },
         stdio: ['pipe', 'pipe', 'pipe'],
       });
 

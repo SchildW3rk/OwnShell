@@ -3,14 +3,16 @@
 Security release. An independent review found 21 issues; this release addresses them, and the fixes were reviewed again independently. The limits that remain are listed on the Security page. Details: [Security](https://ownshell.app/docs/advanced/security).
 
 ### Database imports
-- Importing a `.sql` file can no longer run commands on your Mac, in a container or on the server you restore to. PostgreSQL, MySQL and MariaDB dumps are checked before anything is changed; files with client commands (`\!`, `system`, `\copy … program`, `\i` and similar) or `COPY … PROGRAM` are refused with the line number. Normal `pg_dump` and `mysqldump` files import as before. Lines longer than 128 MB are refused.
+- Importing a `.sql` file can no longer use client commands to run programs on your Mac, in a container or on the server you restore to. PostgreSQL, MySQL and MariaDB dumps are checked before anything is changed; files with client commands (`\!`, `system`, `\copy … program`, `\i` and similar) or `COPY … PROGRAM` are refused with the line number. Normal `pg_dump` and `mysqldump` files import as before. Lines longer than 128 MB are refused.
 - An import still runs SQL with the rights of the database user you connect as. Only import dumps from sources you trust.
-- PostgreSQL and MySQL imports now stop at the first SQL error and show it, with a note that the statements before it were already applied, instead of reporting success with partial data. Dumps made on another server may need `pg_dump --no-owner --no-acl` if they grant rights to roles that do not exist here (ownership lines are skipped automatically).
+- PostgreSQL and MySQL imports now stop at the first SQL error and show it, with a note that the statements before it may already have been applied, instead of reporting success with partial data. Dumps made on another server may need `pg_dump --no-owner --no-acl` if they grant rights to roles that do not exist here (ownership lines are skipped automatically).
 - Strings with a backslash right before a quote (`'…\'…'`) can be read in two ways. In `pg_dump` files (default COPY format or `--inserts`) OwnShell fixes the reading so they import normally; in other files, and with `--rows-per-insert`, they are refused.
 - Dumps that switch the client to an encoding such as SJIS, BIG5 or GBK are refused: in those encodings psql can read a quote differently than the check does. UTF8 and single-byte encodings such as LATIN1 import normally.
 - MySQL dumps with a column named `sql_mode` import normally.
 - SQLite dumps with `PRAGMA writable_schema` (the `sqlite3` tool writes it for full-text search tables) are refused, with a message that says why.
-- MySQL and MariaDB imports ignore client option files (`~/.my.cnf`), so they cannot switch the safety options off.
+- MySQL and MariaDB imports ignore client option files (`~/.my.cnf`, `~/.mylogin.cnf`), so they cannot switch the safety options off.
+- Imports and exports always use the open connection's own profile, and stop if that profile changes or the connection becomes read-only.
+- “Clear before import” for MySQL and MariaDB works with any table name (spaces, backticks, accents) and stops the import if clearing fails. PostgreSQL clears only tables in the `public` schema.
 - The file is checked and imported from a private copy, so changing it during the import has no effect.
 - SQLite imports check exactly the text SQLite runs (a hidden byte-order mark could slip `ATTACH` through).
 - MongoDB backups and restores no longer put the password in the process list (needs MongoDB Database Tools 100.3 or newer when a password is set). The MongoDB shell (`mongosh`) now asks for the password itself instead of receiving it on the command line.
@@ -28,7 +30,7 @@ Security release. An independent review found 21 issues; this release addresses 
 - Your master password is now protected with scrypt at a much higher cost. Existing vaults are upgraded automatically the next time you unlock; unlocking takes a little longer (about 0.3 s on an Apple silicon Mac). After the upgrade, 2.2.0 can no longer open the vault, and 2.2.0 cannot import backups made with 2.2.1.
 - The vault file is readable only by your user account, and SQLite overwrites deleted secrets in the database file.
 - Backup files larger than 64 MB or that unpack to more than 256 MB are refused instead of crashing the app.
-- Restoring a backup stores database passwords encrypted, as a normal save does. A MongoDB connection string with several hosts no longer keeps its password in plain text. Connection strings saved by older versions are cleaned up when you unlock: the password moves to the encrypted field, and the app window never receives passwords from connection strings.
+- Restoring a backup stores database passwords encrypted, as a normal save does. A MongoDB connection string with several hosts no longer keeps its password in plain text. Connection strings saved by older versions are cleaned up when you unlock: the password moves to the encrypted field, and the app window never receives database passwords.
 - MongoDB connection strings with secret options (`proxyPassword`, `tlsCertificateKeyFilePassword`, `AWS_SESSION_TOKEN`) can no longer be saved. If you saved one before, OwnShell removes the option when you unlock and tells you which profiles were affected.
 
 ### Saved credentials
@@ -37,7 +39,8 @@ Security release. An independent review found 21 issues; this release addresses 
 - “Copy as curl” uses placeholders instead of your saved secrets.
 - Host passwords are no longer handed to the app window; they stay in the background process and are used only to connect.
 - Testing S3 and MongoDB connections needs an unlocked app. Cloud metadata addresses are always blocked. The first time a saved connection reaches a private or local address (for example MinIO on your network), OwnShell asks you; plain HTTP works only for such saved connections. The answer is tied to the addresses the name resolved to; if they change, OwnShell asks again.
-- SFTP transfers only read and write local files and folders you picked in a dialog or dragged into the window.
+- SFTP transfers only read and write local files and folders you picked in a dialog or dragged into the window. Transfers still queued after a restart pause and ask you to pick the files again.
+- MongoDB connections get the same checks as connection tests: the app must be unlocked, cloud metadata addresses are blocked (also for replica-set members), and private, local or SSH-tunnelled servers need a confirmation once per app start.
 - Security dialogs from the background process (server key, private addresses, secret variables) use your system language when you have not chosen one.
 - Locking clears cached S3 connections, stops pending OAuth sign-ins and clears loaded data from the window; views reload after unlocking. Open terminals and connections stay open.
 

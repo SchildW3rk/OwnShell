@@ -11,7 +11,7 @@ import {
 } from './command-builders';
 import { formatBytes } from './format';
 import { SQLFilterTransform, sqlRestoreError } from './sql-filter';
-import type { DumpCommandOptions, ProgressCallback } from './types';
+import { ClientOutputError, type DumpCommandOptions, type ProgressCallback } from './types';
 
 export async function exportViaSSH(
   config: DBConnectionConfig,
@@ -49,7 +49,10 @@ export async function exportViaSSH(
   );
 
   if (result.exitCode !== 0) {
-    throw new Error(result.stderr || `Export failed with exit code ${result.exitCode}`);
+    throw new ClientOutputError(
+      result.stderr || `Export failed with exit code ${result.exitCode}`,
+      `Export failed with exit code ${result.exitCode}`
+    );
   }
 
   const stats = await fs.promises.stat(outputPath);

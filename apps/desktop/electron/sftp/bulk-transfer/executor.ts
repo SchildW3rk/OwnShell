@@ -1,7 +1,36 @@
-import type { ISSHSFTP, TransferQueueTable } from '@ownshell/core';
-import * as fs from 'fs';
+import type { ISSHSFTP, SFTPTransferProgress, TransferQueueTable } from '@ownshell/core';
 import * as path from 'path';
-import { resolveLocalTransferPath, type LocalTransferGrant } from './local-grants';
+import { SSH2SFTP } from '../../ssh/ssh2-sftp';
+import { withLocalDownload, withLocalUpload, type LocalTransferGrant } from './local-grants';
+
+type OnProgress = (progress: SFTPTransferProgress) => void;
+
+function fileHandleClient(sftp: ISSHSFTP): SSH2SFTP {
+  if (!(sftp instanceof SSH2SFTP)) throw new Error('SFTP file handles are not supported');
+  return sftp;
+}
+
+export async function uploadGrantedFile(
+  sftp: ISSHSFTP, localPath: string, remotePath: string, grant: LocalTransferGrant, onProgress: OnProgress,
+  signal?: AbortSignal
+): Promise<void> {
+  const client = fileHandleClient(sftp);
+  await withLocalUpload(grant, localPath, async (file) => {
+    signal?.throwIfAborted();
+    await client.uploadFile(file, remotePath, onProgress);
+  });
+}
+
+export async function downloadGrantedFile(
+  sftp: ISSHSFTP, localPath: string, remotePath: string, grant: LocalTransferGrant, onProgress: OnProgress,
+  signal?: AbortSignal
+): Promise<void> {
+  const client = fileHandleClient(sftp);
+  await withLocalDownload(grant, localPath, async (file) => {
+    signal?.throwIfAborted();
+    await client.downloadFile(remotePath, file, onProgress);
+  }, signal);
+}
 
 export async function executeUpload(
   transfer: TransferQueueTable,
@@ -17,15 +46,11 @@ export async function executeUpload(
     // Directory might already exist.
   }
 
-  const localPath = await resolveLocalTransferPath(grant, transfer.local_path);
   signal.throwIfAborted();
-  await sftp.uploadFile(localPath, transfer.remote_path, (progress) => {
-    if (signal.aborted) {
-      throw new Error('Transfer aborted');
-    }
-
+  await uploadGrantedFile(sftp, transfer.local_path, transfer.remote_path, grant, (progress) => {
+    signal.throwIfAborted();
     onProgress(progress.transferred, progress.percentage, progress.total);
-  });
+  }, signal);
 }
 
 export async function executeDownload(
@@ -35,16 +60,9 @@ export async function executeDownload(
   onProgress: (transferred: number, percentage: number, total: number) => void,
   grant: LocalTransferGrant
 ): Promise<void> {
-  const localPath = await resolveLocalTransferPath(grant, transfer.local_path);
   signal.throwIfAborted();
-  await fs.promises.mkdir(path.dirname(localPath), { recursive: true });
-  await resolveLocalTransferPath(grant, transfer.local_path);
-  signal.throwIfAborted();
-  await sftp.downloadFile(transfer.remote_path, localPath, (progress) => {
-    if (signal.aborted) {
-      throw new Error('Transfer aborted');
-    }
-
+  await downloadGrantedFile(sftp, transfer.local_path, transfer.remote_path, grant, (progress) => {
+    signal.throwIfAborted();
     onProgress(progress.transferred, progress.percentage, progress.total);
-  });
+  }, signal);
 }

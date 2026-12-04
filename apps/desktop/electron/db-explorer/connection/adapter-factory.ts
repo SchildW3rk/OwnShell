@@ -10,6 +10,7 @@ import {
 } from '../adapters';
 import { logger } from '../../logger';
 import { buildTlsOptions, type DbSslMode } from './tls-options';
+import type { MongoDestinationGuard } from '../adapters/mongodb-adapter-types';
 import type { AnyAdapter } from './types';
 
 export function createSQLiteAdapter(config: DBConnectionConfig, connectionId: string): SQLiteAdapter {
@@ -33,7 +34,11 @@ export function createSQLiteAdapter(config: DBConnectionConfig, connectionId: st
 }
 
 /** Stored connection config plus the decrypted SSL settings (see tls-options.ts). */
-export type NetworkAdapterConfig = DBConnectionConfig & { sslMode?: DbSslMode; sslCa?: string };
+export type NetworkAdapterConfig = DBConnectionConfig & {
+  sslMode?: DbSslMode;
+  sslCa?: string;
+  mongoDestinationGuard?: MongoDestinationGuard;
+};
 
 export function createNetworkAdapter(
   config: NetworkAdapterConfig,
@@ -70,9 +75,11 @@ export function createNetworkAdapter(
       database: config.database,
       authDatabase: (config as any).authDatabase || 'admin',
       replicaSet: (config as any).replicaSet,
-      directConnection: (config as any).directConnection,
+      // A tunnel reaches one server: members the driver discovers would be dialed directly.
+      directConnection: config.connectionMode === 'ssh' || tunneled ? true : (config as any).directConnection,
       readPreference: (config as any).readPreference,
       tls,
+      destinationGuard: config.mongoDestinationGuard,
     });
   }
 

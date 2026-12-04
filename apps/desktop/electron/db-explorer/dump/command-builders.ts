@@ -99,7 +99,7 @@ export function strictPipe(left: string, right: string): string {
  * file could hide a backslash or quote inside a multibyte character), so it reads the dump the
  * way the filter does. --skip-force: the client stops at the first SQL error.
  */
-const MYSQL_CLIENT_LOCKDOWN = [
+export const MYSQL_CLIENT_LOCKDOWN = [
   '--loose-sandbox',
   '--loose-system-command=0',
   '--local-infile=0',
@@ -114,6 +114,16 @@ const MYSQL_CLIENT_LOCKDOWN = [
  * the client needs (host, port, user, TLS, CA) is passed explicitly; the password comes from MYSQL_PWD.
  */
 export const MYSQL_NO_DEFAULTS = '--no-defaults';
+
+/**
+ * Oracle MySQL clients read ~/.mylogin.cnf (mysql_config_editor) even with --no-defaults, and its
+ * password beats MYSQL_PWD; --no-login-paths only exists from 8.0.36. Pointing the login file at
+ * /dev/null works on every version; MariaDB clients ignore the variable.
+ */
+// shortcut: a local Windows client gets \dev\null on the current drive (normally missing), untested there.
+export const MYSQL_NO_LOGIN_FILE = { MYSQL_TEST_LOGIN_FILE: '/dev/null' };
+/** The same as a shell prefix for commands that run in sh (SSH, Docker, clear). */
+export const MYSQL_NO_LOGIN_FILE_SHELL = 'MYSQL_TEST_LOGIN_FILE=/dev/null';
 
 /**
  * psql restores stop at the first error (ON_ERROR_STOP=1): the target may just have been cleared,
@@ -296,7 +306,7 @@ export function buildRestoreCommand(config: DumpConfig, port: number, compressed
     }
 
     case 'mysql': {
-      dbCmd = `mysql ${MYSQL_NO_DEFAULTS} --protocol=TCP ${MYSQL_CLIENT_LOCKDOWN.join(' ')}${tls.args} -h ${host} -P ${shellQuote(port)} -u ${shellQuote(username || 'root')} ${shellQuote(database || 'mysql')}`;
+      dbCmd = `${MYSQL_NO_LOGIN_FILE_SHELL} mysql ${MYSQL_NO_DEFAULTS} --protocol=TCP ${MYSQL_CLIENT_LOCKDOWN.join(' ')}${tls.args} -h ${host} -P ${shellQuote(port)} -u ${shellQuote(username || 'root')} ${shellQuote(database || 'mysql')}`;
       break;
     }
 
@@ -423,6 +433,8 @@ export function buildLocalRestoreCommand(
 ): {
   command: string;
   args: string[];
+  /** Extra environment for the tool (a container gets it via docker exec -e). */
+  env: Record<string, string>;
 } {
   const { type, host, port, database, username, password, executionMode, dockerContainer } = config;
   const effectiveHost = executionMode === 'docker' ? '127.0.0.1' : host || 'localhost';
@@ -474,11 +486,15 @@ export function buildLocalRestoreCommand(
       throw new Error(`Unsupported database type for local import: ${type}`);
   }
 
+  const env: Record<string, string> = type === 'mysql' ? { ...MYSQL_NO_LOGIN_FILE } : {};
   if (executionMode === 'docker' && dockerContainer) {
-    return wrapWithDockerExec(dockerContainer, type, password, baseCommand, baseArgs);
+    const docker = wrapWithDockerExec(dockerContainer, type, password, baseCommand, baseArgs);
+    // Name only, like the password: docker copies the value from our env.
+    for (const name of Object.keys(env)) docker.args.splice(2, 0, '-e', name);
+    return { ...docker, env };
   }
 
-  return { command: baseCommand, args: baseArgs };
+  return { command: baseCommand, args: baseArgs, env };
 }
 
 export function wrapWithDockerExec(

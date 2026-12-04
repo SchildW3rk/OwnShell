@@ -5,6 +5,7 @@
  * Uses the official MongoDB Node.js driver.
  */
 
+import { isIP } from 'node:net';
 import { BSON, MongoClient, Db, Collection, ObjectId, Document, Filter } from 'mongodb';
 import {
   CreateDatabaseUserOptions,
@@ -124,9 +125,11 @@ export class MongoDBAdapter implements IMongoDBAdapter {
     try {
       const uri = this.buildConnectionUri();
       const tls = this.config.tls;
-      this.client = new MongoClient(uri, {
+      const guard = this.config.destinationGuard;
+      const client = new MongoClient(uri, {
         serverSelectionTimeoutMS: 10000,
         connectTimeoutMS: 10000,
+        ...(guard ? { lookup: guard.lookup } : {}),
         ...(tls
           ? {
               tls: true,
@@ -137,9 +140,24 @@ export class MongoDBAdapter implements IMongoDBAdapter {
             }
           : {}),
       });
+      this.client = client;
+      let refused = false;
+      // shortcut: the driver dials an IP literal without lookup, so a refused member found later
+      // closes the client; its first hello may already be on the way. Upgrade to a validating
+      // SOCKS5 proxy (proxyHost) if that must be strict.
+      if (guard) {
+        client.on('serverOpening', ({ address }) => {
+          const host = address.replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+          if (refused || !isIP(host) || guard.allowsAddress(host)) return;
+          refused = true;
+          this.connected = false;
+          void client.close().catch(() => undefined);
+        });
+      }
 
-      await this.client.connect();
-      this.db = this.client.db(this.config.database);
+      await client.connect();
+      if (refused) throw new Error('Invalid MongoDB destination');
+      this.db = client.db(this.config.database);
       this.connected = true;
     } catch (error) {
       this.connected = false;

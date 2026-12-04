@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { execFileSync } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { __testIpcMainHandlers } from 'electron';
 import { shellJoin, shellQuote, shellQuotePath } from '../electron/utils/shell-quote';
 import {
@@ -724,8 +728,17 @@ function testClearDatabaseCommandQuoting() {
   });
 
   assert.ok(mysqlCommand);
-  assert.ok(mysqlCommand.includes("-u 'root; touch /tmp/root'"));
-  assert.ok(mysqlCommand.includes("'appdb'\\''; SELECT '\\''x'"));
+  // The clear runs nested in sh -c: check the arguments the client really gets.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ownshell-quote-'));
+  try {
+    fs.writeFileSync(`${dir}/mysql`, '#!/bin/sh\nfor a; do printf "%s\\n" "$a"; done >> "$D/args"; cat >/dev/null\n', { mode: 0o755 });
+    execFileSync('/bin/sh', ['-c', mysqlCommand], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, D: dir } });
+    const args = fs.readFileSync(`${dir}/args`, 'utf8').split('\n');
+    assert.equal(args.filter((a) => a === 'root; touch /tmp/root').length, 2);
+    assert.equal(args.filter((a) => a === "appdb'; SELECT 'x").length, 2);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 function testSafeIpcPayloadValidation() {

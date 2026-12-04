@@ -19,7 +19,7 @@ const cfg = (over: Partial<DumpConfig>): DumpConfig =>
 test('SSH dump targets the configured database host, not the SSH server loopback', () => {
   assert.match(buildDumpCommand(cfg({}), 5432, {}), /pg_dump -h 'db\.internal'/);
   assert.match(buildDumpCommand(cfg({ type: 'mysql' }), 3306, {}), /mysqldump --protocol=TCP -h 'db\.internal'/);
-  assert.match(buildClearCommand({ ...cfg({}), port: 5432, mode: 'truncate' }) ?? '', /psql -q -h 'db\.internal'/);
+  assert.match(buildClearCommand({ ...cfg({}), port: 5432, mode: 'truncate' }) ?? '', /psql -X -q -v ON_ERROR_STOP=1 -h 'db\.internal'/);
   // Docker mode runs inside the container and keeps its loopback.
   assert.match(buildDumpCommand(cfg({ executionMode: 'docker', dockerContainer: 'pg' }), 5432, {}), /-h '\\''127\.0\.0\.1'/);
 });
@@ -52,7 +52,7 @@ test('mysql flags work for MySQL and MariaDB clients', () => {
   assert.match(noVerify, /mysqldump --protocol=TCP '--loose-ssl-mode=REQUIRED' '--loose-ssl' '--loose-skip-ssl-verify-server-cert' -h/);
   const clear = buildClearCommand({ ...cfg({ type: 'mysql', sslMode: 'require', sslCa: PEM }), port: 3306, mode: 'drop' }) ?? '';
   assert.match(clear, /^sh -c /);
-  assert.equal((clear.match(/--ssl-ca="\$ca"/g) ?? []).length, 3);
+  assert.equal((clear.match(/--ssl-ca="\$ca"/g) ?? []).length, 2);
 });
 
 test('the CA wrapper is valid sh, writes the PEM byte for byte and removes the file', () => {
@@ -145,7 +145,7 @@ test('MySQL tools always use TCP so localhost cannot fall back to an unencrypted
   assert.match(buildRestoreCommand(my, 3307, true), /mysql --no-defaults --protocol=TCP /);
   assert.deepEqual(buildLocalRestoreCommand(my, '/tmp/ca.pem').args.slice(0, 2), ['--no-defaults', '--protocol=TCP']);
   const clear = buildClearCommand({ ...my, port: 3307, mode: 'drop' }) ?? '';
-  assert.equal((clear.match(/mysql --no-defaults --protocol=TCP /g) ?? []).length, 3);
+  assert.equal((clear.match(/MYSQL_TEST_LOGIN_FILE=\/dev\/null mysql --no-defaults --protocol=TCP /g) ?? []).length, 2);
 });
 
 test('local runner logs no raw arguments (docker exec carries MYSQL_PWD=…)', () => {

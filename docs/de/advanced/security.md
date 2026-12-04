@@ -10,7 +10,7 @@ Bitte melde Sicherheitsprobleme vertraulich über GitHub: Öffne das [OwnShell-R
 
 - **Verschlüsselung:** Gespeicherte Passwörter, Schlüssel, Tokens und Zertifikate werden mit AES-256-GCM verschlüsselt, bevor sie auf die Festplatte kommen.
 - **Master-Passwort:** Der Schlüssel ist über scrypt (N = 2¹⁷, r = 8, p = 1) mit deinem Master-Passwort geschützt. Das macht es langsam und teuer, das Passwort aus einer kopierten Vault-Datei zu erraten. Vaults aus 2.2.0 oder älter werden beim nächsten Entsperren automatisch umgestellt.
-- **Dateizugriff:** Unter macOS und Linux kann nur dein Benutzerkonto die Vault-Datei (`ownshell.db`), ihre Journal-Dateien und exportierte Backups lesen (Rechte 0600, Datenordner 0700); OwnShell setzt die Rechte bei jedem Start. Unter Windows schützen die Rechte deines Benutzerprofils. SQLite überschreibt gelöschte Werte in der Datenbankdatei. Eine Garantie ist das nicht: Journal-Dateien, SSD-Wear-Leveling und ältere Kopien (etwa Time Machine) können sie noch enthalten.
+- **Dateizugriff:** Unter macOS und Linux kann nur dein Benutzerkonto die Vault-Datei (`ownshell.db`), ihre Journal-Dateien und exportierte Backups lesen (Rechte 0600, Datenordner 0700); OwnShell setzt die Rechte bei jedem Start; erlaubt ein Dateisystem das nicht, protokolliert OwnShell das und startet trotzdem. Unter Windows schützen die Rechte deines Benutzerprofils. SQLite überschreibt gelöschte Werte in der Datenbankdatei. Eine Garantie ist das nicht: Journal-Dateien, SSD-Wear-Leveling und ältere Kopien (etwa Time Machine) können sie noch enthalten.
 - **Sperren:** Beim Sperren schließt OwnShell zwischengespeicherte S3-Verbindungen, bricht laufende OAuth-Anmeldungen ab, und das Fenster vergisst die geladenen Daten. Offene Terminals und Verbindungen bleiben offen, bis du sie schließt. Host-Passwörter erreichen nie das App-Fenster; der Hintergrundprozess liest sie nur zum Verbinden.
 - **Backups:** verschlüsselt mit AES-256-GCM, der Schlüssel kommt aus dem Backup-Passwort (scrypt, gleiche Stärke). Dateien über 64 MB oder solche, die entpackt mehr als 256 MB ergeben, werden abgelehnt.
 
@@ -38,9 +38,9 @@ Bitte melde Sicherheitsprobleme vertraulich über GitHub: Öffne das [OwnShell-R
 
 SFTP-Übertragungen lesen und schreiben nur lokale Dateien und Ordner, die du in einem Dateidialog gewählt oder ins Fenster gezogen hast.
 
-## Verbindungstests
+## Verbindungen und Verbindungstests
 
-S3- und MongoDB-Verbindungen lassen sich nur bei entsperrter App testen, und Fehlermeldungen verraten nichts über andere Rechner. Cloud-Metadaten-Adressen (`169.254.169.254` und ähnliche) sind für S3-Verbindungen und direkte MongoDB-Verbindungen gesperrt. Bevor eine gespeicherte Verbindung zum ersten Mal eine private oder lokale Adresse erreicht (etwa MinIO im eigenen Netz), fragt OwnShell nach; die Antwort gilt, bis sich die Adresse ändert. Neue S3-Endpunkte brauchen HTTPS; einfaches HTTP geht nur für gespeicherte Verbindungen zu privaten Adressen.
+S3- und MongoDB-Verbindungen lassen sich nur bei entsperrter App testen, und Fehlermeldungen verraten nichts über andere Rechner. Cloud-Metadaten-Adressen (`169.254.169.254` und ähnliche) sind für S3 und MongoDB gesperrt, auch für Replica-Set-Mitglieder, die der Treiber über ihren Namen findet. Bevor MongoDB eine private oder lokale Adresse oder einen Server durch einen SSH-Tunnel erreicht, fragt OwnShell einmal pro App-Start. Bevor eine gespeicherte Verbindung zum ersten Mal eine private oder lokale Adresse erreicht (etwa MinIO im eigenen Netz), fragt OwnShell nach; die Antwort gilt, bis sich die Adresse ändert. Neue S3-Endpunkte brauchen HTTPS; einfaches HTTP geht nur für gespeicherte Verbindungen zu privaten Adressen.
 
 ## Was OwnShell nicht tut
 

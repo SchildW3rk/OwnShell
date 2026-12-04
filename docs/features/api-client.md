@@ -129,7 +129,7 @@ The **Settings** section applies to the current request:
 ### curl
 
 - **Import curl** from the sidebar, or paste a command starting with `curl ` into the URL field. Supported options include `-X`, `-H`, `-A`, `-e`, `-b`, `-u`, `--oauth2-bearer`, `-d`/`--data*`, `--json`, `-F`, `--form-string`, `-G`, `-I`, `-k`, `-L`, `-m` and `--url`. Ignored options are listed after import.
-- **Copy as curl (variables as placeholders)** keeps secrets and credential headers as `{{…}}`. **Copy as curl (variables resolved)** inserts real values after a confirmation. OAuth tokens are always exported as `{{oauthAccessToken}}`.
+- **Copy as curl (variables as placeholders)** keeps secrets and credential headers as `{{…}}`. **Copy as curl (variables resolved)** inserts the values of non-secret variables; secrets stay placeholders. OAuth tokens are always exported as `{{oauthAccessToken}}`.
 
 ### Postman
 

@@ -19,6 +19,8 @@ Existing files with the same name are overwritten without asking.
 
 Transfers run in a queue, 3 at a time. Each transfer can be paused, resumed or cancelled, and all transfers of a host can be cancelled at once. A resumed transfer starts the file again from the beginning.
 
+SFTP transfers use local files and folders you select in a dialog or drag into OwnShell. After restarting OwnShell, choose the local file or folder again and queue a new transfer. You can cancel the old entry in the queue.
+
 ### Editor
 
 Double-click a text file (known extensions, dotfiles, `Dockerfile`, `Makefile`, `Caddyfile`) to open it in the built-in editor with syntax highlighting. ⌘S saves back to the server, Esc closes. Files up to 10 MB can be edited; other files are downloaded.

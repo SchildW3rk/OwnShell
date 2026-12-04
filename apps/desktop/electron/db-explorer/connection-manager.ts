@@ -5,6 +5,7 @@
  * Handles connection lifecycle, tunnel creation, and error recovery.
  */
 
+import { isIP } from 'node:net';
 import { v4 as uuidv4 } from 'uuid';
 import type { BrowserWindow } from 'electron';
 import {
@@ -18,7 +19,9 @@ import { logger } from '../logger';
 import { createNetworkAdapter, createSQLiteAdapter } from './connection/adapter-factory';
 import { describeConnectionError, formatConnectionError } from './connection/errors';
 import { downloadRemoteSqlite, removeRemoteSqliteCopy } from './connection/remote-sqlite';
-import { testDatabaseConnection } from './connection/test-connection';
+import { guardMongoDestinations, mongoAuthority, testDatabaseConnection } from './connection/test-connection';
+import { destinationKind } from '../s3/endpoint';
+import { cryptoManager } from '../security/crypto';
 import {
   disconnectAutoCreatedSshSessionIfUnused,
   setupDatabaseTunnel,
@@ -49,13 +52,19 @@ export class DBConnectionManager {
     return this.configRevisions.get(configId) ?? 0;
   }
 
+  /** Makes every connect that read the profile before now refuse to register its session. */
+  invalidateConfig(configId: string): void {
+    this.configRevisions.set(configId, this.configRevision(configId) + 1);
+  }
+
   /**
    * Connect to a database.
    */
   async connect(
     config: DBConnectionConfig,
     sshSessionId?: string,
-    revision = this.configRevision(config.id)
+    revision = this.configRevision(config.id),
+    confirmDestination?: (destination: string) => Promise<boolean>
   ): Promise<string> {
     const connectionId = uuidv4();
     const connectionMode = (config.connectionMode ||
@@ -90,7 +99,8 @@ export class DBConnectionManager {
         connectionMode,
         sshSessionId,
         connectionId,
-        connection
+        connection,
+        confirmDestination
       );
 
       connection.adapter = adapter;
@@ -303,7 +313,7 @@ export class DBConnectionManager {
    * target or credentials changed: a reconnect is the only way they apply.
    */
   async disconnectForConfig(configId: string): Promise<number> {
-    this.configRevisions.set(configId, this.configRevision(configId) + 1);
+    this.invalidateConfig(configId);
     const connectionIds = Array.from(this.connections.values())
       .filter((connection) => connection.configId === configId)
       .map((connection) => connection.id);
@@ -346,7 +356,8 @@ export class DBConnectionManager {
     connectionMode: ConnectionMode,
     sshSessionId: string | undefined,
     connectionId: string,
-    connection: ActiveConnection
+    connection: ActiveConnection,
+    confirmDestination: (destination: string) => Promise<boolean> = async () => false
   ): Promise<AnyAdapter> {
     if (config.type === 'sqlite') {
       if (!(config as { isRemote?: boolean }).isRemote) {
@@ -364,8 +375,23 @@ export class DBConnectionManager {
     let effectiveHost: string | null = config.host;
     let effectivePort: number | null = config.port;
 
-    if (connectionMode === 'ssh' && config.sshHostId) {
-      const tunnelResult = await setupDatabaseTunnel(config, sshSessionId, connectionId);
+    const isMongo = config.type === 'mongodb';
+    const tunneled = connectionMode === 'ssh' && !!config.sshHostId;
+    // MongoDB gets the same destination rules as its connection test (testDatabaseConnection).
+    const assertUnlocked = () => {
+      if (!cryptoManager.isUnlocked()) throw new DBConnectionError('App is locked', 'APP_LOCKED');
+    };
+    const refuse = () => new DBConnectionError('The database destination is not allowed', 'DESTINATION_NOT_ALLOWED');
+
+    if (tunneled) {
+      const tunnelResult = await setupDatabaseTunnel(config, sshSessionId, connectionId, isMongo ? {
+        validateRemoteHost: async (remoteHost, sshHostname) => {
+          const target = remoteHost.replace(/^\[|\]$/g, '');
+          if (isIP(target) && destinationKind(target) === 'blocked') throw refuse();
+          if (!await confirmDestination(`${mongoAuthority(target, config.port ?? 27017)} via ${sshHostname}`)) throw refuse();
+          assertUnlocked();
+        },
+      } : undefined);
       effectiveHost = '127.0.0.1';
       effectivePort = tunnelResult.localPort;
       connection.tunnelId = tunnelResult.tunnelId;
@@ -389,6 +415,17 @@ export class DBConnectionManager {
 
     if (!effectiveHost || effectivePort == null) {
       throw new DBConnectionError(`Host and port are required for ${config.type}`, 'INVALID_CONFIG');
+    }
+
+    if (isMongo && !tunneled) {
+      const guard = await guardMongoDestinations(
+        // The adapter dials the saved URI (or host) directly: check exactly that.
+        { ...config, connectionMode: 'local', sshTunnelEnabled: false } as unknown as TestConnectionConfig,
+        confirmDestination
+      );
+      if (!guard) throw refuse();
+      assertUnlocked();
+      return createNetworkAdapter({ ...config, mongoDestinationGuard: guard }, effectiveHost, effectivePort);
     }
 
     return createNetworkAdapter(config, effectiveHost, effectivePort);

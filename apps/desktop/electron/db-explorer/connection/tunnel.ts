@@ -2,7 +2,6 @@ import { DBConnectionConfig, DBConnectionError } from '@ownshell/core';
 import { tunnelManager } from '../../ssh/tunnel-manager';
 import {
   createBackgroundSSHSession,
-  findSessionByHostId,
   getSSHAdapter,
   getSSHClient,
   isSessionConnected,
@@ -19,16 +18,23 @@ export interface DatabaseTunnelResult {
   autoCreatedSshSession: boolean;
 }
 
+export interface TunnelRouteGuard {
+  /** Use the given session as is (it was picked by the caller); fail if it is not connected. */
+  reuseOnly?: boolean;
+  /** Called with the target as the SSH host will dial it; throw to refuse. */
+  validateRemoteHost: (host: string, sshHostname: string) => void | Promise<void>;
+}
+
 export async function setupDatabaseTunnel(
   config: DBConnectionConfig,
   requestedSshSessionId: string | undefined,
   connectionId: string,
-  existingRoute?: { validateRemoteHost: (host: string) => void }
+  guard?: TunnelRouteGuard
 ): Promise<DatabaseTunnelResult> {
-  if (existingRoute && (!requestedSshSessionId || !isSessionConnected(requestedSshSessionId))) {
+  if (guard?.reuseOnly && (!requestedSshSessionId || !isSessionConnected(requestedSshSessionId))) {
     throw new DBConnectionError('SSH session not connected', 'SSH_SESSION_NOT_CONNECTED');
   }
-  const resolvedSession = existingRoute
+  const resolvedSession = guard?.reuseOnly
     ? { sshSessionId: requestedSshSessionId!, autoCreatedSshSession: false }
     : await resolveSshSession(config, requestedSshSessionId, connectionId);
   const { sshSessionId, autoCreatedSshSession } = resolvedSession;
@@ -57,7 +63,7 @@ export async function setupDatabaseTunnel(
 
   try {
     const remoteHost = await resolveTunnelRemoteHost(config, sshSessionId, connectionId);
-    existingRoute?.validateRemoteHost(remoteHost);
+    await guard?.validateRemoteHost(remoteHost, sshSessionManager.getSession(sshSessionId)?.hostname ?? '');
     const localPort = await findAvailablePort(config.port);
 
     logger.info('Creating SSH tunnel for database', {
@@ -242,40 +248,30 @@ export async function resolveSshSession(
   requestedSshSessionId: string | undefined,
   connectionId: string
 ): Promise<{ sshSessionId: string; autoCreatedSshSession: boolean }> {
-  let sshSessionId = requestedSshSessionId;
-
-  if (sshSessionId) {
-    const requestedSession = sshSessionManager.getSession(sshSessionId);
+  if (requestedSshSessionId) {
+    const requested = sshSessionManager.getSession(requestedSshSessionId);
+    // A session the renderer names is reused only for the profile's own SSH host.
     if (
-      requestedSession &&
-      !requestedSession.isWorkerSession &&
-      isSessionConnected(sshSessionId)
+      requested &&
+      !requested.isWorkerSession &&
+      requested.hostId === config.sshHostId &&
+      isSessionConnected(requestedSshSessionId)
     ) {
-      return { sshSessionId, autoCreatedSshSession: false };
+      return { sshSessionId: requestedSshSessionId, autoCreatedSshSession: false };
     }
 
     logger.info('Ignoring unsuitable SSH session for database tunnel', {
       connectionId,
-      sshSessionId,
+      sshSessionId: requestedSshSessionId,
       sshHostId: config.sshHostId,
-      reason: requestedSession?.isWorkerSession ? 'worker-session' : 'not-connected',
+      reason: !requested
+        ? 'not-found'
+        : requested.isWorkerSession
+          ? 'worker-session'
+          : requested.hostId !== config.sshHostId
+            ? 'other-host'
+            : 'not-connected',
     });
-    sshSessionId = undefined;
-  }
-
-  if (!sshSessionId && config.sshHostId) {
-    const candidateSessionId = findSessionByHostId(config.sshHostId);
-    if (candidateSessionId) {
-      const candidateSession = sshSessionManager.getSession(candidateSessionId);
-      if (candidateSession && !candidateSession.isWorkerSession) {
-        sshSessionId = candidateSessionId;
-        logger.info('Found existing SSH session for database connection', {
-          connectionId,
-          sshSessionId,
-          sshHostId: config.sshHostId,
-        });
-      }
-    }
   }
 
   if (!config.sshHostId) {

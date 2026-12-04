@@ -19,6 +19,8 @@ Vorhandene Dateien mit gleichem Namen werden ohne Nachfrage überschrieben.
 
 Übertragungen laufen in einer Warteschlange, 3 gleichzeitig. Jede Übertragung lässt sich pausieren, fortsetzen oder abbrechen, und alle Übertragungen eines Hosts können auf einmal abgebrochen werden. Eine fortgesetzte Übertragung beginnt die Datei wieder von vorn.
 
+SFTP-Übertragungen verwenden lokale Dateien und Ordner, die du im Dialog auswählst oder in OwnShell hineinziehst. Wähle nach einem Neustart die lokale Datei oder den Ordner erneut und füge eine neue Übertragung hinzu. Den alten Eintrag kannst du in der Warteschlange abbrechen.
+
 ### Editor
 
 Doppelklicke auf eine Textdatei (bekannte Endungen, Dotfiles, `Dockerfile`, `Makefile`, `Caddyfile`), um sie im integrierten Editor mit Syntax-Highlighting zu öffnen. ⌘S speichert zurück auf den Server, Esc schließt. Dateien bis 10 MB lassen sich bearbeiten; andere Dateien werden heruntergeladen.

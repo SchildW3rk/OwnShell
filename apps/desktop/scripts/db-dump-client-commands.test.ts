@@ -20,7 +20,8 @@ import {
 } from '../electron/db-explorer/dump/command-builders';
 import { assertSafeSqlDump, SQLFilterTransform, sqlRestoreError, type DumpDialect } from '../electron/db-explorer/dump/sql-filter';
 import { applySqliteScript, SqlImportError, type SqliteHandle } from '../electron/db-explorer/dump/sqlite-runner';
-import { buildClearCommand } from '../electron/db-explorer/dump/clear-command-builder';
+import { buildClearCommand, mysqlClearList } from '../electron/db-explorer/dump/clear-command-builder';
+import { ClientOutputError, logSafeError } from '../electron/db-explorer/dump/types';
 
 async function filter(
   dialect: DumpDialect,
@@ -303,6 +304,8 @@ test('SQL errors from psql or mysql reach the user with a hint; the log message 
   // Not an SQL error in the dump (connection, login): the client's text as before.
   const login = 'psql: error: connection to server failed: FATAL:  password authentication failed';
   assert.equal(sqlRestoreError('postgres', login, 2).message, login);
+  assert.ok(sqlRestoreError('postgres', login, 2) instanceof ClientOutputError);
+  assert.equal(logSafeError(sqlRestoreError('postgres', login, 2)), 'Import failed with exit code 2');
   assert.ok(!(sqlRestoreError('postgres', 'ERROR:  x', 1) instanceof SqlImportError));
   assert.ok(!(sqlRestoreError('mysql', "ERROR 1045 (28000): Access denied for user 'x'", 1) instanceof SqlImportError));
 });
@@ -571,6 +574,7 @@ test('MongoDB passwords never reach a command line: the URI goes into a private 
 
   const local = mongo({ connectionMode: 'local', host: 'localhost' });
   assert.deepEqual(buildLocalRestoreCommand(local, undefined, '/tmp/x/mongo.yaml'), {
+    env: {},
     command: 'mongorestore',
     args: ['--config', '/tmp/x/mongo.yaml', '--archive'],
   });
@@ -605,11 +609,14 @@ test('mysql restores turn off client commands, LOCAL INFILE and reconnects where
   assert.ok(buildRestoreCommand(my, 3306, false).includes(`mysql ${lockdown.join(' ')} `));
   // No option file may turn force or load-data-local-dir back on, in a container either.
   const docker = mongo({ type: 'mysql', password: 'x', executionMode: 'docker', dockerContainer: 'db' });
-  assert.match(buildRestoreCommand(docker, 3306, false), /'mysql --no-defaults --protocol=TCP /);
-  assert.deepEqual(buildLocalRestoreCommand(docker).args.slice(0, 5), ['exec', '-i', '-e', 'MYSQL_PWD', 'db']);
-  assert.deepEqual(buildLocalRestoreCommand(docker).args.slice(5, 7), ['mysql', '--no-defaults']);
-  assert.match(buildClearCommand({ type: 'mysql', port: 3306, mode: 'drop', database: 'app' })!, /^mysql --no-defaults /);
+  assert.match(buildRestoreCommand(docker, 3306, false), /'MYSQL_TEST_LOGIN_FILE=\/dev\/null mysql --no-defaults --protocol=TCP /);
+  assert.deepEqual(buildLocalRestoreCommand(docker).args.slice(0, 7), ['exec', '-i', '-e', 'MYSQL_TEST_LOGIN_FILE', '-e', 'MYSQL_PWD', 'db']);
+  assert.deepEqual(buildLocalRestoreCommand(docker).args.slice(7, 9), ['mysql', '--no-defaults']);
+  assert.match(buildClearCommand({ type: 'mysql', port: 3306, mode: 'drop', database: 'app' })!, /MYSQL_TEST_LOGIN_FILE=\/dev\/null mysql --no-defaults /);
   assert.deepEqual(buildLocalRestoreCommand(my).args.slice(0, lockdown.length), lockdown);
+  // Oracle MySQL reads ~/.mylogin.cnf even with --no-defaults; its password would beat MYSQL_PWD.
+  assert.deepEqual(buildLocalRestoreCommand(my).env, { MYSQL_TEST_LOGIN_FILE: '/dev/null' });
+  assert.match(buildRestoreCommand(my, 3306, false), /MYSQL_TEST_LOGIN_FILE=\/dev\/null mysql --no-defaults /);
 });
 
 test('psql restores stop at the first SQL error and ignore ~/.psqlrc', () => {
@@ -700,13 +707,15 @@ test('an import checks and restores the same private copy, even if the file chan
   const originalSession = sshSessionManager.getSession;
   const originalInfo = dbConnectionManager.getConnectionInfo;
   sshSessionManager.getSession = (() => ({ isWorkerSession: false, client: adapter })) as never;
+  const originalState = dbConnectionManager.getConnectionState;
   dbConnectionManager.getConnectionInfo = (() => ({ status: 'connected', sshSessionId: 's' })) as never;
+  dbConnectionManager.getConnectionState = (() => ({ status: 'connected', configId: 'c', readOnly: false })) as never;
   try {
     const input = path.join(dir, 'dump.sql');
     fs.writeFileSync(input, 'SELECT 1;\n');
     const config = { id: 'c', name: 'n', type: 'postgres', host: 'db', port: 5432, database: 'd', username: 'u', connectionMode: 'ssh' } as DBConnectionConfig;
     const result = await databaseDumpService.importDatabase(
-      { connectionId: 'c', config, inputPath: input, compressed: false },
+      { connectionId: 'c', config, configRevision: 0, inputPath: input, compressed: false },
       (progress) => {
         // Swapped after the check, right before the import opens its file.
         if (progress.stage === 'importing') fs.writeFileSync(input, '\\! touch /tmp/x\n');
@@ -719,6 +728,7 @@ test('an import checks and restores the same private copy, even if the file chan
   } finally {
     sshSessionManager.getSession = originalSession;
     dbConnectionManager.getConnectionInfo = originalInfo;
+    dbConnectionManager.getConnectionState = originalState;
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -781,5 +791,173 @@ test('stale ownshell-tool temp dirs from a killed app are swept, fresh ones stay
   } finally {
     fs.rmSync(stale, { recursive: true, force: true });
     fs.rmSync(fresh, { recursive: true, force: true });
+  }
+});
+
+test('MySQL clear: the listed statements and FOREIGN_KEY_CHECKS=0 run in one session; any failure fails the clear', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ownshell-clear-'));
+  try {
+    // Fake client: with -e it lists, otherwise it records its stdin (the one clearing session).
+    fs.writeFileSync(
+      `${dir}/mysql`,
+      '#!/bin/sh\necho "$MYSQL_TEST_LOGIN_FILE" >> "$D/env"\ncase " $* " in *" -e "*) echo LIST1; echo LIST2; exit ${LIST_RC:-0};; esac\ncat > "$D/stdin"; exit ${RUN_RC:-0}\n',
+      { mode: 0o755 }
+    );
+    const cmd = buildClearCommand({ type: 'mysql', port: 3306, mode: 'drop', database: 'app', host: 'db' })!;
+    const run = (extra: Record<string, string> = {}) =>
+      execFileSync('/bin/sh', ['-c', cmd], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, D: dir, ...extra }, stdio: 'pipe' });
+    run();
+    assert.equal(fs.readFileSync(`${dir}/stdin`, 'utf8'), 'SET FOREIGN_KEY_CHECKS=0;\nLIST1\nLIST2\n');
+    assert.equal(fs.readFileSync(`${dir}/env`, 'utf8'), '/dev/null\n/dev/null\n');
+    assert.doesNotMatch(cmd, /FOREIGN_KEY_CHECKS=1/);
+    assert.match(cmd, /--skip-force/);
+    assert.throws(() => run({ LIST_RC: '1' }));
+    assert.throws(() => run({ RUN_RC: '1' }));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  // Names are quoted (backticks doubled) and hex-encoded server-side; nothing is read from a variable schema string.
+  const list = mysqlClearList('truncate');
+  assert.match(list, /HEX\(CONCAT\('TRUNCATE TABLE ', '`', REPLACE\(table_name, '`', '``'\), '`'\)\)/);
+  assert.match(list, /table_schema = DATABASE\(\) AND table_type = 'BASE TABLE';$/);
+  assert.match(mysqlClearList('drop'), /IF\(table_type = 'VIEW', 'DROP VIEW IF EXISTS ', 'DROP TABLE IF EXISTS '\)/);
+  // PostgreSQL: one transaction, no ~/.psqlrc, schema-qualified names.
+  const pg = buildClearCommand({ type: 'postgres', port: 5432, mode: 'truncate', database: 'd' })!;
+  assert.match(pg, /^psql -X -q -v ON_ERROR_STOP=1 /);
+  assert.match(pg, /format\('\\''TRUNCATE TABLE public\.%I CASCADE'\\''/);
+});
+
+/** Stubs the session, SSH and log for dump-service tests; returns what ran and what was logged. */
+async function dumpServiceHarness(state: { configId: string; readOnly?: boolean }, execExit = 0) {
+  const { dbConnectionManager } = await import('../electron/db-explorer/connection-manager');
+  const { sshSessionManager } = await import('../electron/ssh/session-manager');
+  const { logger } = await import('../electron/logger');
+  const ran: string[] = [];
+  const logged: string[] = [];
+  let revision = 0;
+  const adapter = {
+    exec: async (cmd: string) => {
+      ran.push(`clear:${cmd.includes('DROP') ? 'drop' : 'other'}`);
+      return { exitCode: execExit, stderr: "ERROR 1142 (42000) at line 2: DROP command denied for table 'secret_table'" };
+    },
+    execFromFile: async () => {
+      ran.push('restore');
+      return { exitCode: 0, stderr: '' };
+    },
+  };
+  const saved = {
+    getSession: sshSessionManager.getSession,
+    getConnectionInfo: dbConnectionManager.getConnectionInfo,
+    getConnectionState: dbConnectionManager.getConnectionState,
+    configRevision: dbConnectionManager.configRevision,
+    error: logger.error,
+    info: logger.info,
+    debug: logger.debug,
+    warn: logger.warn,
+  };
+  sshSessionManager.getSession = (() => ({ isWorkerSession: false, client: adapter })) as never;
+  dbConnectionManager.getConnectionInfo = (() => ({ status: 'connected', sshSessionId: 's' })) as never;
+  dbConnectionManager.getConnectionState = (() => ({ status: 'connected', readOnly: false, ...state })) as never;
+  dbConnectionManager.configRevision = (() => revision) as never;
+  for (const level of ['error', 'info', 'debug', 'warn'] as const) {
+    logger[level] = ((...args: unknown[]) => logged.push(JSON.stringify(args))) as never;
+  }
+  return {
+    ran,
+    logged,
+    bump: () => revision++,
+    restore() {
+      sshSessionManager.getSession = saved.getSession;
+      Object.assign(dbConnectionManager, {
+        getConnectionInfo: saved.getConnectionInfo,
+        getConnectionState: saved.getConnectionState,
+        configRevision: saved.configRevision,
+      });
+      Object.assign(logger, { error: saved.error, info: saved.info, debug: saved.debug, warn: saved.warn });
+    },
+  };
+}
+
+test('import and export run only against the profile of the open session, unchanged and writable', async () => {
+  const { databaseDumpService } = await import('../electron/db-explorer/dump-service');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ownshell-target-'));
+  const input = path.join(dir, 'dump.sql');
+  fs.writeFileSync(input, 'SELECT 1;\n');
+  const config = { id: 'c', name: 'n', type: 'mysql', host: 'db', port: 3306, database: 'd', username: 'u', connectionMode: 'ssh' } as DBConnectionConfig;
+  const importWith = (state: { configId: string; readOnly?: boolean }, onPreparing?: () => void) =>
+    dumpServiceHarness(state).then(async (h) => {
+      try {
+        const result = await databaseDumpService.importDatabase(
+          { connectionId: 'conn', config, configRevision: 0, inputPath: input, compressed: false, clearMode: 'drop' },
+          (p) => p.stage === 'preparing' && onPreparing?.()
+        );
+        return { result, ran: h.ran };
+      } finally {
+        h.restore();
+      }
+    });
+  try {
+    // A session opened from another profile: nothing runs.
+    let r = await importWith({ configId: 'other' });
+    assert.equal(r.result.success, false);
+    assert.deepEqual(r.ran, []);
+    // A read-only session: nothing runs.
+    r = await importWith({ configId: 'c', readOnly: true });
+    assert.match(r.result.error ?? '', /read-only/);
+    assert.deepEqual(r.ran, []);
+    // The profile changes after the start (file pick, precheck): neither clear nor restore runs.
+    let h = await dumpServiceHarness({ configId: 'c' });
+    try {
+      const result = await databaseDumpService.importDatabase(
+        { connectionId: 'conn', config, configRevision: 0, inputPath: input, compressed: false, clearMode: 'drop' },
+        (p) => p.stage === 'preparing' && p.message === 'Preparing import...' && h.bump()
+      );
+      assert.match(result.error ?? '', /profile changed/);
+      assert.deepEqual(h.ran, []);
+    } finally {
+      h.restore();
+    }
+    // Unchanged: clear, then restore.
+    r = await importWith({ configId: 'c' });
+    assert.deepEqual(r.result, { success: true });
+    assert.deepEqual(r.ran, ['clear:drop', 'restore']);
+    // Export: same binding.
+    h = await dumpServiceHarness({ configId: 'other' });
+    try {
+      const result = await databaseDumpService.exportDatabase({
+        connectionId: 'conn', config, configRevision: 0, outputPath: path.join(dir, 'out.sql'), compress: false,
+      });
+      assert.equal(result.success, false);
+    } finally {
+      h.restore();
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a failed clear stops the import before the restore; client text reaches the user, not the log', async () => {
+  const { databaseDumpService } = await import('../electron/db-explorer/dump-service');
+  const { clearDatabase } = await import('../electron/db-explorer/dump/clear-database');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ownshell-clearfail-'));
+  const input = path.join(dir, 'dump.sql');
+  fs.writeFileSync(input, 'SELECT 1;\n');
+  const config = { id: 'c', name: 'n', type: 'mysql', host: 'db', port: 3306, database: 'd', username: 'u', connectionMode: 'ssh' } as DBConnectionConfig;
+  const h = await dumpServiceHarness({ configId: 'c' }, 1);
+  try {
+    const result = await databaseDumpService.importDatabase(
+      { connectionId: 'conn', config, configRevision: 0, inputPath: input, compressed: false, clearMode: 'drop' },
+      () => undefined
+    );
+    assert.equal(result.success, false);
+    assert.match(result.error ?? '', /secret_table/);
+    assert.deepEqual(h.ran, ['clear:drop']);
+    assert.ok(h.logged.some((line) => line.includes('Failed to clear database (exit code 1)')));
+    assert.ok(!h.logged.some((line) => line.includes('secret_table')), h.logged.join('\n'));
+    // In SSH mode without a session the clear never falls back to a local client.
+    await assert.rejects(clearDatabase(config, undefined, 3306, 'drop'), /SSH session not found/);
+  } finally {
+    h.restore();
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

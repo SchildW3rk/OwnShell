@@ -17,7 +17,8 @@ import { assertSafeSqlDump } from './dump/sql-filter';
 import { exportSQLite, importSQLite, SqlImportError } from './dump/sqlite-runner';
 import { exportViaSSH, importViaSSH } from './dump/ssh-runner';
 import { checkLocalTools } from './dump/tool-checker';
-import type { ExportOptions, ImportOptions, ProgressCallback } from './dump/types';
+import { logSafeError, type ExportOptions, type ImportOptions, type ProgressCallback } from './dump/types';
+import { READ_ONLY_ERROR } from './read-only-guard';
 import type { SQLiteAdapter } from './adapters/sqlite-adapter';
 
 export type { ExportOptions, ImportOptions, ProgressCallback } from './dump/types';
@@ -44,16 +45,7 @@ class DatabaseDumpService {
     } = options;
 
     try {
-      const connectionInfo = dbConnectionManager.getConnectionInfo(connectionId);
-      if (!connectionInfo) {
-        throw new Error('Connection not found. Please connect to the database first.');
-      }
-
-      if (connectionInfo.status !== 'connected') {
-        throw new Error('Database is not connected.');
-      }
-
-      const { sshSessionId, localPort } = connectionInfo;
+      const { sshSessionId, localPort } = this.assertTarget(options, false);
 
       logger.info('Starting database export', {
         connectionId,
@@ -104,7 +96,7 @@ class DatabaseDumpService {
       return await exportLocal(config, outputPath, commandOptions, onProgress);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error';
-      logger.error('Database export failed', { connectionId, error: message });
+      logger.error('Database export failed', { connectionId, error: logSafeError(error) });
 
       onProgress?.({
         bytesProcessed: 0,
@@ -130,16 +122,7 @@ class DatabaseDumpService {
     let checked = false;
 
     try {
-      const connectionInfo = dbConnectionManager.getConnectionInfo(connectionId);
-      if (!connectionInfo) {
-        throw new Error('Connection not found. Please connect to the database first.');
-      }
-
-      if (connectionInfo.status !== 'connected') {
-        throw new Error('Database is not connected.');
-      }
-
-      const { sshSessionId, localPort } = connectionInfo;
+      const { sshSessionId, localPort } = this.assertTarget(options, true);
       const stats = await fs.promises.stat(inputPath);
       const totalBytes = stats.size;
 
@@ -163,6 +146,7 @@ class DatabaseDumpService {
       });
 
       if (config.type === 'sqlite') {
+        this.assertTarget(options, true);
         return await importSQLite(
           this.sqliteFilePath(connectionId),
           inputPath,
@@ -195,9 +179,12 @@ class DatabaseDumpService {
           message: clearMode === 'truncate' ? 'Clearing database data...' : 'Dropping tables...',
         });
 
+        this.assertTarget(options, true);
         await clearDatabase(config, effectiveSshSessionId, port, clearMode);
       }
 
+      // Again after the clear and right before the restore starts writing.
+      this.assertTarget(options, true);
       if (config.connectionMode === 'ssh' && effectiveSshSessionId) {
         return await importViaSSH(
           config,
@@ -218,7 +205,7 @@ class DatabaseDumpService {
       return await importLocal(config, inputPath, { compressed, totalBytes }, onProgress);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error';
-      logger.error('Database import failed', { connectionId, error: message });
+      logger.error('Database import failed', { connectionId, error: logSafeError(error) });
 
       onProgress?.({
         bytesProcessed: 0,
@@ -248,6 +235,27 @@ class DatabaseDumpService {
     installHint?: string;
   }> {
     return checkLocalTools(dbType, executionMode);
+  }
+
+  /**
+   * The session must still be open, belong to the profile `config` was loaded from, and that
+   * profile must not have changed since (connection-manager bumps its revision on every change).
+   * Imports also need a writable session. Called before each step that touches the database.
+   */
+  private assertTarget(options: ExportOptions | ImportOptions, write: boolean) {
+    const state = dbConnectionManager.getConnectionState(options.connectionId);
+    const info = dbConnectionManager.getConnectionInfo(options.connectionId);
+    if (!state || !info || state.status !== 'connected') {
+      throw new Error('Database is not connected. Please connect to the database first.');
+    }
+    if (
+      state.configId !== options.config.id ||
+      dbConnectionManager.configRevision(state.configId) !== options.configRevision
+    ) {
+      throw new SqlImportError('The connection profile changed. Connect again and retry.', 'db.importProfileChanged', {});
+    }
+    if (write && state.readOnly) throw new Error(READ_ONLY_ERROR);
+    return info;
   }
 
   /** The file the open connection uses (the local copy for remote SQLite files). */

@@ -6,7 +6,8 @@ export type { DbSslMode };
 export interface DBConnectionModalProps {
   onClose: () => void;
   onCreated?: (id: string) => void;
-  editConnection?: DBConnectionsTable;
+  /** Saved profile as the main process sends it: no password, only whether one is saved. */
+  editConnection?: DBConnectionsTable & { hasPassword?: boolean };
   /** SSH session ID for remote file browsing (optional) */
   sshSessionId?: string;
 }

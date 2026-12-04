@@ -10,7 +10,7 @@ Please report security problems privately through GitHub: open the [OwnShell rep
 
 - **Vault encryption:** saved passwords, keys, tokens and certificates are encrypted with AES-256-GCM before they are written to disk.
 - **Master password:** the encryption key is protected by your master password through scrypt (N = 2¹⁷, r = 8, p = 1). This makes guessing the password from a copied vault file slow and expensive. Vaults created with 2.2.0 or older are upgraded automatically the next time you unlock.
-- **File access:** on macOS and Linux the vault file (`ownshell.db`), its journal files and exported backups can only be read by your user account (mode 0600, data folder 0700); OwnShell tightens them at every start. On Windows the protection comes from your user profile's permissions. SQLite overwrites deleted values in the database file. That is not a guarantee: journal files, SSD wear levelling and older copies (for example Time Machine) can still hold them.
+- **File access:** on macOS and Linux the vault file (`ownshell.db`), its journal files and exported backups can only be read by your user account (mode 0600, data folder 0700); OwnShell tightens them at every start; if a file system does not allow that, OwnShell logs it and still starts. On Windows the protection comes from your user profile's permissions. SQLite overwrites deleted values in the database file. That is not a guarantee: journal files, SSD wear levelling and older copies (for example Time Machine) can still hold them.
 - **Locking:** when OwnShell locks, cached S3 connections are closed, pending OAuth sign-ins are stopped and the window forgets the data it loaded. Open terminals and connections stay open until you close them. Host passwords never reach the app window; the background process reads them only to connect.
 - **Backups:** encrypted with AES-256-GCM under a key derived from the backup password (scrypt, same cost). Files larger than 64 MB, or that unpack to more than 256 MB, are refused.
 
@@ -38,9 +38,9 @@ Please report security problems privately through GitHub: open the [OwnShell rep
 
 SFTP transfers read and write only local files and folders you picked in a file dialog or dragged into the window.
 
-## Connection tests
+## Connections and connection tests
 
-Testing S3 or MongoDB connections needs an unlocked app, and errors do not reveal details about other machines. Cloud metadata addresses (`169.254.169.254` and similar) are blocked for S3 connections and direct MongoDB connections. Before a saved connection reaches a private or local address for the first time (for example MinIO on your network), OwnShell asks you; the answer is remembered until the address changes. New S3 endpoints must use HTTPS; plain HTTP works only for saved connections to private addresses.
+Testing S3 or MongoDB connections needs an unlocked app, and errors do not reveal details about other machines. Cloud metadata addresses (`169.254.169.254` and similar) are blocked for S3 and MongoDB, also for replica-set members the driver finds by name. Before MongoDB reaches a private or local address, or a server through an SSH tunnel, OwnShell asks once per app start. Before a saved connection reaches a private or local address for the first time (for example MinIO on your network), OwnShell asks you; the answer is remembered until the address changes. New S3 endpoints must use HTTPS; plain HTTP works only for saved connections to private addresses.
 
 ## What OwnShell does not do
 

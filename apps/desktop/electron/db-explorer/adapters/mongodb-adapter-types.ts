@@ -1,3 +1,4 @@
+import type { LookupFunction } from 'node:net';
 import type { ConnectionOptions } from 'node:tls';
 import type { CreateDatabaseUserOptions } from './database-user-types';
 
@@ -23,6 +24,15 @@ export interface MongoDBAdapterConnectionConfig {
   directConnection?: boolean;
   /** Read preference */
   readPreference?: string;
+  /** Network rules for a direct connect (see guardMongoDestinations) */
+  destinationGuard?: MongoDestinationGuard;
+}
+
+export interface MongoDestinationGuard {
+  /** Socket lookup that refuses metadata (and unconfirmed private) addresses */
+  lookup: LookupFunction;
+  /** The same rule for IP literals, which the driver dials without a lookup */
+  allowsAddress: (address: string) => boolean;
 }
 
 export interface MongoCollectionInfo {

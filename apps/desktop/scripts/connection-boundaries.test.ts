@@ -3,14 +3,18 @@ import { readFileSync } from 'node:fs';
 import dns from 'node:dns/promises';
 import { MongoClient } from 'mongodb';
 import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { AddressInfo, LookupFunction } from 'node:net';
 import { test } from 'node:test';
 import { __testIpcMainHandlers, BrowserWindow, dialog } from 'electron';
-import { SETTINGS_KEYS, type HostQueries, type S3ConnectionQueries } from '@ownshell/core';
+import { SETTINGS_KEYS, type DBConnectionConfig, type HostQueries, type S3ConnectionQueries } from '@ownshell/core';
 import { registerHostHandlers } from '../electron/ipc/database/hosts';
 import { setupDBConnectionHandlers } from '../electron/ipc/database-explorer/connections';
 import type { DBExplorerHandlerContext } from '../electron/ipc/database-explorer/context';
-import { prepareMongoProbes } from '../electron/db-explorer/connection/test-connection';
+import { guardMongoDestinations, prepareMongoProbes } from '../electron/db-explorer/connection/test-connection';
+import { resolveSshSession } from '../electron/db-explorer/connection/tunnel';
+import { downloadRemoteSqlite } from '../electron/db-explorer/connection/remote-sqlite';
+import { MongoDBAdapter } from '../electron/db-explorer/adapters/mongodb-adapter';
+import { setupDBExplorerCoreHandlers } from '../electron/ipc/database-explorer/core';
 import { dbConnectionManager } from '../electron/db-explorer/connection-manager';
 import { registerS3ConnectionHandlers } from '../electron/ipc/s3/connections';
 import { getDecryptedConfig } from '../electron/ipc/s3/helpers';
@@ -366,4 +370,95 @@ test('S3 re-entry and MongoDB URI-option validation return localized error keys'
   } as never);
   assert.deepEqual(await invoke('db:s3:update', 'saved', { endpoint: 'https://new.example.test' }),
     { success: false, i18nKey: 's3.credentialsRequiredForOriginChange' });
+});
+
+test('a DB tunnel or remote SQLite reuses a named SSH session only for the profile SSH host', async (t) => {
+  const sessions: Record<string, object> = {
+    mine: { id: 'mine', hostId: 'db-host', isWorkerSession: false, client: { isConnected: () => true } },
+    other: { id: 'other', hostId: 'other-host', isWorkerSession: false, client: { isConnected: () => true } },
+  };
+  t.mock.method(sshSessionManager, 'getSession', (id: string) => sessions[id]);
+  const config = { id: 'c', name: 'c', type: 'postgres', host: '10.0.0.5', port: 5432, sshHostId: 'db-host' } as DBConnectionConfig;
+  assert.deepEqual(await resolveSshSession(config, 'mine', 'x'), { sshSessionId: 'mine', autoCreatedSshSession: false });
+  // Another host's session is ignored: a fresh session is opened from the profile's own host
+  // (which fails here, because the SSH handlers are not set up in this test).
+  await assert.rejects(resolveSshSession(config, 'other', 'x'), { code: 'SSH_CONNECTION_FAILED' });
+  await assert.rejects(
+    downloadRemoteSqlite({ ...config, type: 'sqlite', filePath: '/srv/app.db', remoteHostId: 'db-host' }, 'other', 'x'),
+    { code: 'SSH_CONNECTION_FAILED' }
+  );
+});
+
+test('a saved MongoDB profile connects only when unlocked and after the destination checks of the test', async (t) => {
+  let unlocked = false;
+  t.mock.method(cryptoManager, 'isUnlocked', () => unlocked);
+  let allow = false;
+  const confirm = t.mock.method(dialog, 'showMessageBox', async (_options: { detail?: string }) => ({ response: Number(allow) }));
+  const lookups: unknown[] = [];
+  const connect = t.mock.method(MongoClient.prototype, 'connect', async function (this: MongoClient) {
+    lookups.push((this.options as { lookup?: unknown }).lookup);
+    throw new Error('stop here');
+  });
+  const row: Record<string, unknown> = {
+    id: 'mg', name: 'Mongo', type: 'mongodb', host: '127.0.0.1', port: 27017, database: 'app', connection_mode: 'local',
+  };
+  const getById = t.mock.fn(async () => ({ ...row }));
+  setupDBExplorerCoreHandlers({ dbConnectionQueries: { getById } } as unknown as DBExplorerHandlerContext);
+
+  assert.equal((await invoke('dbexplorer:connect', { configId: 'mg' })).code, 'APP_LOCKED');
+  assert.equal(getById.mock.callCount(), 0);
+  unlocked = true;
+
+  assert.equal((await invoke('dbexplorer:connect', { configId: 'mg' })).code, 'DESTINATION_NOT_ALLOWED');
+  assert.equal(confirm.mock.calls[0].arguments[0].detail, '127.0.0.1:27017');
+  for (const target of [{ host: '169.254.169.254' }, { connection_uri: 'mongodb://localhost:27017,[::ffff:a9fe:a9fe]:27017/app' }]) {
+    Object.assign(row, target);
+    assert.equal((await invoke('dbexplorer:connect', { configId: 'mg' })).success, false);
+    Object.assign(row, { host: '127.0.0.1', connection_uri: null });
+  }
+  assert.equal(confirm.mock.callCount(), 1);
+  assert.equal(connect.mock.callCount(), 0);
+
+  allow = true;
+  assert.equal((await invoke('dbexplorer:connect', { configId: 'mg' })).success, false);
+  // Asked once per profile and destination while the app runs.
+  assert.equal((await invoke('dbexplorer:connect', { configId: 'mg' })).success, false);
+  assert.equal(confirm.mock.callCount(), 2);
+  assert.equal(connect.mock.callCount(), 2);
+  assert.ok(lookups.every((lookup) => typeof lookup === 'function'), 'the driver resolves every host through the guard');
+});
+
+test('the MongoDB connect guard refuses metadata and unconfirmed private hosts the driver discovers', async (t) => {
+  const answers: Record<string, string> = { 'public.test': '93.184.216.34', 'meta.test': '169.254.169.254', 'lan.test': '10.0.0.7' };
+  t.mock.method(dns, 'lookup', async (host: string) => [{ address: answers[host], family: 4 }]);
+  const resolveWith = (guard: { lookup: LookupFunction }, host: string) => new Promise((resolve) => {
+    guard.lookup(host, { all: true }, (error, addresses) => resolve(error ? 'refused' : addresses));
+  });
+
+  const publicGuard = await guardMongoDestinations({ type: 'mongodb', host: 'public.test', port: 27017 }, async () => {
+    throw new Error('a public seed needs no confirmation');
+  });
+  assert.ok(publicGuard);
+  assert.deepEqual(await resolveWith(publicGuard, 'public.test'), [{ address: '93.184.216.34', family: 4 }]);
+  assert.equal(await resolveWith(publicGuard, 'meta.test'), 'refused');
+  assert.equal(await resolveWith(publicGuard, 'lan.test'), 'refused');
+  assert.deepEqual(['93.184.216.34', '10.0.0.7', '169.254.169.254'].map(publicGuard.allowsAddress), [true, false, false]);
+
+  const lanGuard = await guardMongoDestinations({ type: 'mongodb', host: 'lan.test', port: 27017 }, async () => true);
+  assert.ok(lanGuard);
+  assert.deepEqual(await resolveWith(lanGuard, 'lan.test'), [{ address: '10.0.0.7', family: 4 }]);
+  assert.equal(await resolveWith(lanGuard, 'meta.test'), 'refused');
+  assert.equal(await guardMongoDestinations({ type: 'mongodb', host: 'lan.test', port: 27017 }, async () => false), null);
+
+  // A member the driver dials by IP (no lookup) closes the client.
+  let closed = 0;
+  t.mock.method(MongoClient.prototype, 'close', async () => { closed += 1; });
+  t.mock.method(MongoClient.prototype, 'connect', async function (this: MongoClient) {
+    (this as unknown as { emit: (name: string, event: object) => void }).emit('serverOpening', { address: '[fd00:ec2::254]:27017' });
+    return this;
+  });
+  const adapter = new MongoDBAdapter({ host: 'public.test', port: 27017, database: 'app', destinationGuard: publicGuard });
+  await assert.rejects(adapter.connect(), /Invalid MongoDB destination/);
+  assert.equal(closed, 1);
+  assert.equal(adapter.isConnected(), false);
 });

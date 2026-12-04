@@ -33,15 +33,29 @@ const createDbShellPtySchema = z.object({
   rows: z.number().finite().positive().optional(),
 });
 
-/** The encrypted CA stays in the main process; the renderer sees only its fingerprint. */
-function toRendererConnection<T extends Partial<DBConnectionsTable>>(
-  connection: T
-): Omit<T, 'ssl_ca_encrypted'> {
-  const rest = { ...connection };
-  delete rest.ssl_ca_encrypted;
+/** Profile columns the renderer may see: never the encrypted password or CA. */
+const RENDERER_COLUMNS = [
+  'id', 'name', 'type', 'host', 'port', 'database', 'username', 'connection_mode', 'ssh_host_id',
+  'ssh_tunnel_enabled', 'ssl_enabled', 'ssl_mode', 'ssl_ca_fingerprint', 'ssl_legacy_hint',
+  'read_only', 'color', 'file_path', 'is_remote', 'remote_path', 'remote_host_id',
+  'local_cache_path', 'last_sync_at', 'auth_database', 'replica_set', 'connection_uri',
+  'direct_connection', 'read_preference', 'execution_mode', 'docker_container', 'favorite',
+  'folder_id', 'sort_order', 'created_at', 'updated_at',
+] as const satisfies readonly (keyof DBConnectionsTable)[];
+
+export type RendererDBConnection = Partial<Pick<DBConnectionsTable, (typeof RENDERER_COLUMNS)[number]>> & {
+  hasPassword: boolean;
+};
+
+/** The renderer gets whether a password is saved, never its ciphertext (or the CA's). */
+function toRendererConnection(connection: Partial<DBConnectionsTable>): RendererDBConnection {
+  const view: Record<string, unknown> = { hasPassword: !!connection.password_encrypted };
+  for (const column of RENDERER_COLUMNS) {
+    if (column in connection) view[column] = connection[column];
+  }
   // Rows saved by older versions can still hold a password or secret option in the string.
-  if ('connection_uri' in rest) rest.connection_uri = connectionUriForRenderer(rest.connection_uri);
-  return rest;
+  if ('connection_uri' in view) view.connection_uri = connectionUriForRenderer(connection.connection_uri);
+  return view as RendererDBConnection;
 }
 
 /**
@@ -74,13 +88,16 @@ export async function migrateLegacyConnectionUris(db: Kysely<Database>): Promise
       if (split?.username && !row.username) patch.username = split.username;
       if (split?.password && !row.password_encrypted) {
         patch.password_encrypted = cryptoManager.encryptData(split.password);
-      } else if (split?.password) {
+      }
+      // Two different passwords: the saved one wins, so the user must check which one is right.
+      const droppedPassword = !!split?.password && !!row.password_encrypted;
+      if (droppedPassword) {
         logger.warn('Removed a password from a stored connection string, kept the saved password', { id: row.id });
       }
       if (split?.secretOptions.length) {
         logger.warn('Removed secret options from a stored connection string', { id: row.id, options: split.secretOptions });
       }
-      if (!split || split.secretOptions.length) changedProfiles.push(row.name);
+      if (!split || split.secretOptions.length || droppedPassword) changedProfiles.push(row.name);
       await trx.updateTable('db_connections').set(patch).where('id', '=', row.id).execute();
     }
   });
@@ -97,6 +114,13 @@ const SESSION_COLUMNS = [
 
 /** Shell PTYs started per profile. shortcut: ids of exited shells stay until the profile changes (kill ignores them), prune on PTY exit if this grows. */
 const shellSessions = new Map<string, Set<string>>();
+
+/** Ends a profile's open sessions and shells, so a reconnect has to read it again. */
+async function endProfileSessions(id: string): Promise<void> {
+  await dbConnectionManager.disconnectForConfig(id);
+  for (const sessionId of shellSessions.get(id) ?? []) localPtyManager.kill(sessionId);
+  shellSessions.delete(id);
+}
 
 /** Validated CA columns for a create/update; null clears them. */
 function caColumns(pem: string | null) {
@@ -470,7 +494,7 @@ export function setupDBConnectionHandlers(
 
         logger.info('Database connection created', { id, name: data.name, type: data.type });
 
-        return { success: true, connection: toRendererConnection({ ...newConnection, id }) };
+        return { success: true, connection: toRendererConnection({ ...newConnection, id } as Partial<DBConnectionsTable>) };
       } catch (error) {
         if (error instanceof MongoUriOptionError) return { success: false, i18nKey: error.i18nKey };
         logger.error('Failed to create database connection', error);
@@ -546,19 +570,16 @@ export function setupDBConnectionHandlers(
         }
 
         const before = await dbConnectionQueries.getById(id);
-        await dbConnectionQueries.update(id, dbUpdate as any);
-        const after = await dbConnectionQueries.getById(id);
-
         // Open sessions and shells keep the settings they started with; end them so a reconnect
         // applies a new read-only flag, target or credentials.
-        if (
+        const endsSessions =
           update.password !== undefined ||
-          SESSION_COLUMNS.some((column) => before?.[column] !== after?.[column])
-        ) {
-          await dbConnectionManager.disconnectForConfig(id);
-          for (const sessionId of shellSessions.get(id) ?? []) localPtyManager.kill(sessionId);
-          shellSessions.delete(id);
-        }
+          SESSION_COLUMNS.some((column) => column in dbUpdate && dbUpdate[column] !== before?.[column]);
+        // Before the write: a connect that read the old row can no longer register its session.
+        if (endsSessions) dbConnectionManager.invalidateConfig(id);
+        await dbConnectionQueries.update(id, dbUpdate as any);
+        // After the write too: catches a connect that read the old row between the two.
+        if (endsSessions) await endProfileSessions(id);
 
         logger.info('Database connection updated', { id });
 
@@ -579,10 +600,10 @@ export function setupDBConnectionHandlers(
    */
   safeHandle('db:dbconnections:delete', idSchema, async (_event, id) => {
     try {
-      // Disconnect its open sessions (the manager keys them by session id, not profile id)
-      await dbConnectionManager.disconnectForConfig(id);
-
+      // Refuse connects in flight, delete, then end what was opened before the row was gone.
+      dbConnectionManager.invalidateConfig(id);
       await dbConnectionQueries.delete(id);
+      await endProfileSessions(id);
 
       logger.info('Database connection deleted', { id });
 

@@ -12,7 +12,7 @@ Yes. OwnShell is free software under the [GNU General Public License v3.0](https
 
 ### Do I need an account or an internet connection?
 
-No account. OwnShell works offline; only update checks and release notes use the internet. See [Privacy & network](/privacy).
+No account. OwnShell's local features work offline; connections to your servers need the network to reach them, and otherwise only update checks and release notes use the internet. See [Privacy & network](/privacy).
 
 ### How do I update?
 
@@ -42,7 +42,7 @@ No analytics, no usage tracking, no automatic crash or diagnostics reports. Bugs
 
 ### How does OwnShell verify SSH host keys?
 
-On the first connection OwnShell shows the server's key fingerprint and connects only after you confirm it; later connections are refused if the key changes. The native terminal accepts only the key stored in OwnShell, or asks through OpenSSH when none is stored. See [Host key verification](/features/ssh#host-key-verification).
+On the first connection OwnShell shows the server's key fingerprint and connects only after you confirm it; later connections are refused if the key changes. The native terminal accepts only the key stored in OwnShell, or, when none is stored, relies on OpenSSH's `known_hosts` and asks for unknown servers. See [Host key verification](/features/ssh#host-key-verification).
 
 ## Connections
 

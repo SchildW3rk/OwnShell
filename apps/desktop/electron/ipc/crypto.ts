@@ -233,18 +233,7 @@ export function setupCryptoHandlers(mainWindow: BrowserWindow, db: Kysely<Databa
     }
   });
 
-  /**
-   * Decrypt data with master key
-   */
-  safeHandle('crypto:decrypt-data', secretStringSchema, async (_event, encrypted) => {
-    try {
-      logger.debug('IPC: crypto:decrypt-data');
-      return cryptoManager.decryptData(encrypted);
-    } catch (error) {
-      logger.error('Failed to decrypt data', error);
-      throw error;
-    }
-  });
+  // No generic decrypt channel: secrets are decrypted in the main process only, where they are used.
 
   logger.info('Crypto IPC handlers setup complete');
 }

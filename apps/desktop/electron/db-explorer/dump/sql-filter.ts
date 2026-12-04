@@ -4,6 +4,7 @@ import { pipeline } from 'stream/promises';
 import { createGunzip } from 'zlib';
 import { logger } from '../../logger';
 import { SqlImportError } from './sqlite-runner';
+import { ClientOutputError } from './types';
 
 /*
  * psql and the mysql/mariadb clients run their own commands from the input (`\!`, `system`,
@@ -684,12 +685,14 @@ export class SQLFilterTransform extends Transform {
  * psql (ON_ERROR_STOP=1: exit code 3) or mysql (`ERROR <code> (<state>) at line <n>`) stopped at an
  * SQL error. Its message can quote row data, so it goes only to the user (i18n param `detail`); the
  * log message holds the code and line. psql reading stdin prints no line number. Any other failure
- * (connection, login, missing tool) keeps the client's text.
+ * (connection, login, missing tool) shows the client's text to the user and logs only the exit code.
  */
 export function sqlRestoreError(type: string, stderr: string, exitCode: number | null): Error {
   const pg = type === 'postgres' && exitCode === 3;
   const my = type === 'mysql' ? /^ERROR (\d+) \(([0-9A-Z]{5})\) at line (\d+)/m.exec(stderr) : null;
-  if (!pg && !my) return new Error(stderr || `Import failed with exit code ${exitCode}`);
+  if (!pg && !my) {
+    return new ClientOutputError(stderr || `Import failed with exit code ${exitCode}`, `Import failed with exit code ${exitCode}`);
+  }
   const where = my ? `line ${my[3]}, ${my[1]} ${my[2]}` : 'psql';
   return new SqlImportError(
     `Import stopped by an SQL error (${where}, exit code ${exitCode})`,

@@ -360,6 +360,7 @@ export const DBConnectionModal: React.FC<DBConnectionModalProps> = ({
             formData={formData}
             showDatabaseName={showDatabaseName}
             showUsername={showUsername}
+            hasSavedPassword={editConnection?.hasPassword}
             onChange={setFormData}
           />
         )}
