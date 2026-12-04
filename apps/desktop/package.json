@@ -1,6 +1,6 @@
 {
   "name": "ownshell-desktop",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "OwnShell - Modern SSH Client for Desktop",
   "homepage": "https://ownshell.app",
   "main": "dist-electron/main.js",
