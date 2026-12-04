@@ -32,7 +32,7 @@ Fast entrypoint for agents working in this repository. Contributor-useful agent 
 
 - OwnShell is a local-first desktop DevOps workspace: SSH, SFTP, S3, Docker, databases, vault/env management, API client, and updates.
 - OwnShell is free software under GPL-3.0-only: no payment, pricing, license keys, evaluation period or license server. Do not reintroduce them.
-- Team Vaults / self-hosted encrypted sync is a roadmap item, not a shipped feature. Do not describe it as available.
+- Team vaults sync through a folder the team syncs itself (Git, Syncthing, network share), encrypted with one shared team password. There is no OwnShell server, per-person access, member removal or peer-to-peer sync; do not describe those as available.
 - Personal mode must remain local-first, private, and usable without an account.
 - OwnShell sends no automatic crash or diagnostics reports.
 

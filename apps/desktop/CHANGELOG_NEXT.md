@@ -1,3 +1,13 @@
+## OwnShell 2.3
+
+### Team vaults
+- Share hosts, SSH keys, snippets and logins with your team, or between your own Macs, under **Vault → Team vaults**.
+- A team vault is a folder you already sync: a private Git repository, Syncthing, iCloud Drive, Dropbox or a network share. OwnShell needs no server and no account.
+- Everything in the folder is encrypted with a team password (AES-256-GCM, one file per item so Git merges stay clean).
+- Changes sync both ways while OwnShell is unlocked. If two people change the same item, the newer change wins and you are told.
+- SSH keys are never shared automatically, and shared items never overwrite your personal ones.
+- Everyone with the team password can read and change all shared items. When someone leaves, create a new team vault and change the shared secrets.
+
 ## OwnShell 2.2
 
 ### Saved views

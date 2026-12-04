@@ -15,11 +15,8 @@ OwnShell reduces context switches: open a project or environment, SSH into the s
 - Database client for Postgres, MySQL, SQLite, Redis and MongoDB.
 - REST API client with collections, environments from the vault and requests routed through an SSH host.
 - Encrypted local vault for credentials and `.env` management.
+- Team vaults: share hosts, SSH keys, snippets and logins through an encrypted folder the team syncs itself (Git, Syncthing, network share), protected by a team password. No server or account.
 - Privacy-first: no account, no tracking, no analytics, no telemetry and no cloud sync for workspace data.
-
-## Planned (not available yet)
-
-- Team Vaults: self-hosted, end-to-end encrypted sync for teams.
 
 ## Open Source
 

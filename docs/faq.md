@@ -20,7 +20,7 @@ OwnShell checks for updates automatically and shows a notice. Downloaded updates
 
 ### Can I sync my setup between Macs?
 
-Not automatically. Use an encrypted [backup](/advanced/backup-restore) to move your data. Team Vaults with self-hosted, end-to-end encrypted sync are planned, but not available yet.
+Use an encrypted [backup](/advanced/backup-restore) to move all your data once. To keep hosts, keys, snippets and logins in sync between Macs or with a team, use a [team vault](/features/team-vaults): an encrypted folder you sync yourself, for example with Git or Syncthing.
 
 ## Security
 
