@@ -19,6 +19,7 @@ import { logger } from './logger';
 import { setupQuickAccess } from './quick-access';
 import { setupOperationalNotesHandlers } from './ipc/operational-notes';
 import { setupTeamVaultHandlers } from './ipc/team-vaults';
+import { setupTeamHubHandlers } from './ipc/team-hub';
 import { initDatabase, runMigrations, closeDatabase } from './db/init';
 import { cryptoManager } from './security/crypto';
 import { setupDatabaseHandlers } from './ipc/database';
@@ -557,6 +558,7 @@ function setupIPC(window: BrowserWindow) {
 
   // Team vaults (shared folder, team password)
   setupTeamVaultHandlers(db, () => mainWindow);
+  setupTeamHubHandlers(db);
 
   // Global shortcut and menu bar icon
   setupQuickAccess(() => mainWindow, db, process.env.OWNSHELL_BENCHMARK !== '1');

@@ -12,7 +12,7 @@ export interface TeamVault {
 }
 
 export interface TeamIssue {
-  reason: 'remote-won' | 'local-won' | 'restored' | 'kept' | 'id-taken' | 'personal-key' | 'missing-ref' | 'invalid-file';
+  reason: 'remote-won' | 'local-won' | 'restored' | 'kept' | 'id-taken' | 'personal-key' | 'missing-ref' | 'invalid-file' | 'conflict-copy' | 'read-only';
   kind?: TeamItemKind;
   id?: string;
   label?: string;

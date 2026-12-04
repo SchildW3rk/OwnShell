@@ -1,7 +1,7 @@
 /**
- * Team vaults IPC and background sync. The team password is stored encrypted with the
- * master key; the team key is derived per sync and never kept around, so locking OwnShell
- * leaves nothing to wipe.
+ * Device sync (team vault folders) IPC and the background sync for folders and team servers.
+ * The sync password is stored encrypted with the master key; the team key is derived per
+ * sync and never kept around, so locking OwnShell leaves nothing to wipe.
  */
 import path from 'path';
 import { BrowserWindow, dialog } from 'electron';
@@ -10,7 +10,9 @@ import { z } from 'zod';
 import type { Database, TeamItemKind } from '@ownshell/core';
 import { cryptoManager } from '../security/crypto';
 import { createMeta, readMeta, unlockMeta } from '../team-vault/format';
-import { removeTeamKeys, syncTeamVault, withTeamLock, type MasterCrypto, type SyncResult } from '../team-vault/sync';
+import { deleteTeamRows, syncTeamVault, withTeamLock, type MasterCrypto, type SyncResult } from '../team-vault/sync';
+import { hubPermission, syncHub } from '../team-hub/team';
+import { allows } from '@ownshell/sync-protocol';
 import { logger } from '../logger';
 import { safeHandle } from './safe-ipc';
 import { noPayloadSchema } from './schemas/common';
@@ -22,25 +24,32 @@ const idSchema = z.string().min(1).max(200);
 const folderSchema = z.string().min(1).max(4096).refine((value) => path.isAbsolute(value), 'Absolute path required');
 const passwordSchema = z.string().min(8).max(1024);
 
-const master: MasterCrypto = {
+export const master: MasterCrypto = {
   isUnlocked: () => cryptoManager.isUnlocked(),
   encrypt: (plaintext) => cryptoManager.encryptData(plaintext),
   decrypt: (ciphertext) => cryptoManager.decryptData(ciphertext),
 };
 
-function notifyChanged(): void {
+export function notifyChanged(): void {
   for (const window of BrowserWindow.getAllWindows()) window.webContents.send('team-vaults:changed');
 }
 
 export async function syncTeam(db: Kysely<Database>, teamId: string): Promise<SyncResult> {
   const team = await db.selectFrom('team_vaults').selectAll().where('id', '=', teamId).executeTakeFirst();
   if (!team) throw new Error('team:not-found');
-  if (!team.password_encrypted) throw new Error('team:needs-password');
+  if (!team.hub_url && !team.password_encrypted) throw new Error('team:needs-password');
   try {
-    const meta = await readMeta(team.folder_path);
-    if (meta.teamId !== team.id) throw new Error('team:other-team');
-    const key = unlockMeta(meta, master.decrypt(team.password_encrypted));
-    const result = await syncTeamVault(db, master, { id: team.id, folder: team.folder_path }, key);
+    let result: SyncResult;
+    if (team.hub_url) {
+      const hub = await syncHub(db, master, team.id);
+      result = hub;
+      if (hub.status !== 'member') notifyChanged(); // waiting for approval, or removed
+    } else {
+      const meta = await readMeta(team.folder_path);
+      if (meta.teamId !== team.id) throw new Error('team:other-team');
+      const key = unlockMeta(meta, master.decrypt(team.password_encrypted));
+      result = await syncTeamVault(db, master, { id: team.id, folder: team.folder_path }, key);
+    }
     await db.updateTable('team_vaults').set({ last_synced_at: Date.now(), last_error: null }).where('id', '=', team.id).execute();
     if (result.received > 0 || result.deleted > 0) notifyChanged();
     return result;
@@ -53,7 +62,14 @@ export async function syncTeam(db: Kysely<Database>, teamId: string): Promise<Sy
 
 async function syncAll(db: Kysely<Database>): Promise<void> {
   if (!cryptoManager.isUnlocked()) return;
-  const teams = await db.selectFrom('team_vaults').select('id').where('password_encrypted', '!=', '').execute();
+  const teams = await db
+    .selectFrom('team_vaults')
+    .select('id')
+    .where((eb) => eb.or([
+      eb.and([eb('hub_url', 'is', null), eb('password_encrypted', '!=', '')]),
+      eb.and([eb('hub_url', 'is not', null), eb('hub_config_encrypted', '!=', '')]),
+    ]))
+    .execute();
   for (const { id } of teams) {
     await syncTeam(db, id).catch((error) => logger.warn('Team vault sync failed', { error: (error as Error).message }));
   }
@@ -61,8 +77,8 @@ async function syncAll(db: Kysely<Database>): Promise<void> {
 
 export function setupTeamVaultHandlers(db: Kysely<Database>, getWindow: () => BrowserWindow | null): void {
   safeHandle('team-vaults:list', noPayloadSchema, async () => {
-    const rows = await db.selectFrom('team_vaults').selectAll().orderBy('name').execute();
-    return rows.map(({ password_encrypted, ...row }) => ({ ...row, needsPassword: password_encrypted === '' }));
+    const rows = await db.selectFrom('team_vaults').selectAll().where('hub_url', 'is', null).orderBy('name').execute();
+    return rows.map(({ password_encrypted, hub_url: _url, hub_config_encrypted: _config, ...row }) => ({ ...row, needsPassword: password_encrypted === '' }));
   });
 
   safeHandle('team-vaults:pickFolder', noPayloadSchema, async () => {
@@ -137,12 +153,7 @@ export function setupTeamVaultHandlers(db: Kysely<Database>, getWindow: () => Br
     async (_event, { id, removeCopies }) => {
       await withTeamLock(() =>
         db.transaction().execute(async (trx) => {
-          if (removeCopies) {
-            for (const table of ['hosts', 'snippets', 'vault_credentials'] as const) {
-              await trx.deleteFrom(table as 'hosts').where('team_vault_id', '=', id).execute();
-            }
-            await removeTeamKeys(trx, id);
-          }
+          if (removeCopies) await deleteTeamRows(trx, id);
           // ON DELETE SET NULL turns kept copies into personal items; state rows cascade.
           await trx.deleteFrom('team_vaults').where('id', '=', id).execute();
         })
@@ -163,6 +174,15 @@ export function setupTeamVaultHandlers(db: Kysely<Database>, getWindow: () => Br
         const team = await db.selectFrom('team_vaults').select('id').where('id', '=', teamId).executeTakeFirst();
         if (!team) throw new Error('team:not-found');
       }
+      // Team servers: adding needs write permission, removing for everyone needs delete.
+      const row = await db.selectFrom(TABLE[kind as TeamItemKind] as 'hosts').select('team_vault_id').where('id', '=', id).executeTakeFirst();
+      const previous = row?.team_vault_id ?? null;
+      if (previous === teamId) return;
+      for (const [team, need] of [[teamId, 'write'], [previous, 'delete']] as const) {
+        if (!team) continue;
+        const permission = await hubPermission(db, master, team);
+        if (permission !== null && (permission === 'none' || !allows(permission, need))) throw new Error('team:forbidden');
+      }
       if (kind === 'host' && teamId) {
         const host = await db.selectFrom('hosts').select(['key_id']).where('id', '=', id).executeTakeFirstOrThrow();
         if (host.key_id) {
@@ -174,7 +194,7 @@ export function setupTeamVaultHandlers(db: Kysely<Database>, getWindow: () => Br
         db.updateTable(TABLE[kind as TeamItemKind] as 'hosts').set({ team_vault_id: teamId }).where('id', '=', id).execute()
       );
       notifyChanged();
-      if (teamId) void syncTeam(db, teamId).catch(() => {});
+      for (const team of new Set([teamId, previous])) if (team) void syncTeam(db, team).catch(() => {});
     }
   );
 

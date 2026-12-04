@@ -28,7 +28,7 @@ export const MobileExportDialogHost: React.FC = () => {
 };
 
 /** Renders the QR code as SVG rects (dark on white so phones can scan it in dark mode too). */
-const QrCode: React.FC<{ text: string; label: string }> = ({ text, label }) => {
+export const QrCode: React.FC<{ text: string; label: string }> = ({ text, label }) => {
   const cells = useMemo(() => {
     const qr = qrcode(0, 'M');
     qr.addData(text);

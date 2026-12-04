@@ -3,24 +3,28 @@ import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
 import { AlertTriangle, FolderOpen, RefreshCw, Share2, Users } from 'lucide-react';
 import { Button, ConfirmDialog, FormField, FormInput, Modal } from '@ownshell/ui';
+import { i18n } from '../../i18n';
 
 import type { TeamItemKind, TeamSyncResult, TeamVault } from '../../../electron/preload/team-vaults';
 
 type Items = Awaited<ReturnType<typeof window.electronAPI.teamVaults.items>>;
 const KINDS: TeamItemKind[] = ['host', 'key', 'snippet', 'credential'];
 
-/** Main-process errors arrive as "…Error: team:<code>"; anything else is shown generically. */
-export function teamErrorKey(error: unknown): string {
+/** Texts of device sync ('teamVaults') or the team server ('teamServer'). */
+export type TeamTexts = 'teamVaults' | 'teamServer';
+
+/** Main-process errors arrive as "…Error: team:<code>"; unknown codes are shown generically. */
+export function teamErrorKey(error: unknown, ns: TeamTexts = 'teamVaults'): string {
   const code = /team:([a-z-]+)/.exec(error instanceof Error ? error.message : String(error ?? ''))?.[1];
-  return `teamVaults.errors.${code ?? 'failed'}`;
+  return code && i18n.exists(`${ns}.errors.${code}`) ? `${ns}.errors.${code}` : `${ns}.errors.failed`;
 }
 
-function useResultToast() {
+export function useResultToast(ns: TeamTexts = 'teamVaults') {
   const { t } = useTranslation();
   return (result: TeamSyncResult) => {
-    toast.success(t('teamVaults.synced', { received: result.received, sent: result.sent, deleted: result.deleted }));
+    toast.success(t(`${ns}.synced`, { received: result.received, sent: result.sent, deleted: result.deleted }));
     for (const issue of result.issues.slice(0, 5)) {
-      toast(t(`teamVaults.issues.${issue.reason}`, { name: issue.label ?? issue.file ?? '' }), { icon: '⚠️' });
+      toast(t(`${ns}.issues.${issue.reason}`, { name: issue.label ?? issue.file ?? '' }), { icon: '⚠️' });
     }
   };
 }
@@ -96,7 +100,19 @@ const TeamForm: React.FC<{ mode: 'create' | 'join'; onClose: () => void; onDone:
   );
 };
 
-const ShareDialog: React.FC<{ team: TeamVault; teams: TeamVault[]; onClose: () => void }> = ({ team, teams, onClose }) => {
+interface TeamRef {
+  id: string;
+  name: string;
+}
+
+export const ShareDialog: React.FC<{
+  team: TeamRef;
+  teams: TeamRef[];
+  onClose: () => void;
+  ns?: TeamTexts;
+  canAdd?: boolean;
+  canRemove?: boolean;
+}> = ({ team, teams, onClose, ns = 'teamVaults', canAdd = true, canRemove = true }) => {
   const { t } = useTranslation();
   const [items, setItems] = useState<Items | null>(null);
   const reload = useCallback(() => window.electronAPI.teamVaults.items().then(setItems).catch(() => toast.error(t('teamVaults.errors.failed'))), [t]);
@@ -107,14 +123,14 @@ const ShareDialog: React.FC<{ team: TeamVault; teams: TeamVault[]; onClose: () =
       await window.electronAPI.teamVaults.share(kind, id, shared ? null : team.id);
       await reload();
     } catch (error) {
-      toast.error(t(teamErrorKey(error)));
+      toast.error(t(teamErrorKey(error, ns)));
     }
   };
 
   return (
-    <Modal isOpen onClose={onClose} title={t('teamVaults.shareTitle', { name: team.name })} size="xl">
+    <Modal isOpen onClose={onClose} title={t(`${ns}.shareTitle`, { name: team.name })} size="xl">
       <div className="space-y-4">
-        <p className="text-sm text-muted-foreground">{t('teamVaults.shareHint')}</p>
+        <p className="text-sm text-muted-foreground">{t(`${ns}.shareHint`)}</p>
         {items &&
           KINDS.map((kind) => (
             <section key={kind} className="space-y-1">
@@ -122,7 +138,7 @@ const ShareDialog: React.FC<{ team: TeamVault; teams: TeamVault[]; onClose: () =
               {kind === 'key' && (
                 <p className="flex items-start gap-1.5 text-xs text-warning">
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  {t('teamVaults.keyWarning')}
+                  {t(`${ns}.keyWarning`)}
                 </p>
               )}
               {items[kind].length === 0 ? (
@@ -135,9 +151,9 @@ const ShareDialog: React.FC<{ team: TeamVault; teams: TeamVault[]; onClose: () =
                     return (
                       <li key={item.id}>
                         <label className="flex cursor-pointer items-center gap-2 px-3 py-1.5 text-sm hover:bg-muted/40">
-                          <input type="checkbox" checked={shared} disabled={!!other} onChange={() => void toggle(kind, item.id, shared)} />
+                          <input type="checkbox" checked={shared} disabled={!!other || (shared ? !canRemove : !canAdd)} onChange={() => void toggle(kind, item.id, shared)} />
                           <span className="truncate text-foreground">{item.label}</span>
-                          {other && <span className="ml-auto text-xs text-muted-foreground">{t('teamVaults.inOtherTeam', { name: other.name })}</span>}
+                          {other && <span className="ml-auto text-xs text-muted-foreground">{t(`${ns}.inOtherTeam`, { name: other.name })}</span>}
                         </label>
                       </li>
                     );

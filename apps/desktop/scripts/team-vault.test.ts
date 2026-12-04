@@ -2,52 +2,10 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { Kysely, SqliteDialect } from 'kysely';
-import type { Database } from '@ownshell/core';
-import { runIncrementalMigrations } from '../electron/db/incremental-migrations';
 import { createMeta, readMeta, unlockMeta, writeItem } from '../electron/team-vault/format';
-import { syncTeamVault, type MasterCrypto } from '../electron/team-vault/sync';
-
-function createDb(): Kysely<Database> {
-  const sqlite = new DatabaseSync(':memory:');
-  const initSource = readFileSync(path.join(__dirname, '../electron/db/init.ts'), 'utf8');
-  const inline = /function getInlineMigration\(\): string \{\s*return `([\s\S]*?)`;/.exec(initSource);
-  assert.ok(inline);
-  sqlite.exec(inline[1].replace(/\$\{Date\.now\(\)\}/g, String(Date.now())));
-  runIncrementalMigrations(sqlite as never);
-  sqlite.exec('PRAGMA foreign_keys = ON');
-  return new Kysely<Database>({
-    dialect: new SqliteDialect({
-      database: {
-        close: () => sqlite.close(),
-        prepare(sql: string) {
-          const statement = sqlite.prepare(sql);
-          return {
-            reader: statement.columns().length > 0,
-            all: (params: ReadonlyArray<unknown>) => statement.all(...(params as never[])),
-            run: (params: ReadonlyArray<unknown>) => statement.run(...(params as never[])),
-            iterate: (params: ReadonlyArray<unknown>) => statement.iterate(...(params as never[])),
-          };
-        },
-      },
-    }),
-  });
-}
-
-// Each Mac has its own master key: a different reversible prefix per member.
-const master = (name: string): MasterCrypto => ({
-  isUnlocked: () => true,
-  encrypt: (plain) => `${name}:${Buffer.from(plain).toString('base64')}`,
-  decrypt: (cipher) => {
-    assert.ok(cipher.startsWith(`${name}:`), 'secret encrypted for another Mac');
-    return Buffer.from(cipher.slice(name.length + 1), 'base64').toString();
-  },
-});
-
-const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-const T = 1_700_000_000_000;
+import { syncTeamVault } from '../electron/team-vault/sync';
+import { T, addHost, createDb, master, uuid } from './team-test-helpers';
 
 async function member(name: string, folder: string, teamId: string, key: Buffer) {
   const db = createDb();
@@ -55,14 +13,6 @@ async function member(name: string, folder: string, teamId: string, key: Buffer)
   await db.insertInto('team_vaults').values({ id: teamId, name: 'Ops', folder_path: folder, password_encrypted: 'x', last_synced_at: null, last_error: null, created_at: T, updated_at: T }).execute();
   const sync = () => syncTeamVault(db, crypto, { id: teamId, folder }, key);
   return { db, crypto, sync };
-}
-
-async function addHost(m: { db: Kysely<Database>; crypto: MasterCrypto }, n: number, label: string, team: string | null, extra: Record<string, unknown> = {}) {
-  await m.db.insertInto('hosts').values({
-    id: uuid(n), label, hostname: `${label}.example`, port: 22, username: 'deploy', auth_type: 'password',
-    password_encrypted: m.crypto.encrypt('s3cret'), key_id: null, jump_host_id: null, connection_type: 'ssh',
-    favorite: 0, folder_id: null, sort_order: 0, team_vault_id: team, created_at: T, updated_at: T, ...extra,
-  } as never).execute();
 }
 
 async function setup() {
@@ -118,8 +68,8 @@ test('two members: share, edit, conflict, delete, unshare', async () => {
     assert.equal(await b.db.selectFrom('hosts').select('id').where('id', '=', uuid(3)).executeTakeFirst(), undefined);
 
     // Steady state: nothing moves.
-    assert.deepEqual(await a.sync(), { received: 0, sent: 0, deleted: 0, ignoredFiles: 0, issues: [] });
-    assert.deepEqual(await b.sync(), { received: 0, sent: 0, deleted: 0, ignoredFiles: 0, issues: [] });
+    assert.deepEqual(await a.sync(), { received: 0, sent: 0, deleted: 0, ignoredFiles: 0, issues: [], conflicts: 0 });
+    assert.deepEqual(await b.sync(), { received: 0, sent: 0, deleted: 0, ignoredFiles: 0, issues: [], conflicts: 0 });
 
     // Local-only changes (favorite, folder) are not shared.
     await b.db.updateTable('hosts').set({ favorite: 1 }).where('id', '=', uuid(1)).execute();
@@ -148,7 +98,7 @@ test('two members: share, edit, conflict, delete, unshare', async () => {
     await a.sync();
     assert.equal((await b.sync()).deleted, 1);
     assert.equal(await b.db.selectFrom('vault_credentials').select('id').where('id', '=', uuid(30)).executeTakeFirst(), undefined);
-    assert.deepEqual(await b.sync(), { received: 0, sent: 0, deleted: 0, ignoredFiles: 0, issues: [] });
+    assert.deepEqual(await b.sync(), { received: 0, sent: 0, deleted: 0, ignoredFiles: 0, issues: [], conflicts: 0 });
 
     // Unsharing removes the item for the others, the owner keeps it as personal.
     await a.db.updateTable('snippets').set({ team_vault_id: null }).where('id', '=', uuid(20)).execute();
@@ -226,7 +176,7 @@ test('a deleted shared key stays for personal hosts; hosts wait for keys that ar
     const kept = await b.db.selectFrom('keys').select(['team_vault_id', 'private_key_encrypted']).where('id', '=', uuid(40)).executeTakeFirstOrThrow();
     assert.equal(kept.team_vault_id, null);
     assert.equal(b.crypto.decrypt(kept.private_key_encrypted), 'TEAMKEY');
-    assert.deepEqual(await b.sync(), { received: 0, sent: 0, deleted: 0, ignoredFiles: 0, issues: [] });
+    assert.deepEqual(await b.sync(), { received: 0, sent: 0, deleted: 0, ignoredFiles: 0, issues: [], conflicts: 0 });
 
     // A host file arrives before its key file (sync tools deliver in any order).
     const hostFields = { label: 'needs-key', hostname: 'k.example', port: 22, username: 'root', auth_type: 'key' as const, password: null, key_id: uuid(42), jump_host_id: null, connection_type: 'ssh' as const, persistent_session: 0 as const };
@@ -238,7 +188,7 @@ test('a deleted shared key stays for personal hosts; hosts wait for keys that ar
     const late = await b.sync();
     assert.equal(late.received, 2);
     assert.equal((await b.db.selectFrom('hosts').select('key_id').where('id', '=', uuid(43)).executeTakeFirstOrThrow()).key_id, uuid(42));
-    assert.deepEqual(await b.sync(), { received: 0, sent: 0, deleted: 0, ignoredFiles: 0, issues: [] });
+    assert.deepEqual(await b.sync(), { received: 0, sent: 0, deleted: 0, ignoredFiles: 0, issues: [], conflicts: 0 });
   } finally {
     done();
   }

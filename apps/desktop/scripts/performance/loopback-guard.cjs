@@ -5,7 +5,11 @@ if (process.env.OWNSHELL_BENCHMARK === '1') {
   const tls = require('node:tls');
   const dns = require('node:dns');
   const blockedConnections = [];
-  const allowed = host => host === '127.0.0.1' || host === '::1' || host === '[::1]' || host === 'localhost';
+  // Team server e2e (scripts/team-server-e2e.cjs) opts into private LAN addresses; never public ones.
+  const lan = process.env.OWNSHELL_BENCHMARK_ALLOW_LAN === '1'
+    ? (host) => /^(0\.0\.0\.0|255\.255\.255\.255|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$/.test(host)
+    : () => false;
+  const allowed = host => host === '127.0.0.1' || host === '::1' || host === '[::1]' || host === 'localhost' || lan(host);
   function assertHost(host) {
     if (!allowed(host)) { blockedConnections.push({ at: performance.now(), host }); throw new Error(`Benchmark forbids non-loopback connection: ${host}`); }
   }

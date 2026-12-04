@@ -1,0 +1,19 @@
+# OwnShell team server. Start: docker compose up -d   Setup code: docker compose logs
+services:
+  ownshell-hub:
+    build:
+      context: ../..
+      dockerfile: apps/sync-hub/Dockerfile
+    image: ownshell-hub
+    restart: unless-stopped
+    # Host networking lets OwnShell find the server in your network (Linux).
+    # Without it, use the "ports" block instead and connect by address.
+    network_mode: host
+    # ports:
+    #   - "7464:7464"
+    environment:
+      HUB_NAME: ownshell-hub
+    volumes:
+      - ownshell-hub:/data
+volumes:
+  ownshell-hub:

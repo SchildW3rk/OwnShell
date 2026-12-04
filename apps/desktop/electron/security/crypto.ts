@@ -294,6 +294,8 @@ export async function clearEncryptedData(
   }
   await db.deleteFrom('team_vault_items').execute();
   await db.updateTable('team_vaults').set({ password_encrypted: '', updated_at: now }).execute();
+  // Team server device keys were encrypted with the old master key: this Mac joins again.
+  await db.updateTable('team_vaults').set({ hub_config_encrypted: '' }).where('hub_url', 'is not', null).execute();
 
   await db
     .updateTable('hosts')

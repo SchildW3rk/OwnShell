@@ -677,7 +677,9 @@ export function runIncrementalMigrations(sqlite: Database.Database): void {
         last_synced_at INTEGER,
         last_error TEXT,
         created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
+        updated_at INTEGER NOT NULL,
+        hub_url TEXT,
+        hub_config_encrypted TEXT
       );
       CREATE TABLE IF NOT EXISTS team_vault_items (
         team_vault_id TEXT NOT NULL REFERENCES team_vaults(id) ON DELETE CASCADE,

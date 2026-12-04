@@ -4,10 +4,12 @@
  * State per item (team_vault_items) = file revision and HMAC of the shared fields after the
  * last sync. With it every case has one rule:
  *   local edit only -> write file        remote edit only -> apply locally
- *   both edited     -> newer updatedAt wins, reported as conflict
+ *   both edited     -> folder: newer updatedAt wins; team server: theirs is applied and yours
+ *                      is kept as a personal copy (clocks differ, nothing is lost silently)
  *   deleted here, unchanged there -> tombstone file;  edited there -> restored, reported
  *   tombstone there, unchanged here -> delete here;  edited here -> kept and rewritten, reported
  * Remote data never touches rows of another team or personal rows (id + team_vault_id match).
+ * Without write or delete permission (team server) local changes are undone instead of sent.
  */
 import { randomUUID } from 'crypto';
 import type { Kysely, Transaction } from 'kysely';
@@ -18,6 +20,7 @@ import {
   fieldsHash,
   readItems,
   writeItem,
+  type RemoteItems,
   type TeamFields,
   type TeamPayload,
 } from './format';
@@ -36,7 +39,9 @@ export type TeamIssueReason =
   | 'id-taken' // a shared item has the id of one of your personal items
   | 'personal-key' // shared host uses a key that is not shared with this team
   | 'missing-ref' // shared host references a key or jump host that is not in the folder
-  | 'invalid-file'; // unreadable, damaged or foreign file in the team folder
+  | 'invalid-file' // unreadable, damaged or foreign file in the team folder
+  | 'conflict-copy' // both changed (team server): theirs applied, yours kept as a personal copy
+  | 'read-only'; // no permission for this change: undone, or kept as a personal item
 
 export interface TeamIssue {
   reason: TeamIssueReason;
@@ -52,11 +57,24 @@ export interface SyncResult {
   deleted: number;
   ignoredFiles: number;
   issues: TeamIssue[];
+  conflicts: number; // writes the team server refused because someone else was first
 }
 
 interface Team {
   id: string;
   folder: string;
+}
+
+/** Where shared items come from and go to: a team folder or a team server. */
+export interface SyncTarget {
+  teamId: string;
+  remote: RemoteItems;
+  hashKey: Buffer; // HMAC key for the local change detection hashes
+  conflicts: 'newer-wins' | 'keep-copy';
+  canWrite: boolean;
+  canDelete: boolean;
+  /** Returns the new revision, 'conflict' (someone else was first) or 'forbidden'. */
+  write(payload: TeamPayload, parent: string | null): Promise<string | 'conflict' | 'forbidden'>;
 }
 
 type Trx = Transaction<Database> | Kysely<Database>;
@@ -198,9 +216,33 @@ const running = new Map<string, Promise<SyncResult>>();
 export function syncTeamVault(db: Kysely<Database>, crypto: MasterCrypto, team: Team, key: Buffer): Promise<SyncResult> {
   const current = running.get(team.id);
   if (current) return current;
-  const run = withTeamLock(() => doSync(db, crypto, team, key)).finally(() => running.delete(team.id));
+  const run = withTeamLock(async () => {
+    if (!crypto.isUnlocked()) throw new Error('team:locked');
+    // Read and validate the whole folder before touching anything locally.
+    const remote = await readItems(team.folder, team.id, key);
+    return syncItems(db, crypto, {
+      teamId: team.id,
+      remote,
+      hashKey: key,
+      conflicts: 'newer-wins',
+      canWrite: true,
+      canDelete: true,
+      write: async (payload) => {
+        await writeItem(team.folder, team.id, key, payload);
+        return payload.rev;
+      },
+    });
+  }).finally(() => running.delete(team.id));
   running.set(team.id, run);
   return run;
+}
+
+/** Deletes every shared row of a team (keys still used by personal hosts become personal). */
+export async function deleteTeamRows(db: Trx, teamId: string): Promise<void> {
+  for (const table of ['hosts', 'snippets', 'vault_credentials'] as const) {
+    await db.deleteFrom(table as 'hosts').where('team_vault_id', '=', teamId).execute();
+  }
+  await removeTeamKeys(db, teamId);
 }
 
 /**
@@ -220,18 +262,23 @@ export async function removeTeamKeys(db: Trx, teamId: string, keyId?: string): P
   return Number(deleted.numDeletedRows ?? 0);
 }
 
-async function doSync(db: Kysely<Database>, crypto: MasterCrypto, team: Team, key: Buffer): Promise<SyncResult> {
+/** Two-way sync of one team's rows with `target`. Call inside withTeamLock. */
+export async function syncItems(db: Kysely<Database>, crypto: MasterCrypto, target: SyncTarget): Promise<SyncResult> {
   if (!crypto.isUnlocked()) throw new Error('team:locked');
-  // Read and validate the whole folder before touching anything locally.
-  const remote = await readItems(team.folder, team.id, key);
+  const { remote, hashKey: key } = target;
+  const team = { id: target.teamId };
+  const keepCopy = target.conflicts === 'keep-copy';
   const result: SyncResult = {
     received: 0,
     sent: 0,
     deleted: 0,
     ignoredFiles: remote.ignored,
     issues: remote.invalid.map((file) => ({ reason: 'invalid-file' as const, file })),
+    conflicts: 0,
   };
-  const writes: Array<{ payload: TeamPayload; hash: string | null }> = [];
+  const writes: Array<{ payload: TeamPayload; hash: string | null; parent: string | null }> = [];
+  // Team server: an item that failed verification exists there; leave it alone until it is fixed.
+  const unverified = new Set(keepCopy ? remote.invalid.map((name) => /[0-9a-f-]{36}/.exec(name)?.[0]) : []);
 
   await db.transaction().execute(async (trx) => {
     if (!crypto.isUnlocked()) throw new Error('team:locked');
@@ -314,12 +361,21 @@ async function doSync(db: Kysely<Database>, crypto: MasterCrypto, team: Team, ke
         return typeof fields === 'string' ? fields : { fields, hash: fieldsHash(key, kind, fields) };
       };
 
-      const queueWrite = (row: AnyRow, rowHash: { fields: TeamFields[TeamItemKind]; hash: string }) => {
-        writes.push({ payload: { kind, id: row.id, rev: randomUUID(), updatedAt: row.updated_at, fields: rowHash.fields }, hash: rowHash.hash });
+      const queueWrite = (row: AnyRow, rowHash: { fields: TeamFields[TeamItemKind]; hash: string }, parent: string | null) => {
+        writes.push({ payload: { kind, id: row.id, rev: randomUUID(), updatedAt: row.updated_at, fields: rowHash.fields }, hash: rowHash.hash, parent });
+      };
+
+      /** Your version of a row as a new personal item, so a refused or lost change survives. */
+      const keepPersonalCopy = async (row: AnyRow) => {
+        const now = Date.now();
+        await trx
+          .insertInto(TABLE[kind] as 'hosts')
+          .values({ ...row, id: randomUUID(), team_vault_id: null, created_at: now, updated_at: now } as never)
+          .execute();
       };
 
       for (const itemId of ids) {
-        if (!UUID_RE.test(itemId)) continue; // only uuid ids can be shared
+        if (!UUID_RE.test(itemId) || unverified.has(itemId)) continue; // only uuid ids can be shared
         const state = states.get(`${kind}:${itemId}`) as TeamVaultItemsTable | undefined;
         const row = local.get(itemId);
         const file = remote.items.get(`${kind}:${itemId}`);
@@ -334,15 +390,25 @@ async function doSync(db: Kysely<Database>, crypto: MasterCrypto, team: Team, ke
 
         if (row && !file) {
           // New here, or the file vanished (never treated as a deletion).
-          queueWrite(row, rowHash!);
+          if (target.canWrite) queueWrite(row, rowHash!, null);
+          else {
+            await trx.updateTable(TABLE[kind] as 'hosts').set({ team_vault_id: null }).where('id', '=', itemId).where('team_vault_id', '=', team.id).execute();
+            result.issues.push({ reason: 'read-only', kind, id: itemId, label });
+          }
         } else if (!row && file && !state) {
           if (file.deleted) await setState(kind, itemId, file.rev, null);
           else if (await apply(file, false)) await setState(kind, itemId, file.rev, null); // hash fixed below
         } else if (!row && file && state) {
           if (state.hash === null && !remoteChanged) continue; // known tombstone
-          if (!remoteChanged) {
+          if (!remoteChanged && !target.canDelete) {
+            // Not allowed to delete for everyone: bring it back.
+            if (await apply(file, false)) {
+              result.issues.push({ reason: 'read-only', kind, id: itemId, label });
+              await setState(kind, itemId, file.rev, null);
+            }
+          } else if (!remoteChanged) {
             // Deleted (or unshared) here: tell the others.
-            writes.push({ payload: { kind, id: itemId, rev: randomUUID(), updatedAt: Date.now(), deleted: true }, hash: null });
+            writes.push({ payload: { kind, id: itemId, rev: randomUUID(), updatedAt: Date.now(), deleted: true }, hash: null, parent: file.rev });
           } else if (file.deleted) {
             await setState(kind, itemId, file.rev, null);
           } else if (await apply(file, false)) {
@@ -353,7 +419,14 @@ async function doSync(db: Kysely<Database>, crypto: MasterCrypto, team: Team, ke
           await trx.deleteFrom('team_vault_items').where('team_vault_id', '=', team.id).where('kind', '=', kind).where('item_id', '=', itemId).execute();
         } else if (row && file) {
           if (!localChanged && !remoteChanged) continue;
-          if (localChanged && !remoteChanged) queueWrite(row, rowHash!);
+          if (localChanged && !remoteChanged && !target.canWrite) {
+            // Read-only: undo the local edit.
+            result.issues.push({ reason: 'read-only', kind, id: itemId, label });
+            if (file.deleted) {
+              await remove(itemId);
+              await setState(kind, itemId, file.rev, null);
+            } else if (await apply(file, true)) await setState(kind, itemId, file.rev, null);
+          } else if (localChanged && !remoteChanged) queueWrite(row, rowHash!, file.rev);
           else if (!localChanged && remoteChanged) {
             if (file.deleted) {
               await remove(itemId);
@@ -361,12 +434,23 @@ async function doSync(db: Kysely<Database>, crypto: MasterCrypto, team: Team, ke
             } else if (await apply(file, true)) {
               await setState(kind, itemId, file.rev, null);
             }
-          } else if (file.deleted) {
+          } else if (file.deleted && target.canWrite) {
             result.issues.push({ reason: 'kept', kind, id: itemId, label });
-            queueWrite(row, rowHash!);
+            queueWrite(row, rowHash!, file.rev);
+          } else if (file.deleted) {
+            await keepPersonalCopy(row);
+            await remove(itemId);
+            await setState(kind, itemId, file.rev, null);
+            result.issues.push({ reason: 'conflict-copy', kind, id: itemId, label });
+          } else if (keepCopy) {
+            if (await apply(file, true)) {
+              await keepPersonalCopy(row);
+              await setState(kind, itemId, file.rev, null);
+              result.issues.push({ reason: 'conflict-copy', kind, id: itemId, label });
+            }
           } else if (row.updated_at > file.updatedAt) {
             if (state) result.issues.push({ reason: 'local-won', kind, id: itemId, label });
-            queueWrite(row, rowHash!);
+            queueWrite(row, rowHash!, file.rev);
           } else {
             if (state) result.issues.push({ reason: 'remote-won', kind, id: itemId, label });
             if (await apply(file, true)) await setState(kind, itemId, file.rev, null);
@@ -404,19 +488,30 @@ async function doSync(db: Kysely<Database>, crypto: MasterCrypto, team: Team, ke
     }
   });
 
-  // Files are written after the local transaction; state only advances for successful writes.
-  for (const { payload, hash } of writes) {
+  // Written after the local transaction; state only advances for accepted writes.
+  for (const { payload, hash, parent } of writes) {
+    let rev: string;
     try {
-      await writeItem(team.folder, team.id, key, payload);
-      await db
-        .insertInto('team_vault_items')
-        .values({ team_vault_id: team.id, kind: payload.kind, item_id: payload.id, rev: payload.rev, hash })
-        .onConflict((oc) => oc.columns(['team_vault_id', 'kind', 'item_id']).doUpdateSet({ rev: payload.rev, hash }))
-        .execute();
-      result.sent += 1;
-    } catch {
+      rev = await target.write(payload, parent);
+    } catch (error) {
+      if (keepCopy) throw error; // team server unreachable: report the sync as failed
       result.issues.push({ reason: 'invalid-file', kind: payload.kind, id: payload.id, file: `${payload.kind}-${payload.id}.json` });
+      continue;
     }
+    if (rev === 'conflict') {
+      result.conflicts += 1; // the next sync sees both changes
+      continue;
+    }
+    if (rev === 'forbidden') {
+      result.issues.push({ reason: 'read-only', kind: payload.kind, id: payload.id });
+      continue;
+    }
+    await db
+      .insertInto('team_vault_items')
+      .values({ team_vault_id: team.id, kind: payload.kind, item_id: payload.id, rev, hash })
+      .onConflict((oc) => oc.columns(['team_vault_id', 'kind', 'item_id']).doUpdateSet({ rev, hash }))
+      .execute();
+    result.sent += 1;
   }
   return result;
 }

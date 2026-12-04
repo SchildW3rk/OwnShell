@@ -1,0 +1,421 @@
+/**
+ * Team server membership and sync for this Mac. One team per server. The device keys (and on
+ * the owner's Mac the team root key) are stored encrypted with the master key; the team key
+ * is unwrapped from the signed policy for every sync and never stored.
+ */
+import { randomBytes, randomUUID } from 'node:crypto';
+import os from 'node:os';
+import type { Kysely } from 'kysely';
+import { z } from 'zod';
+import type { Database } from '@ownshell/core';
+import {
+  KINDS,
+  allows,
+  checkItem,
+  claimProof,
+  infoSchema,
+  inviteLink,
+  joinCode,
+  newBoxKey,
+  newSigningKey,
+  newTeamKey,
+  openItem,
+  parseInvite,
+  sealItem,
+  signPolicy,
+  statusResponseSchema,
+  syncResponseSchema,
+  unwrapKey,
+  verifyPolicy,
+  wrapKey,
+  type KeyPair,
+  type Member,
+  type Permission,
+  type Policy,
+  type SyncResponse,
+  type WireItem,
+} from '@ownshell/sync-protocol';
+import { fieldSchemas, type RemoteItems, type TeamPayload } from '../team-vault/format';
+import { deleteTeamRows, syncItems, withTeamLock, type MasterCrypto, type SyncResult } from '../team-vault/sync';
+import { fetchCertificate, hubRequest, type HubEndpoint } from './client';
+
+export interface HubConfig {
+  url: string;
+  cert: string;
+  fp: string;
+  org: string;
+  root: string; // team root public key, pinned when joining
+  device: string;
+  deviceName: string;
+  sign: KeyPair;
+  box: KeyPair;
+  rootKey?: KeyPair; // only on the owner's Mac
+  hashKey: string; // local HMAC key for change detection
+  policyVersion: number; // newest verified policy: an older one means the server rolled back
+  status: 'pending' | 'member' | 'removed';
+  permission: Permission | null;
+  joinCode: string;
+}
+
+export interface HubSyncResult extends SyncResult {
+  status: HubConfig['status'];
+  requests: number;
+}
+
+const contentSchema = z.object({
+  kind: z.enum(KINDS),
+  id: z.string(),
+  updatedAt: z.number().int().nonnegative(),
+  fields: z.unknown(),
+});
+
+const endpoint = (cfg: HubConfig): HubEndpoint => ({ url: cfg.url, cert: cfg.cert, fp: cfg.fp });
+const auth = (cfg: HubConfig) => ({ device: cfg.device, sign: cfg.sign });
+const emptyResult = (status: HubConfig['status']): HubSyncResult => ({
+  received: 0, sent: 0, deleted: 0, ignoredFiles: 0, issues: [], conflicts: 0, status, requests: 0,
+});
+
+async function loadConfig(db: Kysely<Database>, crypto: MasterCrypto, teamId: string): Promise<HubConfig> {
+  if (!crypto.isUnlocked()) throw new Error('team:locked');
+  const row = await db.selectFrom('team_vaults').select(['hub_url', 'hub_config_encrypted']).where('id', '=', teamId).executeTakeFirst();
+  if (!row?.hub_url) throw new Error('team:not-found');
+  if (!row.hub_config_encrypted) throw new Error('team:needs-join');
+  return JSON.parse(crypto.decrypt(row.hub_config_encrypted)) as HubConfig;
+}
+
+async function saveConfig(db: Kysely<Database>, crypto: MasterCrypto, teamId: string, cfg: HubConfig, extra: { name?: string } = {}): Promise<void> {
+  await db.updateTable('team_vaults').set({ hub_config_encrypted: crypto.encrypt(JSON.stringify(cfg)), updated_at: Date.now(), ...extra }).where('id', '=', teamId).execute();
+}
+
+async function insertTeam(db: Kysely<Database>, crypto: MasterCrypto, name: string, cfg: HubConfig): Promise<void> {
+  const now = Date.now();
+  await db.insertInto('team_vaults').values({
+    id: cfg.org, name, folder_path: '', password_encrypted: '', last_synced_at: null, last_error: null,
+    created_at: now, updated_at: now, hub_url: cfg.url, hub_config_encrypted: crypto.encrypt(JSON.stringify(cfg)),
+  }).execute();
+}
+
+/** Connects to the server at an address or invite link and pins its certificate. */
+async function pinned(url: string, fp: string): Promise<HubEndpoint> {
+  const seen = await fetchCertificate(url);
+  if (seen.fp !== fp) throw new Error('team:wrong-server');
+  return { url, cert: seen.cert, fp };
+}
+
+/** What is at this address: used before the owner sets the server up or someone joins. */
+export async function probeHub(address: string) {
+  const invite = parseInvite(address);
+  if (!invite) throw new Error('team:bad-address');
+  const seen = await fetchCertificate(invite.url);
+  if (invite.fp && invite.fp !== seen.fp) throw new Error('team:wrong-server');
+  const info = infoSchema.parse(await hubRequest({ url: invite.url, cert: seen.cert, fp: seen.fp }, 'GET', '/v1/info'));
+  return { url: invite.url, fp: seen.fp, info };
+}
+
+async function existingTeam(db: Kysely<Database>, crypto: MasterCrypto, org: string): Promise<void> {
+  const row = await db.selectFrom('team_vaults').select(['hub_config_encrypted']).where('id', '=', org).executeTakeFirst();
+  if (!row) return;
+  const stale = !row.hub_config_encrypted || (JSON.parse(crypto.decrypt(row.hub_config_encrypted)) as HubConfig).status === 'removed';
+  if (!stale) throw new Error('team:already-joined');
+  await db.deleteFrom('team_vaults').where('id', '=', org).execute();
+}
+
+/** First device: proves it knows the setup code and becomes the team owner. */
+export async function claimHub(
+  db: Kysely<Database>,
+  crypto: MasterCrypto,
+  input: { url: string; fp: string; setupCode: string; teamName: string; deviceName?: string }
+): Promise<{ id: string }> {
+  if (!crypto.isUnlocked()) throw new Error('team:locked');
+  const ep = await pinned(input.url, input.fp);
+  const root = newSigningKey();
+  const sign = newSigningKey();
+  const box = newBoxKey();
+  const device = randomUUID();
+  const org = randomUUID();
+  const deviceName = (input.deviceName || os.hostname()).slice(0, 100);
+  const policy: Policy = {
+    protocol: 1, org, name: input.teamName, version: 1, epoch: 1, root: root.pub,
+    members: [{ device, name: deviceName, sign: sign.pub, box: box.pub, permission: 'admin', key: wrapKey(newTeamKey(), box.pub, org, 1, device) }],
+  };
+  await hubRequest(ep, 'POST', '/v1/claim', {
+    body: { policy: signPolicy(root, policy) },
+    headers: (body) => ({ 'x-ownshell-proof': claimProof(input.setupCode, ep.fp, body) }),
+  });
+  const cfg: HubConfig = {
+    ...ep, org, root: root.pub, device, deviceName, sign, box, rootKey: root, hashKey: randomBytes(32).toString('base64url'),
+    policyVersion: 1, status: 'member', permission: 'admin', joinCode: '',
+  };
+  await insertTeam(db, crypto, input.teamName, cfg);
+  return { id: org };
+}
+
+/** Asks to join; the admin approves after comparing the returned code. */
+export async function joinHub(
+  db: Kysely<Database>,
+  crypto: MasterCrypto,
+  input: { url: string; fp: string; deviceName?: string }
+): Promise<{ id: string; code: string }> {
+  if (!crypto.isUnlocked()) throw new Error('team:locked');
+  const ep = await pinned(input.url, input.fp);
+  const info = infoSchema.parse(await hubRequest(ep, 'GET', '/v1/info'));
+  if (!info.claimed || !info.org || !info.root) throw new Error('team:not-claimed');
+  await existingTeam(db, crypto, info.org);
+  const sign = newSigningKey();
+  const box = newBoxKey();
+  const device = randomUUID();
+  const deviceName = (input.deviceName || os.hostname()).slice(0, 100);
+  await hubRequest(ep, 'POST', '/v1/join', { body: { device, name: deviceName, sign: sign.pub, box: box.pub } });
+  const code = joinCode({ sign: sign.pub, box: box.pub }, ep.fp, info.root, info.org);
+  const cfg: HubConfig = {
+    ...ep, org: info.org, root: info.root, device, deviceName, sign, box, hashKey: randomBytes(32).toString('base64url'),
+    policyVersion: 0, status: 'pending', permission: null, joinCode: code,
+  };
+  await insertTeam(db, crypto, info.teamName ?? info.name, cfg);
+  return { id: info.org, code };
+}
+
+/** Verifies and decrypts what the server sent; anything that fails is reported, not used. */
+function remoteItems(items: WireItem[], policy: Policy, teamKey: Buffer): RemoteItems {
+  const result: RemoteItems = { items: new Map(), ignored: 0, invalid: [] };
+  for (const item of items) {
+    const { kind, id } = item.envelope;
+    try {
+      checkItem(item, policy);
+      let payload: TeamPayload;
+      if (item.envelope.deleted) {
+        payload = { kind, id, rev: item.rev!, updatedAt: 0, deleted: true };
+      } else {
+        const content = contentSchema.parse(openItem(teamKey, item));
+        if (content.kind !== kind || content.id !== id) throw new Error('identity mismatch');
+        payload = { kind, id, rev: item.rev!, updatedAt: content.updatedAt, fields: fieldSchemas[kind].parse(content.fields) };
+      }
+      result.items.set(`${kind}:${id}`, payload);
+    } catch {
+      result.invalid.push(`${kind}-${id}`);
+    }
+  }
+  return result;
+}
+
+interface Session {
+  cfg: HubConfig;
+  ep: HubEndpoint;
+  response: SyncResponse;
+  policy: Policy;
+  me: Member;
+  teamKey: Buffer;
+}
+
+/** Fetches and verifies the current state. Handles removal and approval of this device. */
+async function open(db: Kysely<Database>, crypto: MasterCrypto, teamId: string): Promise<Session | HubConfig['status']> {
+  const cfg = await loadConfig(db, crypto, teamId);
+  const ep = endpoint(cfg);
+  if (cfg.status === 'removed') return 'removed';
+  if (cfg.status === 'pending') {
+    const { status } = statusResponseSchema.parse(await hubRequest(ep, 'GET', '/v1/status', { auth: auth(cfg) }).catch((error: Error) => {
+      if (error.message === 'team:unknown-device') return { status: 'unknown' };
+      throw error;
+    }));
+    if (status === 'pending') return 'pending';
+    cfg.status = status === 'member' ? 'member' : 'removed';
+    await saveConfig(db, crypto, teamId, cfg);
+    if (cfg.status === 'removed') return 'removed';
+  }
+  const removed = async () => {
+    // Access was taken away: drop the shared items, as the others expect.
+    await db.transaction().execute((trx) => deleteTeamRows(trx, teamId));
+    await db.deleteFrom('team_vault_items').where('team_vault_id', '=', teamId).execute();
+    cfg.status = 'removed';
+    cfg.permission = null;
+    await saveConfig(db, crypto, teamId, cfg);
+    return 'removed' as const;
+  };
+  let raw: unknown;
+  try {
+    raw = await hubRequest(ep, 'GET', '/v1/sync', { auth: auth(cfg) });
+  } catch (error) {
+    if ((error as Error).message === 'team:unknown-device' || (error as Error).message === 'team:not-member') return removed();
+    throw error;
+  }
+  const response = syncResponseSchema.parse(raw);
+  const policy = verifyPolicy(response.policy, cfg.root);
+  if (policy.org !== cfg.org) throw new Error('team:bad-policy');
+  if (policy.version < cfg.policyVersion) throw new Error('team:rollback');
+  const me = policy.members.find((member) => member.device === cfg.device);
+  if (!me) return removed();
+  const teamKey = unwrapKey(me.key, cfg.box, policy.org, policy.epoch, cfg.device);
+  return { cfg, ep, response, policy, me, teamKey };
+}
+
+async function syncOnce(db: Kysely<Database>, crypto: MasterCrypto, teamId: string): Promise<HubSyncResult> {
+  const session = await open(db, crypto, teamId);
+  if (typeof session === 'string') return emptyResult(session);
+  const { cfg, ep, policy, me, teamKey, response } = session;
+  const result = await syncItems(db, crypto, {
+    teamId,
+    remote: remoteItems(response.items, policy, teamKey),
+    hashKey: Buffer.from(cfg.hashKey, 'base64url'),
+    conflicts: 'keep-copy',
+    canWrite: allows(me.permission, 'write'),
+    canDelete: allows(me.permission, 'delete'),
+    write: async (payload, parent) => {
+      const content = payload.deleted ? null : { kind: payload.kind, id: payload.id, updatedAt: payload.updatedAt, fields: payload.fields };
+      const item = sealItem(teamKey, { id: cfg.device, sign: cfg.sign }, { org: policy.org, kind: payload.kind, id: payload.id, parent, epoch: policy.epoch }, content);
+      try {
+        return (await hubRequest<{ rev: string }>(ep, 'PUT', '/v1/items', { body: item, auth: auth(cfg) })).rev;
+      } catch (error) {
+        const code = (error as Error).message;
+        if (code === 'team:conflict') return 'conflict';
+        if (code === 'team:forbidden') return 'forbidden';
+        throw error;
+      }
+    },
+  });
+  cfg.policyVersion = policy.version;
+  cfg.permission = me.permission;
+  await saveConfig(db, crypto, teamId, cfg, { name: policy.name });
+  return { ...result, status: 'member', requests: response.requests.length };
+}
+
+async function syncLocked(db: Kysely<Database>, crypto: MasterCrypto, teamId: string): Promise<HubSyncResult> {
+  const first = await syncOnce(db, crypto, teamId);
+  if (first.conflicts === 0) return first;
+  // Someone else changed an item first: the second pass sees both versions.
+  const second = await syncOnce(db, crypto, teamId);
+  const issues = new Map([...first.issues, ...second.issues].map((issue) => [`${issue.reason}:${issue.kind}:${issue.id}:${issue.file}`, issue]));
+  return { ...second, received: first.received + second.received, sent: first.sent + second.sent, deleted: first.deleted + second.deleted, issues: [...issues.values()] };
+}
+
+export function syncHub(db: Kysely<Database>, crypto: MasterCrypto, teamId: string): Promise<HubSyncResult> {
+  return withTeamLock(() => syncLocked(db, crypto, teamId));
+}
+
+// ---------------------------------------------------------------------------------------
+// Members
+
+export interface HubMembers {
+  isAdmin: boolean;
+  invite: string;
+  members: Array<{ device: string; name: string; permission: Permission; self: boolean }>;
+  requests: Array<{ device: string; name: string; code: string }>;
+}
+
+export function hubMembers(db: Kysely<Database>, crypto: MasterCrypto, teamId: string): Promise<HubMembers> {
+  return withTeamLock(async () => {
+    const session = await open(db, crypto, teamId);
+    if (typeof session === 'string') throw new Error(`team:${session}`);
+    const { cfg, policy, response } = session;
+    return {
+      isAdmin: !!cfg.rootKey,
+      invite: inviteLink(cfg.url, cfg.fp),
+      members: policy.members.map((m) => ({ device: m.device, name: m.name, permission: m.permission, self: m.device === cfg.device })),
+      requests: cfg.rootKey ? response.requests.map((r) => ({ device: r.device, name: r.name, code: joinCode(r, cfg.fp, cfg.root, cfg.org) })) : [],
+    };
+  });
+}
+
+/** Signs and uploads the next policy; a new epoch re-encrypts and re-signs every item. */
+async function publishPolicy(session: Session, members: Member[], options: { rotate: boolean; reject?: string[] }): Promise<void> {
+  const { cfg, ep, policy, response, teamKey } = session;
+  if (!cfg.rootKey) throw new Error('team:forbidden');
+  const epoch = options.rotate ? policy.epoch + 1 : policy.epoch;
+  const key = options.rotate ? newTeamKey() : teamKey;
+  const next: Policy = {
+    ...policy,
+    version: policy.version + 1,
+    epoch,
+    members: options.rotate ? members.map((m) => ({ ...m, key: wrapKey(key, m.box, policy.org, epoch, m.device) })) : members,
+  };
+  const items = options.rotate
+    ? response.items.map((item) => {
+        let content: unknown = null;
+        try {
+          checkItem(item, policy);
+          content = openItem(teamKey, item);
+        } catch {
+          // Unverifiable item: replaced by a deletion signed by the owner.
+        }
+        const base = { org: policy.org, kind: item.envelope.kind, id: item.envelope.id, parent: item.rev!, epoch };
+        return sealItem(key, { id: cfg.device, sign: cfg.sign }, base, content);
+      })
+    : undefined;
+  await hubRequest(ep, 'POST', '/v1/policy', { body: { policy: signPolicy(cfg.rootKey, next), items, reject: options.reject }, auth: auth(cfg) });
+}
+
+type AdminAction =
+  | { type: 'approve'; device: string; permission: Exclude<Permission, 'admin'> }
+  | { type: 'reject'; device: string }
+  | { type: 'permission'; device: string; permission: Exclude<Permission, 'admin'> }
+  | { type: 'remove'; device: string };
+
+export function hubAdmin(db: Kysely<Database>, crypto: MasterCrypto, teamId: string, action: AdminAction): Promise<HubSyncResult> {
+  return withTeamLock(async () => {
+    // Send local changes first: a rotation re-signs exactly what is on the server.
+    await syncLocked(db, crypto, teamId);
+    const session = await open(db, crypto, teamId);
+    if (typeof session === 'string') throw new Error(`team:${session}`);
+    const { policy, response, cfg } = session;
+    if (action.device === cfg.device) throw new Error('team:forbidden');
+    const member = policy.members.find((m) => m.device === action.device);
+    switch (action.type) {
+      case 'approve': {
+        const request = response.requests.find((r) => r.device === action.device);
+        if (!request || member) throw new Error('team:not-found');
+        const added: Member = { ...request, permission: action.permission, key: wrapKey(session.teamKey, request.box, policy.org, policy.epoch, request.device) };
+        await publishPolicy(session, [...policy.members, added], { rotate: false });
+        break;
+      }
+      case 'reject':
+        await publishPolicy(session, policy.members, { rotate: false, reject: [action.device] });
+        break;
+      case 'permission': {
+        if (!member) throw new Error('team:not-found');
+        const members = policy.members.map((m) => (m.device === action.device ? { ...m, permission: action.permission } : m));
+        await publishPolicy(session, members, { rotate: !allows(action.permission, member.permission) });
+        break;
+      }
+      case 'remove':
+        if (!member) throw new Error('team:not-found');
+        await publishPolicy(session, policy.members.filter((m) => m.device !== action.device), { rotate: true });
+        break;
+    }
+    return syncLocked(db, crypto, teamId);
+  });
+}
+
+// ---------------------------------------------------------------------------------------
+
+export interface HubTeam {
+  id: string;
+  name: string;
+  url: string;
+  status: HubConfig['status'] | 'needs-join';
+  permission: Permission | null;
+  isAdmin: boolean;
+  joinCode: string;
+  deviceName: string;
+  last_synced_at: number | null;
+  last_error: string | null;
+}
+
+export async function listHubTeams(db: Kysely<Database>, crypto: MasterCrypto): Promise<HubTeam[]> {
+  const rows = await db.selectFrom('team_vaults').selectAll().where('hub_url', 'is not', null).orderBy('name').execute();
+  return rows.map((row) => {
+    const cfg = row.hub_config_encrypted && crypto.isUnlocked() ? (JSON.parse(crypto.decrypt(row.hub_config_encrypted)) as HubConfig) : null;
+    return {
+      id: row.id, name: row.name, url: row.hub_url!, status: cfg?.status ?? 'needs-join', permission: cfg?.permission ?? null,
+      isAdmin: !!cfg?.rootKey, joinCode: cfg?.joinCode ?? '', deviceName: cfg?.deviceName ?? '',
+      last_synced_at: row.last_synced_at, last_error: row.last_error,
+    };
+  });
+}
+
+/** Permission of this Mac in a team server team, or null for device sync folders. */
+export async function hubPermission(db: Kysely<Database>, crypto: MasterCrypto, teamId: string): Promise<Permission | null | 'none'> {
+  const row = await db.selectFrom('team_vaults').select(['hub_url']).where('id', '=', teamId).executeTakeFirst();
+  if (!row?.hub_url) return null;
+  const cfg = await loadConfig(db, crypto, teamId).catch(() => null);
+  return cfg?.status === 'member' && cfg.permission ? cfg.permission : 'none';
+}
+

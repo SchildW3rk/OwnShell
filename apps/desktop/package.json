@@ -81,6 +81,7 @@
     "@electron/fuses": "1.8.0",
     "@ownshell/config": "*",
     "@ownshell/core": "*",
+    "@ownshell/sync-protocol": "*",
     "@ownshell/theme": "*",
     "@ownshell/ui": "*",
     "@tailwindcss/vite": "4.1.7",

@@ -1,0 +1,12 @@
+{
+  "name": "@ownshell/sync-protocol",
+  "version": "0.1.0",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "description": "Wire format, signatures and key wrapping shared by OwnShell and the team server",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "dependencies": {
+    "zod": "3.23.6"
+  }
+}
