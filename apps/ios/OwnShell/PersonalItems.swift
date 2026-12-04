@@ -151,6 +151,8 @@ struct KeyForm: View {
     @State private var problem: LocalizedStringResource?
 
     private var valid: Bool { !label.trimmingCharacters(in: .whitespaces).isEmpty && privateKey.contains("PRIVATE KEY") }
+    /// A pasted .pub line: the most common mix-up, worth naming.
+    private var isPublicKey: Bool { ["ssh-", "ecdsa-", "sk-"].contains { privateKey.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix($0) } }
 
     var body: some View {
         NavigationStack {
@@ -169,7 +171,11 @@ struct KeyForm: View {
                 } header: {
                     Text("form.privateKey")
                 } footer: {
-                    Text("form.keyFormats")
+                    if isPublicKey {
+                        Text("form.publicKeyPasted").foregroundStyle(.red)
+                    } else {
+                        Text("form.keyFormats")
+                    }
                 }
                 Section {
                     SecureField("field.passphrase", text: $passphrase).accessibilityIdentifier("keyPassphrase")

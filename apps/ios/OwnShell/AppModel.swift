@@ -127,6 +127,7 @@ final class AppModel {
     private func describe(_ error: Error) -> LocalizedStringResource {
         switch error {
         case HubClient.Failure.unreachable: return "error.unreachable"
+        case HubClient.Failure.localNetworkDenied: return "error.localNetworkDenied"
         case HubClient.Failure.wrongServer: return "error.wrongServer"
         case HubClient.Failure.server("too-many-requests"): return "error.tooManyRequests"
         case TeamError.notClaimed: return "error.notClaimed"

@@ -1,2614 +1,2661 @@
 {
-  "sourceLanguage": "en",
-  "strings": {
-    "OwnShell": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "OwnShell"
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%@ · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@"
           }
+        }
+      }
+    },
+    "common.cancel" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abbrechen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel"
+          }
+        }
+      }
+    },
+    "detail.choose" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle einen Host"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a host"
+          }
+        }
+      }
+    },
+    "detail.connect" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminal öffnen"
+          }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "OwnShell"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open terminal"
           }
         }
       }
     },
-    "common.cancel": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Abbrechen"
+    "detail.copy" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopieren"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cancel"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy"
           }
         }
       }
     },
-    "detail.choose": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wähle einen Host"
+    "detail.delete" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Löschen"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose a host"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete"
           }
         }
       }
     },
-    "detail.connect": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Terminal öffnen"
+    "detail.deleteTitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Von diesem iPhone löschen?"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open terminal"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete from this iPhone?"
           }
         }
       }
     },
-    "detail.copy": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kopieren"
+    "detail.docker" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Docker"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Copy"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Docker"
           }
         }
       }
     },
-    "detail.delete": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Löschen"
+    "detail.edit" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bearbeiten"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Delete"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit"
           }
         }
       }
     },
-    "detail.deleteTitle": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Von diesem iPhone löschen?"
+    "detail.files" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dateien"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Delete from this iPhone?"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Files"
           }
         }
       }
     },
-    "detail.docker": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Docker"
+    "detail.hide" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbergen"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Docker"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide"
           }
         }
       }
     },
-    "detail.edit": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bearbeiten"
+    "detail.show" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anzeigen"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Edit"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show"
           }
         }
       }
     },
-    "detail.files": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dateien"
+    "detail.usesKey" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Host meldet sich mit einem SSH-Schlüssel an."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Files"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This host signs in with an SSH key."
           }
         }
       }
     },
-    "detail.hide": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Verbergen"
+    "docker.live" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hide"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live"
           }
         }
       }
     },
-    "detail.show": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Anzeigen"
+    "docker.logsFailed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Logs ließen sich nicht laden."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The logs could not be loaded."
           }
         }
       }
     },
-    "detail.usesKey": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dieser Host meldet sich mit einem SSH-Schlüssel an."
+    "docker.none" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Container auf diesem Server."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This host signs in with an SSH key."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No containers on this server."
           }
         }
       }
     },
-    "docker.live": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Live"
+    "docker.restart" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neu starten"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Live"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restart"
           }
         }
       }
     },
-    "docker.logsFailed": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die Logs ließen sich nicht laden."
+    "docker.running" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Läuft"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The logs could not be loaded."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Running"
           }
         }
       }
     },
-    "docker.none": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Keine Container auf diesem Server."
+    "docker.start" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starten"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No containers on this server."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start"
           }
         }
       }
     },
-    "docker.restart": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Neu starten"
+    "docker.stop" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stoppen"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Restart"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop"
           }
         }
       }
     },
-    "docker.running": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Läuft"
+    "docker.stopped" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gestoppt"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Running"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopped"
           }
         }
       }
     },
-    "docker.start": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Starten"
+    "docker.stopTitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diesen Container stoppen?"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Start"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop this container?"
           }
         }
       }
     },
-    "docker.stop": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stoppen"
+    "docker.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Docker"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stop"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Docker"
           }
         }
       }
     },
-    "docker.stopTitle": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diesen Container stoppen?"
+    "docker.unavailable %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Docker ließ sich auf diesem Server nicht nutzen:\n%@"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stop this container?"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Docker could not be used on this server:\n%@"
           }
         }
       }
     },
-    "docker.stopped": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gestoppt"
+    "error.badData" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server hat Daten geschickt, die die Prüfung nicht bestanden haben."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stopped"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server sent data that failed the checks."
           }
         }
       }
     },
-    "docker.title": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Docker"
+    "error.badLink" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das ist kein OwnShell-Einladungslink."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Docker"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is not an OwnShell invite link."
           }
         }
       }
     },
-    "docker.unavailable %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Docker ließ sich auf diesem Server nicht nutzen:\n%@"
+    "error.failed" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Etwas ist schiefgelaufen. Versuch es noch einmal."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Docker could not be used on this server:\n%@"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Something went wrong. Try again."
           }
         }
       }
     },
-    "error.badData": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Der Server hat Daten geschickt, die die Prüfung nicht bestanden haben."
+    "error.notClaimed" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Server hat noch kein Team. Richte ihn zuerst auf einem Mac ein."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The server sent data that failed the checks."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This server has no team yet. Set it up on a Mac first."
           }
         }
       }
     },
-    "error.badLink": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Das ist kein OwnShell-Einladungslink."
+    "error.notMember" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server sagt, dieses iPhone sei kein Mitglied, aber das Team hat das nicht bestätigt. Es wurde nichts gelöscht."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This is not an OwnShell invite link."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server says this iPhone is not a member, but the team has not confirmed it. Nothing was deleted."
           }
         }
       }
     },
-    "error.failed": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Etwas ist schiefgelaufen. Versuch es noch einmal."
+    "error.rollback" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server hat eine ältere Mitgliederliste als zuvor geschickt. Es wurde nichts geändert."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Something went wrong. Try again."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server sent an older member list than before. Nothing was changed."
           }
         }
       }
     },
-    "error.notClaimed": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dieser Server hat noch kein Team. Richte ihn zuerst auf einem Mac ein."
+    "error.tooManyRequests" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu viele Geräte warten auf Freigabe. Frag zuerst den Admin."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This server has no team yet. Set it up on a Mac first."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too many devices are waiting for approval. Ask the admin first."
           }
         }
       }
     },
-    "error.notMember": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Der Server sagt, dieses iPhone sei kein Mitglied, aber das Team hat das nicht bestätigt. Es wurde nichts gelöscht."
+    "error.localNetworkDenied" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OwnShell darf nicht ins lokale Netzwerk. Erlaube es unter Einstellungen → Apps → OwnShell → Lokales Netzwerk."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The server says this iPhone is not a member, but the team has not confirmed it. Nothing was deleted."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OwnShell is not allowed on the local network. Allow it in Settings → Apps → OwnShell → Local Network."
           }
         }
       }
     },
-    "error.rollback": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Der Server hat eine ältere Mitgliederliste als zuvor geschickt. Es wurde nichts geändert."
+    "error.unreachable" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Team-Server ist nicht erreichbar. Prüfe das Netzwerk oder VPN."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The server sent an older member list than before. Nothing was changed."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The team server cannot be reached. Check the network or VPN."
           }
         }
       }
     },
-    "error.tooManyRequests": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zu viele Geräte warten auf Freigabe. Frag zuerst den Admin."
+    "error.wrongServer" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das ist nicht der erwartete Team-Server: Sein Zertifikat ist anders."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Too many devices are waiting for approval. Ask the admin first."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is not the expected team server: its certificate is different."
           }
         }
       }
     },
-    "error.unreachable": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Der Team-Server ist nicht erreichbar. Prüfe das Netzwerk oder VPN."
+    "field.command" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Befehl"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The team server cannot be reached. Check the network or VPN."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Command"
           }
         }
       }
     },
-    "error.wrongServer": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Das ist nicht der erwartete Team-Server: Sein Zertifikat ist anders."
+    "field.hostname" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Host"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This is not the expected team server: its certificate is different."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Host"
           }
         }
       }
     },
-    "field.command": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Befehl"
+    "field.label" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Command"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name"
           }
         }
       }
     },
-    "field.hostname": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Host"
+    "field.notes" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notizen"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Host"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes"
           }
         }
       }
     },
-    "field.label": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Name"
+    "field.passphrase" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passphrase (optional)"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Name"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passphrase (optional)"
           }
         }
       }
     },
-    "field.notes": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Notizen"
+    "field.password" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passwort"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Notes"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Password"
           }
         }
       }
     },
-    "field.passphrase": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Passphrase (optional)"
+    "field.port" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Port"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Passphrase (optional)"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Port"
           }
         }
       }
     },
-    "field.password": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Passwort"
+    "field.publicKey" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffentlicher Schlüssel"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Password"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Public key"
           }
         }
       }
     },
-    "field.port": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Port"
+    "field.type" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Typ"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Port"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Type"
           }
         }
       }
     },
-    "field.publicKey": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Öffentlicher Schlüssel"
+    "field.url" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "URL"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Public key"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "URL"
           }
         }
       }
     },
-    "field.type": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Typ"
+    "field.username" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Benutzer"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Type"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "User"
           }
         }
       }
     },
-    "field.url": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "URL"
+    "files.badName" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gib einen Namen ohne „/“ ein."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "URL"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter a name without \"/\"."
           }
         }
       }
     },
-    "field.username": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Benutzer"
+    "files.cannotOpen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lässt sich nicht öffnen"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "User"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cannot open"
           }
         }
       }
     },
-    "files.badName": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gib einen Namen ohne „/“ ein."
+    "files.conflictMessage" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jemand hat die Datei geändert, seit du sie geöffnet hast. Seine Änderung mit deiner überschreiben oder seine laden und deine Änderungen verwerfen?"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enter a name without \"/\"."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Someone changed this file since you opened it. Overwrite their change with yours, or load theirs and lose your edits?"
           }
         }
       }
     },
-    "files.cannotOpen": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lässt sich nicht öffnen"
+    "files.conflictTitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datei auf dem Server geändert"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cannot open"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "File changed on the server"
           }
         }
       }
     },
-    "files.conflictMessage": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Jemand hat die Datei geändert, seit du sie geöffnet hast. Seine Änderung mit deiner überschreiben oder seine laden und deine Änderungen verwerfen?"
+    "files.create" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anlegen"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Someone changed this file since you opened it. Overwrite their change with yours, or load theirs and lose your edits?"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create"
           }
         }
       }
     },
-    "files.conflictTitle": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Datei auf dem Server geändert"
+    "files.createFailed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konnte nicht angelegt werden. Vielleicht gibt es den Namen schon oder du darfst hier nicht schreiben."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "File changed on the server"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not create it. Maybe the name exists already or you may not write here."
           }
         }
       }
     },
-    "files.create": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Anlegen"
+    "files.delete" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Löschen"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Create"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete"
           }
         }
       }
     },
-    "files.createFailed": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Konnte nicht angelegt werden. Vielleicht gibt es den Namen schon oder du darfst hier nicht schreiben."
+    "files.deleteFailed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konnte nicht gelöscht werden. Vielleicht fehlen dir die Rechte."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Could not create it. Maybe the name exists already or you may not write here."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not delete it. You may not have the rights."
           }
         }
       }
     },
-    "files.delete": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Löschen"
+    "files.deleteFolderMessage %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Ordner „%@“ und alles darin wird auf dem Server gelöscht."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Delete"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The folder “%@” and everything in it is deleted on the server."
           }
         }
       }
     },
-    "files.deleteFailed": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Konnte nicht gelöscht werden. Vielleicht fehlen dir die Rechte."
+    "files.deleteMessage %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ wird auf dem Server gelöscht."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Could not delete it. You may not have the rights."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” is deleted on the server."
           }
         }
       }
     },
-    "files.deleteFolderMessage %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Der Ordner „%@“ und alles darin wird auf dem Server gelöscht."
+    "files.deleteTitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Löschen?"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The folder “%@” and everything in it is deleted on the server."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete?"
           }
         }
       }
     },
-    "files.deleteMessage %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "„%@“ wird auf dem Server gelöscht."
+    "files.discard" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verwerfen"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "“%@” is deleted on the server."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard"
           }
         }
       }
     },
-    "files.deleteTitle": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Löschen?"
+    "files.empty" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Ordner ist leer."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Delete?"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This folder is empty."
           }
         }
       }
     },
-    "files.discard": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Verwerfen"
+    "files.name" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Discard"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name"
           }
         }
       }
     },
-    "files.empty": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dieser Ordner ist leer."
+    "files.newFile" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neue Datei"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This folder is empty."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New file"
           }
         }
       }
     },
-    "files.name": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Name"
+    "files.newFolder" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neuer Ordner"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Name"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New folder"
           }
         }
       }
     },
-    "files.newFile": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Neue Datei"
+    "files.notText" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das ist keine Textdatei."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "New file"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is not a text file."
           }
         }
       }
     },
-    "files.newFolder": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Neuer Ordner"
+    "files.overwrite" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Überschreiben"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "New folder"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Overwrite"
           }
         }
       }
     },
-    "files.notText": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Das ist keine Textdatei."
+    "files.readFailed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Datei ließ sich nicht lesen. Prüfe, ob du sie auf dem Server lesen darfst."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This is not a text file."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The file could not be read. Check that you may read it on the server."
           }
         }
       }
     },
-    "files.overwrite": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Überschreiben"
+    "files.reload" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seine laden"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Overwrite"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Load theirs"
           }
         }
       }
     },
-    "files.readFailed": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die Datei ließ sich nicht lesen. Prüfe, ob du sie auf dem Server lesen darfst."
+    "files.replace" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ersetzen"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The file could not be read. Check that you may read it on the server."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replace"
           }
         }
       }
     },
-    "files.reload": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Seine laden"
+    "files.replaceMessage" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dateien mit gleichem Namen in diesem Ordner werden ersetzt."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Load theirs"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Files with the same name in this folder are replaced."
           }
         }
       }
     },
-    "files.replace": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ersetzen"
+    "files.replaceTitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vorhandene Dateien ersetzen?"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Replace"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replace existing files?"
           }
         }
       }
     },
-    "files.replaceMessage": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dateien mit gleichem Namen in diesem Ordner werden ersetzt."
+    "files.save" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sichern"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Files with the same name in this folder are replaced."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save"
           }
         }
       }
     },
-    "files.replaceTitle": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vorhandene Dateien ersetzen?"
+    "files.saved" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gesichert"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Replace existing files?"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved"
           }
         }
       }
     },
-    "files.save": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sichern"
+    "files.saveFailed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht gespeichert. Prüfe, ob du die Datei auf dem Server schreiben darfst."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Save"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not saved. Check that you may write the file on the server."
           }
         }
       }
     },
-    "files.saveFailed": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nicht gespeichert. Prüfe, ob du die Datei auf dem Server schreiben darfst."
+    "files.showHidden" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Versteckte Dateien zeigen"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Not saved. Check that you may write the file on the server."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show hidden files"
           }
         }
       }
     },
-    "files.saved": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gesichert"
+    "files.tooLarge" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dateien über 2 MB werden auf dem iPhone nicht geöffnet."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Saved"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Files over 2 MB are not opened on the iPhone."
           }
         }
       }
     },
-    "files.showHidden": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Versteckte Dateien zeigen"
+    "files.up" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Übergeordneter Ordner"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show hidden files"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parent folder"
           }
         }
       }
     },
-    "files.tooLarge": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dateien über 2 MB werden auf dem iPhone nicht geöffnet."
+    "files.upload" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hochladen"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Files over 2 MB are not opened on the iPhone."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upload"
           }
         }
       }
     },
-    "files.up": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Übergeordneter Ordner"
+    "files.uploadFailed %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ ließ sich nicht hochladen."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Parent folder"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” could not be uploaded."
           }
         }
       }
     },
-    "files.upload": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hochladen"
+    "files.uploading %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ wird hochgeladen …"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Upload"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uploading “%@” …"
           }
         }
       }
     },
-    "files.uploadFailed %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "„%@“ ließ sich nicht hochladen."
+    "form.auth" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anmeldung"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "“%@” could not be uploaded."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign-in"
           }
         }
       }
     },
-    "files.uploading %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "„%@“ wird hochgeladen …"
+    "form.authKey" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH-Schlüssel"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Uploading “%@” …"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH key"
           }
         }
       }
     },
-    "form.auth": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Anmeldung"
+    "form.authPassword" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passwort"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sign-in"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Password"
           }
         }
       }
     },
-    "form.authKey": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "SSH-Schlüssel"
+    "form.choose" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auswählen"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "SSH key"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose"
           }
         }
       }
     },
-    "form.authPassword": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Passwort"
+    "form.editHost" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Host bearbeiten"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Password"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit host"
           }
         }
       }
     },
-    "form.choose": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Auswählen"
+    "form.editKey" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schlüssel bearbeiten"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit key"
           }
         }
       }
     },
-    "form.editHost": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Host bearbeiten"
+    "form.importKey" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aus Datei …"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Edit host"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From file …"
           }
         }
       }
     },
-    "form.editKey": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Schlüssel bearbeiten"
+    "form.jumpHost" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jump-Host"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Edit key"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jump host"
           }
         }
       }
     },
-    "form.importKey": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aus Datei …"
+    "form.jumpHostHint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zuerst über diesen Host verbinden, wie ssh -J."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "From file …"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect through this host first, like ssh -J."
           }
         }
       }
     },
-    "form.jumpHost": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Jump-Host"
+    "form.key" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schlüssel"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Jump host"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Key"
           }
         }
       }
     },
-    "form.jumpHostHint": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zuerst über diesen Host verbinden, wie ssh -J."
+    "form.publicKeyPasted" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das ist der öffentliche Schlüssel (.pub). Hier gehört der private Schlüssel hin, er beginnt mit „-----BEGIN … PRIVATE KEY-----“, z. B. die Datei ~/.ssh/id_ed25519 ohne .pub."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Connect through this host first, like ssh -J."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is the public key (.pub). Paste the private key here; it starts with \"-----BEGIN … PRIVATE KEY-----\", for example the file ~/.ssh/id_ed25519 without .pub."
           }
         }
       }
     },
-    "form.key": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Schlüssel"
+    "form.keyFormats" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenSSH oder PEM (Ed25519, RSA, ECDSA). Bleibt auf diesem iPhone im Schlüsselbund."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Key"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenSSH or PEM (Ed25519, RSA, ECDSA). Stays on this iPhone in the Keychain."
           }
         }
       }
     },
-    "form.keyFormats": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "OpenSSH oder PEM (Ed25519, RSA, ECDSA). Bleibt auf diesem iPhone im Schlüsselbund."
+    "form.newHost" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neuer Host"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "OpenSSH or PEM (Ed25519, RSA, ECDSA). Stays on this iPhone in the Keychain."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New host"
           }
         }
       }
     },
-    "form.newHost": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Neuer Host"
+    "form.newKey" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neuer SSH-Schlüssel"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "New host"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New SSH key"
           }
         }
       }
     },
-    "form.newKey": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Neuer SSH-Schlüssel"
+    "form.noKeys" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lege zuerst einen SSH-Schlüssel an (+ → Neuer SSH-Schlüssel)."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "New SSH key"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add an SSH key first (+ → New SSH key)."
           }
         }
       }
     },
-    "form.noKeys": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lege zuerst einen SSH-Schlüssel an (+ → Neuer SSH-Schlüssel)."
+    "form.none" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keiner"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add an SSH key first (+ → New SSH key)."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "None"
           }
         }
       }
     },
-    "form.none": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Keiner"
+    "form.notAKey" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Datei ist kein privater Schlüssel."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "None"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This file is not a private key."
           }
         }
       }
     },
-    "form.notAKey": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diese Datei ist kein privater Schlüssel."
+    "form.privateKey" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Privater Schlüssel"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This file is not a private key."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Private key"
           }
         }
       }
     },
-    "form.privateKey": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Privater Schlüssel"
+    "form.save" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sichern"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Private key"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save"
           }
         }
       }
     },
-    "form.save": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sichern"
+    "join.certificate" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zertifikat"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Save"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Certificate"
           }
         }
       }
     },
-    "join.certificate": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zertifikat"
+    "join.hint" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Damit geht eine Anfrage an den Admin des Teams. Du siehst danach einen Code; der Admin gibt dieses iPhone frei, nachdem ihr ihn verglichen habt."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Certificate"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This sends a request to the team's admin. You will see a code; the admin approves this iPhone after comparing it."
           }
         }
       }
     },
-    "join.hint": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Damit geht eine Anfrage an den Admin des Teams. Du siehst danach einen Code; der Admin gibt dieses iPhone frei, nachdem ihr ihn verglichen habt."
+    "join.send" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beitreten"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This sends a request to the team's admin. You will see a code; the admin approves this iPhone after comparing it."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Join"
           }
         }
       }
     },
-    "join.send": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Beitreten"
+    "join.server" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Join"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server"
           }
         }
       }
     },
-    "join.server": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Server"
+    "join.title" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Team beitreten"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Server"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Join team"
           }
         }
       }
     },
-    "join.title": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Team beitreten"
+    "kind.credentials" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zugangsdaten"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Join team"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Logins"
           }
         }
       }
     },
-    "kind.credentials": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zugangsdaten"
+    "kind.hosts" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hosts"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Logins"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hosts"
           }
         }
       }
     },
-    "kind.hosts": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hosts"
+    "kind.keys" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH-Schlüssel"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hosts"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH keys"
           }
         }
       }
     },
-    "kind.keys": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "SSH-Schlüssel"
+    "kind.snippets" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Snippets"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "SSH keys"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Snippets"
           }
         }
       }
     },
-    "kind.snippets": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Snippets"
+    "lock.reason" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entsperren, um die Server und Passwörter deines Teams zu sehen."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Snippets"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unlock to see your team's servers and passwords."
           }
         }
       }
     },
-    "lock.reason": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Entsperren, um die Server und Passwörter deines Teams zu sehen."
+    "lock.title" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OwnShell ist gesperrt"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unlock to see your team's servers and passwords."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OwnShell is locked"
           }
         }
       }
     },
-    "lock.title": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "OwnShell ist gesperrt"
+    "lock.unlock" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entsperren"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "OwnShell is locked"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unlock"
           }
         }
       }
     },
-    "lock.unlock": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Entsperren"
+    "main.add" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hinzufügen"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unlock"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add"
           }
         }
       }
     },
-    "main.add": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hinzufügen"
+    "main.addHost" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neuer Host"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New host"
           }
         }
       }
     },
-    "main.addHost": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Neuer Host"
+    "main.addKey" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neuer SSH-Schlüssel"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "New host"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New SSH key"
           }
         }
       }
     },
-    "main.addKey": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Neuer SSH-Schlüssel"
+    "main.joinTeam" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Team beitreten"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "New SSH key"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Join a team"
           }
         }
       }
     },
-    "main.joinTeam": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Team beitreten"
+    "main.pending" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Warte auf Freigabe"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Join a team"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for approval"
           }
         }
       }
     },
-    "main.pending": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Warte auf Freigabe"
+    "main.removed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aus dem Team entfernt"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Waiting for approval"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removed from the team"
           }
         }
       }
     },
-    "main.removed": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aus dem Team entfernt"
+    "main.team" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Team"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Removed from the team"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Team"
           }
         }
       }
     },
-    "main.team": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Team"
+    "OwnShell" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OwnShell"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Team"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OwnShell"
           }
         }
       }
     },
-    "pending.cancel": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Anfrage abbrechen"
+    "pending.cancel" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anfrage abbrechen"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cancel request"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel request"
           }
         }
       }
     },
-    "pending.hint %@": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nenne dem Admin von %@ diesen Code. Er gibt dieses iPhone nur frei, wenn er übereinstimmt:"
+    "pending.hint %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenne dem Admin von %@ diesen Code. Er gibt dieses iPhone nur frei, wenn er übereinstimmt:"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tell the admin of %@ this code. They approve this iPhone only if it matches:"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tell the admin of %@ this code. They approve this iPhone only if it matches:"
           }
         }
       }
     },
-    "pending.later": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Später"
+    "pending.later" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Später"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Later"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Later"
           }
         }
       }
     },
-    "pending.title": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Warte auf Freigabe"
+    "pending.title" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Warte auf Freigabe"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Waiting for approval"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for approval"
           }
         }
       }
     },
-    "permission.admin": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Admin"
+    "permission.admin" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Admin"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Admin"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Admin"
           }
         }
       }
     },
-    "permission.delete": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lesen, ändern und löschen"
+    "permission.delete" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lesen, ändern und löschen"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Read, change and delete"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read, change and delete"
           }
         }
       }
     },
-    "permission.read": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lesen"
+    "permission.read" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lesen"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Read"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read"
           }
         }
       }
     },
-    "permission.write": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lesen und ändern"
+    "permission.write" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lesen und ändern"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Read and change"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read and change"
           }
         }
       }
     },
-    "removed.done": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "OK"
+    "removed.done" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "OK"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
           }
         }
       }
     },
-    "removed.message": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ein Admin hat dieses iPhone aus dem Team entfernt. Seine Kopien der geteilten Einträge wurden gelöscht."
+    "removed.message" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Admin hat dieses iPhone aus dem Team entfernt. Seine Kopien der geteilten Einträge wurden gelöscht."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "An admin removed this iPhone from the team. Its copies of the shared items were deleted."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An admin removed this iPhone from the team. Its copies of the shared items were deleted."
           }
         }
       }
     },
-    "removed.title": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kein Zugriff mehr"
+    "removed.title" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kein Zugriff mehr"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No access any more"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No access any more"
           }
         }
       }
     },
-    "section.myHosts": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Meine Hosts"
+    "section.myHosts" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meine Hosts"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "My hosts"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "My hosts"
           }
         }
       }
     },
-    "section.myKeys": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Meine SSH-Schlüssel"
+    "section.myKeys" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meine SSH-Schlüssel"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "My SSH keys"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "My SSH keys"
           }
         }
       }
     },
-    "section.team": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Team"
+    "section.team" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Team"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Team"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Team"
           }
         }
       }
     },
-    "terminal.badKey": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Der SSH-Schlüssel ließ sich nicht lesen, oder die Passphrase stimmt nicht. Unterstützt: OpenSSH- und PEM-Schlüssel (Ed25519, RSA, ECDSA)."
+    "terminal.badKey" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der SSH-Schlüssel ließ sich nicht lesen, oder die Passphrase stimmt nicht. Unterstützt: OpenSSH- und PEM-Schlüssel (Ed25519, RSA, ECDSA)."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The SSH key could not be read, or the passphrase is wrong. Supported: OpenSSH and PEM keys (Ed25519, RSA, ECDSA)."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The SSH key could not be read, or the passphrase is wrong. Supported: OpenSSH and PEM keys (Ed25519, RSA, ECDSA)."
           }
         }
       }
     },
-    "terminal.closed": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sitzung beendet"
+    "terminal.closed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sitzung beendet"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Session ended"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Session ended"
           }
         }
       }
     },
-    "terminal.connecting": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Verbinde …"
+    "terminal.connecting" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbinde …"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Connecting…"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecting…"
           }
         }
       }
     },
-    "terminal.failed": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Verbindung fehlgeschlagen"
+    "terminal.failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbindung fehlgeschlagen"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Could not connect"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not connect"
           }
         }
       }
     },
-    "terminal.hostKeyChanged": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Host-Schlüssel geändert"
+    "terminal.hostKeyChanged" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Host-Schlüssel geändert"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Host key changed"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Host key changed"
           }
         }
       }
     },
-    "terminal.hostKeyChangedHint %@ %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Der Server zeigt einen anderen Schlüssel als bei der ersten Verbindung. Das kann ein Angriff sein. Fahre nur fort, wenn der Server absichtlich neu aufgesetzt wurde.\n\nGespeichert: %1$@\nJetzt: %2$@"
+    "terminal.hostKeyChangedHint %@ %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server zeigt einen anderen Schlüssel als bei der ersten Verbindung. Das kann ein Angriff sein. Fahre nur fort, wenn der Server absichtlich neu aufgesetzt wurde.\n\nGespeichert: %1$@\nJetzt: %2$@"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The server shows a different key than at the first connection. This can be an attack. Only continue if the server was set up again on purpose.\n\nStored: %1$@\nNow: %2$@"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server shows a different key than at the first connection. This can be an attack. Only continue if the server was set up again on purpose.\n\nStored: %1$@\nNow: %2$@"
           }
         }
       }
     },
-    "terminal.jumpHost": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Der Jump-Host dieses Hosts ist auf diesem Gerät nicht vorhanden, oder Jump-Hosts verweisen im Kreis aufeinander."
+    "terminal.jumpHost" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Jump-Host dieses Hosts ist auf diesem Gerät nicht vorhanden, oder Jump-Hosts verweisen im Kreis aufeinander."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The jump host of this host is not on this device, or jump hosts point at each other in a loop."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The jump host of this host is not on this device, or jump hosts point at each other in a loop."
           }
         }
       }
     },
-    "terminal.loginFailed": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Der Server hat die Anmeldung abgelehnt. Prüfe Benutzer, Passwort oder Schlüssel im Team-Tresor."
+    "terminal.loginFailed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server hat die Anmeldung abgelehnt. Prüfe Benutzer, Passwort oder Schlüssel im Team-Tresor."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The server refused the login. Check user name, password or key in the team vault."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server refused the login. Check user name, password or key in the team vault."
           }
         }
       }
     },
-    "terminal.missingKey": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Der SSH-Schlüssel dieses Hosts ist auf diesem Gerät nicht vorhanden."
+    "terminal.missingKey" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der SSH-Schlüssel dieses Hosts ist auf diesem Gerät nicht vorhanden."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The SSH key of this host is not on this device."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The SSH key of this host is not on this device."
           }
         }
       }
     },
-    "terminal.reconnect": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Erneut verbinden"
+    "terminal.reconnect" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erneut verbinden"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Connect again"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect again"
           }
         }
       }
     },
-    "terminal.snippets": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Snippet einfügen"
+    "terminal.snippets" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Snippet einfügen"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Insert snippet"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Insert snippet"
           }
         }
       }
     },
-    "terminal.trustMessage": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mach das nur, wenn du weißt, warum sich der Schlüssel geändert hat."
+    "terminal.trustMessage" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mach das nur, wenn du weißt, warum sich der Schlüssel geändert hat."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Only do this if you know why the key changed."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only do this if you know why the key changed."
           }
         }
       }
     },
-    "terminal.trustNewKey": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Neuem Schlüssel vertrauen"
+    "terminal.trustNewKey" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neuem Schlüssel vertrauen"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trust new key"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trust new key"
           }
         }
       }
     },
-    "terminal.trustTitle": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dem neuen Host-Schlüssel vertrauen?"
+    "terminal.trustTitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dem neuen Host-Schlüssel vertrauen?"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trust the new host key?"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trust the new host key?"
           }
         }
       }
     },
-    "terminal.unreachable %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ ist nicht erreichbar. Prüfe die Adresse und ob dieses iPhone im richtigen Netz oder VPN ist."
+    "terminal.unreachable %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ist nicht erreichbar. Prüfe die Adresse und ob dieses iPhone im richtigen Netz oder VPN ist."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ could not be reached. Check the address and that this iPhone is in the right network or VPN."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ could not be reached. Check the address and that this iPhone is in the right network or VPN."
           }
         }
       }
     },
-    "vault.empty": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Noch nichts geteilt"
+    "vault.empty" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch nichts geteilt"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nothing shared yet"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing shared yet"
           }
         }
       }
     },
-    "vault.emptyHint": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Einträge erscheinen hier, sobald jemand sie auf einem Mac mit dem Team teilt."
+    "vault.emptyHint" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einträge erscheinen hier, sobald jemand sie auf einem Mac mit dem Team teilt."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Items appear here when someone shares them with the team on a Mac."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Items appear here when someone shares them with the team on a Mac."
           }
         }
       }
     },
-    "vault.invalid %lld": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld Einträge haben die Signaturprüfung nicht bestanden und werden nicht angezeigt."
+    "vault.invalid %lld" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Einträge haben die Signaturprüfung nicht bestanden und werden nicht angezeigt."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld items failed the signature check and are not shown."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld items failed the signature check and are not shown."
           }
         }
       }
     },
-    "vault.lastSync %@": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Abgeglichen um %@"
+    "vault.lastSync %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abgeglichen um %@"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Synced at %@"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synced at %@"
           }
         }
       }
     },
-    "vault.leave": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Team verlassen"
+    "vault.leave" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Team verlassen"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Leave team"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leave team"
           }
         }
       }
     },
-    "vault.leaveMessage": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die Einträge des Teams und die Schlüssel dieses iPhones werden von diesem iPhone gelöscht. Ein Admin kann es aus der Mitgliederliste entfernen."
+    "vault.leaveMessage" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Einträge des Teams und die Schlüssel dieses iPhones werden von diesem iPhone gelöscht. Ein Admin kann es aus der Mitgliederliste entfernen."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The team's items and this iPhone's keys are deleted from this iPhone. An admin can remove it from the member list."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The team's items and this iPhone's keys are deleted from this iPhone. An admin can remove it from the member list."
           }
         }
       }
     },
-    "vault.leaveTitle": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Team verlassen?"
+    "vault.leaveTitle" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Team verlassen?"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Leave the team?"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leave the team?"
           }
         }
       }
     },
-    "vault.permission %@": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recht: %@"
+    "vault.permission %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recht: %@"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Permission: %@"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permission: %@"
           }
         }
       }
     },
-    "welcome.continue": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Weiter"
+    "welcome.continue" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weiter"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Continue"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue"
           }
         }
       }
     },
-    "welcome.hint": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Öffne auf einem Mac mit OwnShell Vault → Team-Server → Mitglieder. Scanne dort den QR-Code oder füge den Einladungslink ein."
+    "welcome.hint" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffne auf einem Mac mit OwnShell Vault → Team-Server → Mitglieder. Scanne dort den QR-Code oder füge den Einladungslink ein."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "On a Mac with OwnShell, open Vault → Team server → Members. Scan the QR code there or paste the invite link."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On a Mac with OwnShell, open Vault → Team server → Members. Scan the QR code there or paste the invite link."
           }
         }
       }
     },
-    "welcome.linkPlaceholder": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ownshell-team://…"
+    "welcome.linkPlaceholder" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ownshell-team://…"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ownshell-team://…"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ownshell-team://…"
           }
         }
       }
     },
-    "welcome.linkSection": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Einladungslink"
+    "welcome.linkSection" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einladungslink"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Invite link"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invite link"
           }
         }
       }
     },
-    "welcome.noCamera": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dieses Gerät kann keine QR-Codes scannen. Füge stattdessen den Einladungslink ein."
+    "welcome.noCamera" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Gerät kann keine QR-Codes scannen. Füge stattdessen den Einladungslink ein."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This device cannot scan QR codes. Paste the invite link instead."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This device cannot scan QR codes. Paste the invite link instead."
           }
         }
       }
     },
-    "welcome.scan": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "QR-Code scannen"
+    "welcome.scan" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QR-Code scannen"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Scan QR code"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan QR code"
           }
         }
       }
     },
-    "welcome.title": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Deinem Team beitreten"
+    "welcome.title" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deinem Team beitreten"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Join your team"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Join your team"
           }
         }
       }
     }
   },
-  "version": "1.0"
+  "version" : "1.0"
 }

@@ -5,7 +5,7 @@ import Foundation
 /// the invite). Any address of the server works: the certificate is pinned, not the address.
 public final class HubClient: NSObject, URLSessionDelegate, @unchecked Sendable {
     public enum Failure: Error, Equatable {
-        case unreachable, wrongServer, server(String), badResponse
+        case unreachable, localNetworkDenied, wrongServer, server(String), badResponse
     }
 
     public let fingerprint: String
@@ -68,8 +68,12 @@ public final class HubClient: NSObject, URLSessionDelegate, @unchecked Sendable 
             } catch let error as Failure {
                 throw error
             } catch {
+                #if DEBUG
+                print("HubClient \(method) \(base.host() ?? "?"): \(error)")
+                #endif
                 if lock.withLock({ wrongCertificate }) { throw Failure.wrongServer }
-                lastError = .unreachable
+                // shortcut: iOS names a refused Local Network permission only in the error text; check it in the UI test if Apple adds a code.
+                if "\(error)".contains("Local network prohibited") { lastError = .localNetworkDenied }
             }
         }
         throw lastError
