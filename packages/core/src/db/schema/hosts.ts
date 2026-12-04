@@ -21,6 +21,7 @@ export interface HostsTable {
   sort_order: number; // Manual ordering hook for sidebar organization
   persistent_session?: number; // SQLite boolean: terminal attaches to a tmux session on the server
   host_key_fingerprint?: string | null; // TOFU SSH host key ("SHA256:<base64>"), null until first connect; not part of backups
+  team_vault_id?: string | null; // shared through this team vault, null = personal
   created_at: number; // Unix timestamp in milliseconds
   updated_at: number; // Unix timestamp in milliseconds
 }
@@ -69,6 +70,7 @@ export interface KeysTable {
   public_key: string; // Plain text (public keys are safe to store unencrypted)
   private_key_encrypted: string; // AES-256-GCM encrypted private key
   passphrase_encrypted: string | null; // AES-256-GCM encrypted passphrase, null if no passphrase
+  team_vault_id?: string | null;
   created_at: number; // Unix timestamp in milliseconds
   updated_at: number; // Unix timestamp in milliseconds
 }
@@ -127,6 +129,7 @@ export interface SnippetsTable {
   label: string; // Display name (e.g., "Restart Nginx")
   command: string; // Command to execute (e.g., "sudo systemctl restart nginx")
   category: string | null; // Optional grouping (e.g., "Docker", "System")
+  team_vault_id?: string | null;
   created_at: number; // Unix timestamp in milliseconds
   updated_at: number; // Unix timestamp in milliseconds
 }

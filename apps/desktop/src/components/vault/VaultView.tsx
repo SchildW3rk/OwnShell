@@ -8,15 +8,16 @@
  */
 
 import React, { useState } from 'react';
-import { Key, Settings2, KeyRound, NotebookPen } from 'lucide-react';
+import { Key, Settings2, KeyRound, NotebookPen, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Tabs } from '@ownshell/ui';
 import { CredentialsTab } from './CredentialsTab';
 import { EnvironmentsTab } from './EnvironmentsTab';
 import { SSHKeysTab } from './SSHKeysTab';
 import { OrphanNotesTab } from './OrphanNotesTab';
+import { TeamVaultsTab } from './TeamVaultsTab';
 
-type VaultTab = 'credentials' | 'environments' | 'ssh-keys' | 'orphan-notes';
+type VaultTab = 'credentials' | 'environments' | 'ssh-keys' | 'orphan-notes' | 'team-vaults';
 
 export const VaultView: React.FC = () => {
   const { t } = useTranslation();
@@ -44,6 +45,11 @@ export const VaultView: React.FC = () => {
               icon: <KeyRound className="h-4 w-4" />,
             },
             {
+              id: 'team-vaults',
+              label: t('teamVaults.tab'),
+              icon: <Users className="h-4 w-4" />,
+            },
+            {
               id: 'orphan-notes',
               label: t('notes.orphans.tab'),
               icon: <NotebookPen className="h-4 w-4" />,
@@ -59,6 +65,7 @@ export const VaultView: React.FC = () => {
         {activeTab === 'credentials' && <CredentialsTab />}
         {activeTab === 'environments' && <EnvironmentsTab />}
         {activeTab === 'ssh-keys' && <SSHKeysTab />}
+        {activeTab === 'team-vaults' && <TeamVaultsTab />}
         {activeTab === 'orphan-notes' && <OrphanNotesTab />}
       </div>
     </div>

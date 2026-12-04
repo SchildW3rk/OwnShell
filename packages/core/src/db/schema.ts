@@ -16,3 +16,4 @@ export * from './schema/api-client';
 export * from './schema/sidebar-folders';
 export * from './schema/projects';
 export * from './schema/operational-notes';
+export * from './schema/team-vaults';

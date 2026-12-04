@@ -16,6 +16,7 @@ import type { S3ConnectionsTable } from './s3';
 import type { SidebarFoldersTable } from './sidebar-folders';
 import type { ProjectsTable } from './projects';
 import type { OperationalNotesTable } from './operational-notes';
+import type { TeamVaultItemsTable, TeamVaultsTable } from './team-vaults';
 import type { AppSettingsTable } from './settings';
 import type { TransferHistoryTable, TransferQueueTable } from './transfers';
 import type { VaultCredentialsTable, VaultEnvironmentsTable } from './vault';
@@ -41,4 +42,6 @@ export interface Database {
   sidebar_folders: SidebarFoldersTable;
   projects: ProjectsTable;
   operational_notes: OperationalNotesTable;
+  team_vaults: TeamVaultsTable;
+  team_vault_items: TeamVaultItemsTable;
 }

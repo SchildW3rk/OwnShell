@@ -22,6 +22,7 @@ import { createProjectsApi } from './preload/projects';
 import { createQuickAccessApi } from './preload/quick-access';
 import { createOperationalNotesApi } from './preload/operational-notes';
 import { createSshConfigApi } from './preload/ssh-config';
+import { createTeamVaultsApi } from './preload/team-vaults';
 
 const api = {
   localPty: createLocalPtyApi(ipcRenderer),
@@ -54,6 +55,7 @@ const api = {
   quickAccess: createQuickAccessApi(ipcRenderer),
   notes: createOperationalNotesApi(ipcRenderer),
   sshConfig: createSshConfigApi(ipcRenderer),
+  teamVaults: createTeamVaultsApi(ipcRenderer),
 };
 
 contextBridge.exposeInMainWorld('electronAPI', api);

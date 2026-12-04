@@ -131,6 +131,17 @@ export const MainScreen: React.FC = () => {
     loadHosts();
   }, [loadHosts]);
 
+  // A team vault sync added, changed or removed shared items: reload everything that lists them.
+  useEffect(
+    () =>
+      window.electronAPI.teamVaults.onChanged(() => {
+        void loadHosts();
+        void useSnippetStore.getState().loadSnippets();
+        void queryClient.invalidateQueries();
+      }),
+    [loadHosts, queryClient]
+  );
+
   useEffect(() => {
     const terminalSessionIds = new Set(sessions.map((session) => session.id));
     const staleTerminalPanes = panes.filter(

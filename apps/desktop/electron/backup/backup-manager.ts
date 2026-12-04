@@ -302,6 +302,20 @@ export class BackupManager {
         .select(['id', 'host_id', 'project_id'])
         .execute();
 
+      // Team vault ownership is not part of a backup: remember it, give it back to restored
+      // rows below and drop the sync state, so the next sync compares afresh instead of
+      // reading the restore as "everything deleted" and telling the team.
+      const teamTables = ['hosts', 'keys', 'snippets', 'vault_credentials'] as const;
+      const teamOwners: Array<{ table: (typeof teamTables)[number]; id: string; team: string }> = [];
+      for (const table of teamTables) {
+        const rows = await trx
+          .selectFrom(table as 'hosts')
+          .select(['id', 'team_vault_id'])
+          .where('team_vault_id', 'is not', null)
+          .execute();
+        for (const row of rows) teamOwners.push({ table, id: row.id, team: row.team_vault_id! });
+      }
+
       // Clear all data tables (NOT app_settings!)
       logger.info('Clearing existing data');
       await trx.deleteFrom('host_tunnels').execute();
@@ -550,6 +564,15 @@ export class BackupManager {
           }
         }
       }
+
+      for (const owner of teamOwners) {
+        await trx
+          .updateTable(owner.table as 'hosts')
+          .set({ team_vault_id: owner.team })
+          .where('id', '=', owner.id)
+          .execute();
+      }
+      await trx.deleteFrom('team_vault_items').execute();
 
       logger.info('Vault restore complete');
     });

@@ -285,6 +285,14 @@ export async function clearEncryptedData(
 ): Promise<void> {
   const now = Date.now();
 
+  // Shared team items are dropped, not wiped: wiped secrets would otherwise sync to the
+  // whole team. They come back from the team folder once the team password is entered again.
+  for (const table of ['hosts', 'snippets', 'vault_credentials', 'keys'] as const) {
+    await db.deleteFrom(table as 'hosts').where('team_vault_id', 'is not', null).execute();
+  }
+  await db.deleteFrom('team_vault_items').execute();
+  await db.updateTable('team_vaults').set({ password_encrypted: '', updated_at: now }).execute();
+
   await db
     .updateTable('hosts')
     .set({ password_encrypted: null, updated_at: now })
