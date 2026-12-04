@@ -1975,6 +1975,8 @@
     "save": "Datei speichern",
     "copied": "SSH-Config kopiert",
     "copyFailed": "Kopieren fehlgeschlagen",
-    "noSecrets": "Enthält keine Passwörter oder Schlüssel. Nutze auf dem Handy einen dort erzeugten Schlüssel und hinterlege dessen öffentlichen Schlüssel auf dem Server."
+    "noSecrets": "Enthält keine Passwörter oder Schlüssel. Nutze auf dem Handy einen dort erzeugten Schlüssel und hinterlege dessen öffentlichen Schlüssel auf dem Server.",
+    "skipped_one": "{{names}} wird nicht exportiert: Hostname oder Benutzer enthält Zeichen, die andere SSH-Apps falsch lesen könnten.",
+    "skipped_other": "{{count}} Hosts werden nicht exportiert ({{names}}): Hostname oder Benutzer enthält Zeichen, die andere SSH-Apps falsch lesen könnten."
   }
 }

@@ -12,19 +12,36 @@ export interface ExportHost {
   jump_host_id: string | null;
 }
 
-/** ssh_config Host aliases cannot contain whitespace or wildcards. */
+const DNS_OR_IPV4 = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,252}[A-Za-z0-9.])?$/;
+const IPV6 = /^[0-9A-Fa-f:.]+(?:%[A-Za-z0-9]+)?$/;
+const USERNAME = /^[A-Za-z0-9._][A-Za-z0-9._@-]{0,63}$/;
+
+/**
+ * Hosts are exported only when hostname and user are plain names: anything else could add
+ * ssh_config directives (newlines) or point an ssh:// URL at another server (@, /, #).
+ */
+export function isExportable(host: ExportHost): boolean {
+  const hostname = host.hostname.replace(/^\[(.*)\]$/, '$1');
+  const validHost = DNS_OR_IPV4.test(hostname) || (hostname.includes(':') && IPV6.test(hostname));
+  const validPort = Number.isInteger(host.port) && host.port >= 1 && host.port <= 65535;
+  return validHost && validPort && USERNAME.test(host.username);
+}
+
+/** Host alias from the label, limited to characters with no meaning in ssh_config. */
 export function hostAlias(label: string): string {
   return (
     label
       .trim()
-      .replace(/[\s*?!#"]+/g, '-')
+      .replace(/[^A-Za-z0-9._-]+/g, '-')
       .replace(/^-+|-+$/g, '') || 'host'
   );
 }
 
 /** ssh://user@host:port, which SSH apps on iOS and Android open directly (e.g. from a QR code). */
-export function sshUrl(host: ExportHost): string {
-  const hostname = host.hostname.includes(':') ? `[${host.hostname}]` : host.hostname;
+export function sshUrl(host: ExportHost): string | null {
+  if (!isExportable(host)) return null;
+  const bare = host.hostname.replace(/^\[(.*)\]$/, '$1');
+  const hostname = bare.includes(':') ? `[${bare}]` : bare;
   const port = host.port && host.port !== 22 ? `:${host.port}` : '';
   return `ssh://${encodeURIComponent(host.username)}@${hostname}${port}`;
 }
@@ -34,7 +51,7 @@ export function toSshConfig(selected: ExportHost[], allHosts: ExportHost[]): str
   const byId = new Map(allHosts.map((host) => [host.id, host]));
   const ordered: ExportHost[] = [];
   const add = (host: ExportHost, seen: Set<string>) => {
-    if (ordered.includes(host) || seen.has(host.id)) return;
+    if (ordered.includes(host) || seen.has(host.id) || !isExportable(host)) return;
     seen.add(host.id);
     const jump = host.jump_host_id ? byId.get(host.jump_host_id) : undefined;
     if (jump) add(jump, seen);
@@ -54,7 +71,7 @@ export function toSshConfig(selected: ExportHost[], allHosts: ExportHost[]): str
   const blocks = ordered.map((host) => {
     const lines = [
       `Host ${aliases.get(host.id)}`,
-      `  HostName ${host.hostname}`,
+      `  HostName ${host.hostname.replace(/^\[(.*)\]$/, '$1')}`,
       `  User ${host.username}`,
       `  Port ${host.port || 22}`,
     ];

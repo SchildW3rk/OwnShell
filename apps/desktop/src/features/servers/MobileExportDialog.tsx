@@ -8,7 +8,7 @@ import { Button, Modal } from '@ownshell/ui';
 
 import { matchesQuery } from '../../components/sidebar/savedViews';
 import { useHostStore } from '../../stores/useHostStore';
-import { sshUrl, toSshConfig } from './mobileExport';
+import { isExportable, sshUrl, toSshConfig } from './mobileExport';
 
 export const useMobileExportStore = create<{
   hostIds: string[] | null;
@@ -77,8 +77,11 @@ const MobileExportDialog: React.FC<{ initial: string[]; onClose: () => void }> =
     matchesQuery(`${host.label} ${host.hostname} ${host.username}`, query.trim())
   );
   const chosen = hosts.filter((host) => selected.has(host.id));
-  const config = chosen.length > 0 ? toSshConfig(chosen, hosts) : '';
-  const single = chosen.length === 1 ? chosen[0] : null;
+  const config = chosen.some(isExportable) ? toSshConfig(chosen, hosts) : '';
+  const skipped = chosen.filter((host) => !isExportable(host));
+  const exportable = chosen.length - skipped.length;
+  const single = chosen.length === 1 && skipped.length === 0 ? chosen[0] : null;
+  const singleUrl = single ? sshUrl(single) : null;
 
   const toggle = (id: string) =>
     setSelected((current) => {
@@ -154,46 +157,54 @@ const MobileExportDialog: React.FC<{ initial: string[]; onClose: () => void }> =
               </p>
             ) : (
               <>
-                {single ? (
+                {skipped.length > 0 && (
+                  <p className="text-xs text-warning" role="alert">
+                    {t('mobileExport.skipped', {
+                      count: skipped.length,
+                      names: skipped.map((host) => host.label).join(', '),
+                    })}
+                  </p>
+                )}
+                {single && singleUrl ? (
                   <div className="flex flex-wrap items-center gap-4">
                     <QrCode
-                      text={sshUrl(single)}
+                      text={singleUrl}
                       label={t('mobileExport.qrLabel', { name: single.label })}
                     />
                     <div className="min-w-0 flex-1 space-y-1 text-sm">
                       <p className="font-medium text-foreground">{t('mobileExport.scanTitle')}</p>
                       <p className="text-muted-foreground">{t('mobileExport.scanHint')}</p>
-                      <code className="block break-all text-xs text-foreground">
-                        {sshUrl(single)}
-                      </code>
+                      <code className="block break-all text-xs text-foreground">{singleUrl}</code>
                     </div>
                   </div>
-                ) : (
+                ) : chosen.length > 1 ? (
                   <p className="text-sm text-muted-foreground">{t('mobileExport.qrSingleOnly')}</p>
-                )}
-                <div className="space-y-2">
-                  <p className="text-sm font-medium text-foreground">
-                    {t('mobileExport.configTitle')}
-                  </p>
-                  <pre className="max-h-44 overflow-auto rounded border border-border bg-background p-2 font-mono text-xs text-foreground">
-                    {config}
-                  </pre>
-                  <div className="flex justify-end gap-2">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      className="gap-1.5"
-                      onClick={() => void copy()}
-                    >
-                      <Copy className="h-4 w-4" />
-                      {t('mobileExport.copy')}
-                    </Button>
-                    <Button size="sm" className="gap-1.5" onClick={download}>
-                      <Download className="h-4 w-4" />
-                      {t('mobileExport.save')}
-                    </Button>
+                ) : null}
+                {exportable > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-sm font-medium text-foreground">
+                      {t('mobileExport.configTitle')}
+                    </p>
+                    <pre className="max-h-44 overflow-auto rounded border border-border bg-background p-2 font-mono text-xs text-foreground">
+                      {config}
+                    </pre>
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        className="gap-1.5"
+                        onClick={() => void copy()}
+                      >
+                        <Copy className="h-4 w-4" />
+                        {t('mobileExport.copy')}
+                      </Button>
+                      <Button size="sm" className="gap-1.5" onClick={download}>
+                        <Download className="h-4 w-4" />
+                        {t('mobileExport.save')}
+                      </Button>
+                    </div>
                   </div>
-                </div>
+                )}
               </>
             )}
             <p className="text-xs text-muted-foreground">{t('mobileExport.noSecrets')}</p>

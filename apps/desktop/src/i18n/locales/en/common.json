@@ -1975,6 +1975,8 @@
     "save": "Save file",
     "copied": "SSH config copied",
     "copyFailed": "Could not copy",
-    "noSecrets": "Contains no passwords or keys. On your phone, use a key created there and add its public key to the server."
+    "noSecrets": "Contains no passwords or keys. On your phone, use a key created there and add its public key to the server.",
+    "skipped_one": "{{names}} is not exported: its hostname or user contains characters other SSH apps could misread.",
+    "skipped_other": "{{count}} hosts are not exported ({{names}}): their hostname or user contains characters other SSH apps could misread."
   }
 }

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   hostAlias,
+  isExportable,
   sshUrl,
   toSshConfig,
   type ExportHost,
@@ -57,4 +58,32 @@ test('a jump host loop does not hang the export', () => {
   const a = host('a', 'a', { jump_host_id: 'b' });
   const b = host('b', 'b', { jump_host_id: 'a' });
   assert.match(toSshConfig([a], [a, b]), /Host b[\s\S]*Host a/);
+});
+
+test('hosts that could inject config directives or redirect the URL are not exported', () => {
+  const evil = [
+    host('a', 'a', { hostname: 'example.org\n  ProxyCommand touch /tmp/pwned' }),
+    host('b', 'b', { hostname: 'trusted.example@other.example' }),
+    host('c', 'c', { hostname: 'host/path?x#y' }),
+    host('d', 'd', { username: 'deploy\r\n  ProxyCommand x' }),
+    host('e', 'e', { username: 'two words' }),
+    host('f', 'f', { hostname: '"quoted"' }),
+  ];
+  for (const h of evil) {
+    assert.equal(isExportable(h), false, h.id);
+    assert.equal(sshUrl(h), null, h.id);
+  }
+  const config = toSshConfig(evil, evil);
+  assert.doesNotMatch(config, /ProxyCommand|other\.example|Host /);
+  assert.equal(hostAlias('web\n  ProxyCommand x %h'), 'web-ProxyCommand-x-h');
+  assert.equal(isExportable(host('ip', 'ip', { hostname: '[2001:db8::1]' })), true);
+  assert.equal(isExportable(host('ip4', 'ip4', { hostname: '10.0.0.12' })), true);
+});
+
+test('a valid host behind an invalid jump host is exported without the jump', () => {
+  const badJump = host('j', 'jump', { hostname: 'bad host' });
+  const web = host('w', 'web', { jump_host_id: 'j' });
+  const config = toSshConfig([web], [badJump, web]);
+  assert.match(config, /Host web/);
+  assert.doesNotMatch(config, /ProxyJump|bad host/);
 });
