@@ -299,11 +299,22 @@ const group = (code: string) => code.match(/.{1,4}/g)!.join('-');
 export const normalizeCode = (code: string) =>
   code.toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
 
-/** 160-bit code that stands in for a lost admin Mac. Shown once; only its keys are stored. */
-export const newRecoveryCode = () => group(base32(randomBytes(20), 32));
+// Last 8 characters of a recovery code: which team it belongs to, so a server cannot pass off
+// another team (with its own root key) as the one being restored.
+const recoveryCheck = (org: string, root: string) =>
+  base32(createHash('sha256').update(`ownshell-recovery-team:${org}:${root}`).digest(), 8);
+
+/** 160-bit secret plus the team check. Shown once; only the keys derived from it are stored. */
+export const newRecoveryCode = (org: string, root: string) => group(base32(randomBytes(20), 32) + recoveryCheck(org, root));
+
+export function recoveryMatches(code: string, org: string, root: string): boolean {
+  const normalized = normalizeCode(code);
+  return normalized.length === 40 && normalized.slice(32) === recoveryCheck(org, root);
+}
 
 export function recoveryKeys(code: string): { device: string; sign: KeyPair; box: KeyPair } {
-  const derive = (label: string) => Buffer.from(hkdfSync('sha256', normalizeCode(code), 'ownshell-recovery', label, 32));
+  const secret = normalizeCode(code).slice(0, 32);
+  const derive = (label: string) => Buffer.from(hkdfSync('sha256', secret, 'ownshell-recovery', label, 32));
   const id = derive('device').subarray(0, 16);
   id[6] = (id[6] & 0x0f) | 0x40;
   id[8] = (id[8] & 0x3f) | 0x80;

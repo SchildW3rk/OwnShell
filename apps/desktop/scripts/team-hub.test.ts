@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { createHub, loadCertificate } from '../../sync-hub/src/hub';
 import { newSigningKey, sealItem } from '@ownshell/sync-protocol';
 import { hubRequest } from '../electron/team-hub/client';
-import { claimHub, createRecoveryCode, hubAdmin, hubMembers, joinHub, listHubTeams, probeHub, restoreHub, syncHub } from '../electron/team-hub/team';
+import { claimHub, activateRecoveryCode, draftRecoveryCode, hubAdmin, hubMembers, joinHub, listHubTeams, probeHub, restoreHub, syncHub } from '../electron/team-hub/team';
 import { addHost, createDb, master, uuid } from './team-test-helpers';
 
 async function startHub() {
@@ -57,7 +57,8 @@ test('team server: owner, approval, read-only, write, conflict copy, removal wit
     assert.equal(requests.length, 1);
     assert.equal(requests[0].code, joined.code);
     const bDevice = requests[0].device;
-    await hubAdmin(a.db, a.crypto, id, { type: 'approve', device: bDevice, permission: 'read' });
+    await assert.rejects(hubAdmin(a.db, a.crypto, id, { type: 'approve', device: bDevice, permission: 'read', code: 'AAAA-BBBB' }), /team:code-changed/);
+    await hubAdmin(a.db, a.crypto, id, { type: 'approve', device: bDevice, permission: 'read', code: joined.code });
 
     const first = await syncHub(b.db, b.crypto, id);
     assert.equal(first.status, 'member');
@@ -148,14 +149,16 @@ test('team server: second admin, recovery code after losing every admin Mac', as
 
     // B becomes a second admin and can approve others itself.
     await joinHub(b.db, b.crypto, { url: hub.url, fp: hub.fp, deviceName: 'Mac B' });
-    const bDevice = (await hubMembers(a.db, a.crypto, id)).requests[0].device;
-    await hubAdmin(a.db, a.crypto, id, { type: 'approve', device: bDevice, permission: 'admin' });
+    const bRequest = (await hubMembers(a.db, a.crypto, id)).requests[0];
+    const bDevice = bRequest.device;
+    await hubAdmin(a.db, a.crypto, id, { type: 'approve', device: bDevice, permission: 'admin', code: bRequest.code });
     await syncHub(b.db, b.crypto, id);
     assert.equal((await hubMembers(b.db, b.crypto, id)).isAdmin, true);
     const d = mac('macD');
     await joinHub(d.db, d.crypto, { url: hub.url, fp: hub.fp, deviceName: 'Mac D' });
-    const dDevice = (await hubMembers(b.db, b.crypto, id)).requests[0].device;
-    await hubAdmin(b.db, b.crypto, id, { type: 'approve', device: dDevice, permission: 'read' });
+    const dRequest = (await hubMembers(b.db, b.crypto, id)).requests[0];
+    const dDevice = dRequest.device;
+    await hubAdmin(b.db, b.crypto, id, { type: 'approve', device: dDevice, permission: 'read', code: dRequest.code });
     assert.equal((await syncHub(d.db, d.crypto, id)).received, 1);
 
     // A lowers B again: B loses the admin role.
@@ -165,7 +168,9 @@ test('team server: second admin, recovery code after losing every admin Mac', as
     await assert.rejects(hubAdmin(b.db, b.crypto, id, { type: 'remove', device: dDevice }), /team:forbidden/);
 
     // Recovery code: shown once, not listed as a member.
-    const { code } = await createRecoveryCode(a.db, a.crypto, id);
+    const { code } = await draftRecoveryCode(a.db, a.crypto, id);
+    assert.equal((await hubMembers(a.db, a.crypto, id)).hasRecovery, false, 'a draft changes nothing');
+    await activateRecoveryCode(a.db, a.crypto, id, code);
     const members = await hubMembers(a.db, a.crypto, id);
     assert.equal(members.hasRecovery, true);
     assert.deepEqual(members.members.map((m) => m.name).sort(), ['Mac A', 'Mac B', 'Mac D']);
@@ -181,12 +186,21 @@ test('team server: second admin, recovery code after losing every admin Mac', as
     assert.equal((await listHubTeams(a.db, a.crypto))[0].isAdmin, false, 'a removed Mac drops the root key');
 
     // A new code replaces the old one, which then stops working.
-    const second = await createRecoveryCode(c.db, c.crypto, id);
+    const second = await draftRecoveryCode(c.db, c.crypto, id);
+    await activateRecoveryCode(c.db, c.crypto, id, second.code);
     assert.notEqual(second.code, code);
     const e = mac('macE');
     await assert.rejects(restoreHub(e.db, e.crypto, { url: hub.url, fp: hub.fp, code }), /team:wrong-recovery-code/);
     await syncHub(b.db, b.crypto, id);
     assert.equal((await hostRow(b, 1))?.label, 'web', 'members keep working after the new key');
+
+    // A damaged item on the server stops a key change instead of being re-signed as a deletion.
+    const row = hub.store.db.prepare('SELECT kind, id, body FROM items LIMIT 1').get() as { kind: string; id: string; body: string };
+    const damaged = JSON.parse(row.body);
+    damaged.sig = damaged.sig.slice(0, -4) + 'AAAA';
+    hub.store.db.prepare('UPDATE items SET body = ? WHERE kind = ? AND id = ?').run(JSON.stringify(damaged), row.kind, row.id);
+    await assert.rejects(hubAdmin(c.db, c.crypto, id, { type: 'remove', device: dDevice }), /team:bad-item/);
+    assert.equal((await syncHub(d.db, d.crypto, id)).status, 'member', 'nothing changed');
   } finally {
     hub.stop();
   }

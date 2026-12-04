@@ -4,7 +4,7 @@ import type { Kysely } from 'kysely';
 import { z } from 'zod';
 import type { Database } from '@ownshell/core';
 import { discoverHubs } from '../team-hub/client';
-import { claimHub, createRecoveryCode, hubAdmin, hubMembers, joinHub, listHubTeams, probeHub, restoreHub } from '../team-hub/team';
+import { activateRecoveryCode, claimHub, draftRecoveryCode, hubAdmin, hubMembers, joinHub, listHubTeams, probeHub, restoreHub } from '../team-hub/team';
 import { safeHandle } from './safe-ipc';
 import { noPayloadSchema } from './schemas/common';
 import { master, notifyChanged } from './team-vaults';
@@ -44,7 +44,11 @@ export function setupTeamHubHandlers(db: Kysely<Database>): void {
     return result;
   });
 
-  safeHandle('team-hub:recovery-code', idSchema, (_event, id) => createRecoveryCode(db, master, id));
+  safeHandle('team-hub:recovery-code', idSchema, (_event, id) => draftRecoveryCode(db, master, id));
+
+  safeHandle('team-hub:recovery-activate', z.object({ id: idSchema, code: z.string().trim().min(1).max(80) }), (_event, { id, code }) =>
+    activateRecoveryCode(db, master, id, code)
+  );
 
   safeHandle('team-hub:members', idSchema, (_event, id) => hubMembers(db, master, id));
 
@@ -53,7 +57,7 @@ export function setupTeamHubHandlers(db: Kysely<Database>): void {
     z.object({
       id: idSchema,
       action: z.discriminatedUnion('type', [
-        z.object({ type: z.literal('approve'), device: z.string().uuid(), permission: memberPermission }),
+        z.object({ type: z.literal('approve'), device: z.string().uuid(), permission: memberPermission, code: z.string().max(20) }),
         z.object({ type: z.literal('reject'), device: z.string().uuid() }),
         z.object({ type: z.literal('permission'), device: z.string().uuid(), permission: memberPermission }),
         z.object({ type: z.literal('remove'), device: z.string().uuid() }),

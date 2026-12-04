@@ -112,11 +112,13 @@ async function state(page) {
       await page.getByText(/you may not make this change/).first().waitFor();
     } else if (mode === 'recovery') {
       if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
-      await page.getByRole('button', { name: 'Create recovery code' }).first().click(); // the warning on the team card
-      await page.locator('section', { hasText: 'Recovery code' }).getByRole('button', { name: 'Create recovery code' }).click();
+      await page.getByRole('button', { name: 'Members' }).click();
+      await page.locator('section', { hasText: 'Recovery code' }).getByRole('button', { name: /Create (recovery|new) code/ }).click();
       const code = await page.getByLabel('Recovery code', { exact: true }).textContent({ timeout: 30_000 });
-      console.log(`RECOVERY ${code}`);
+      console.log(`RECOVERY ${code}`); // test hubs only: this code can manage the team
       if (process.env.SHOT_END) await page.screenshot({ path: process.env.SHOT_END });
+      await page.getByRole('button', { name: 'Stored it, activate' }).click();
+      await page.getByText('Recovery code activated').first().waitFor({ timeout: 30_000 });
       await page.getByRole('button', { name: 'Done' }).click();
     } else if (mode === 'restore') {
       await page.getByRole('button', { name: 'Join', exact: true }).first().click({ timeout: 15_000 });

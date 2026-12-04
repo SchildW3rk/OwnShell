@@ -24,8 +24,22 @@ The log shows a **setup code**, for example `Setup code: 05SD-PNK5-YZFZ-X57E`. I
 - The server listens on port **7464** (TCP for the app, UDP so OwnShell finds it in the network).
 - Its data lives in the Docker volume `ownshell-hub`. Back up that volume.
 - The compose file uses host networking so that OwnShell finds the server in the local network (Linux). Without it, publish port 7464 and set `HUB_ADDRESS` to the server's address; OwnShell then still finds it, or you connect by address.
-- For people outside the office network, make the server reachable over your VPN (for example WireGuard). The server itself needs no domain and no certificate from outside: OwnShell pins its self-signed certificate.
+- For people outside the office network, use your VPN or the [built-in WireGuard VPN](#optional-wireguard-vpn). The server itself needs no domain and no certificate from outside: OwnShell pins its self-signed certificate.
 - Do not put the server on the open internet. Anyone who reaches it can ask to join; a request expires after an hour and one address can have at most three open, but only your VPN keeps strangers out.
+
+### Optional: WireGuard VPN
+
+If you have no VPN yet, the compose file can start one next to the server (Linux):
+
+```bash
+VPN_HOST=vpn.example.com docker compose --profile vpn up -d
+docker compose exec wireguard /app/show-peer phone
+```
+
+- `VPN_HOST` is the public address or name of the machine; forward UDP port **51820** to it in your router. Without `VPN_HOST`, the public IP is detected.
+- The second command shows a **QR code**. Scan it with the WireGuard app on the phone or laptop. `VPN_PEERS` (default `phone,laptop`) sets which devices get a configuration; `show-peer laptop` shows the next one.
+- Over the VPN the team server is at **10.13.13.1**: in OwnShell, enter `10.13.13.1` under **Connect by address or invite link**. Only that address goes through the tunnel; the rest of the device's traffic does not.
+- The VPN keys live in the Docker volume `ownshell-vpn`.
 
 ## Set up the team
 

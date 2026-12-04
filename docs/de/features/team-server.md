@@ -24,8 +24,22 @@ Im Log steht ein **Einrichtungscode**, zum Beispiel `Setup code: 05SD-PNK5-YZFZ-
 - Der Server lauscht auf Port **7464** (TCP für die App, UDP, damit OwnShell ihn im Netzwerk findet).
 - Seine Daten liegen im Docker-Volume `ownshell-hub`. Sichere dieses Volume.
 - Die Compose-Datei nutzt Host-Networking, damit OwnShell den Server im lokalen Netzwerk findet (Linux). Ohne das veröffentlichst du Port 7464 und setzt `HUB_ADDRESS` auf die Adresse des Servers; dann findet OwnShell ihn trotzdem, oder du verbindest dich über die Adresse.
-- Für Leute außerhalb des Firmennetzes machst du den Server über euer VPN erreichbar (zum Beispiel WireGuard). Der Server braucht keine Domain und kein Zertifikat von außen: OwnShell merkt sich sein selbst signiertes Zertifikat.
+- Für Leute außerhalb des Firmennetzes nutzt du euer VPN oder das [eingebaute WireGuard-VPN](#optional-wireguard-vpn). Der Server braucht keine Domain und kein Zertifikat von außen: OwnShell merkt sich sein selbst signiertes Zertifikat.
 - Stell den Server nicht offen ins Internet. Wer ihn erreicht, kann eine Beitrittsanfrage stellen; eine Anfrage verfällt nach einer Stunde und pro Adresse sind höchstens drei offen, aber nur euer VPN hält Fremde fern.
+
+### Optional: WireGuard-VPN
+
+Habt ihr noch kein VPN, startet die Compose-Datei eines neben dem Server (Linux):
+
+```bash
+VPN_HOST=vpn.example.com docker compose --profile vpn up -d
+docker compose exec wireguard /app/show-peer phone
+```
+
+- `VPN_HOST` ist die öffentliche Adresse oder der Name des Rechners; leite im Router den UDP-Port **51820** dorthin weiter. Ohne `VPN_HOST` wird die öffentliche IP erkannt.
+- Der zweite Befehl zeigt einen **QR-Code**. Scanne ihn mit der WireGuard-App auf dem Handy oder Laptop. `VPN_PEERS` (Standard `phone,laptop`) legt fest, welche Geräte eine Konfiguration bekommen; `show-peer laptop` zeigt die nächste.
+- Über das VPN ist der Team-Server unter **10.13.13.1** erreichbar: Gib in OwnShell `10.13.13.1` unter **Über Adresse oder Einladungslink verbinden** ein. Nur diese Adresse läuft durch den Tunnel, der übrige Verkehr des Geräts nicht.
+- Die VPN-Schlüssel liegen im Docker-Volume `ownshell-vpn`.
 
 ## Team einrichten
 

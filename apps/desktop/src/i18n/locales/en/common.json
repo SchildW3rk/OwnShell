@@ -2155,7 +2155,9 @@
       "not-member": "This Mac is not a member of the team.",
       "conflict": "Someone else changed the team at the same time. Try again.",
       "share-key-first": "Share the SSH key of this host with the team first.",
-      "wrong-recovery-code": "Wrong recovery code for this team."
+      "wrong-recovery-code": "Wrong recovery code for this team.",
+      "code-changed": "The device's keys changed after you compared the code. Do not approve it; ask the person to join again.",
+      "team-full": "The team has the maximum number of members."
     },
     "restored": "Team restored. Remove the lost Mac under Members.",
     "restoreTitle": "Restore {{name}}",
@@ -2165,10 +2167,12 @@
     "restoreInstead": "I have a recovery code",
     "joinInstead": "Ask to join instead",
     "recoveryTitle": "Recovery code",
-    "recoveryShown": "Store this code now, for example in your password manager or printed in a safe place. It is shown only this once. Whoever has it can manage the team.",
+    "recoveryShown": "Store this code now, for example in your password manager or printed in a safe place, then click Activate. It is shown only this once. Whoever has it can manage the team. Until you activate it, the previous code stays valid.",
     "recoveryReady": "A recovery code is set up. With it, a new Mac can take over the team if every admin Mac is lost.",
     "recoveryMissing": "No recovery code yet: if this Mac is lost, nobody can manage the team any more.",
     "recoveryReplace": "Create new code",
-    "recoveryCreate": "Create recovery code"
+    "recoveryCreate": "Create recovery code",
+    "recoveryActivate": "Stored it, activate",
+    "recoveryActivated": "Recovery code activated"
   }
 }

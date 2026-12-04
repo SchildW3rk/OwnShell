@@ -1,4 +1,7 @@
 # OwnShell team server. Start: docker compose up -d   Setup code: docker compose logs
+# With the optional WireGuard VPN (phones and laptops outside the office network):
+#   VPN_HOST=vpn.example.com docker compose --profile vpn up -d
+#   docker compose exec wireguard /app/show-peer phone     (QR code for the WireGuard app)
 services:
   ownshell-hub:
     build:
@@ -6,8 +9,9 @@ services:
       dockerfile: apps/sync-hub/Dockerfile
     image: ownshell-hub
     restart: unless-stopped
-    # Host networking lets OwnShell find the server in your network (Linux).
-    # Without it, use the "ports" block instead and connect by address.
+    # Host networking lets OwnShell find the server in your network (Linux) and lets VPN
+    # devices reach it at 10.13.13.1. Without it, use the "ports" block instead and connect
+    # by address.
     network_mode: host
     # ports:
     #   - "7464:7464"
@@ -15,5 +19,25 @@ services:
       HUB_NAME: ownshell-hub
     volumes:
       - ownshell-hub:/data
+
+  wireguard:
+    image: lscr.io/linuxserver/wireguard:1.0.20260223-r0-ls130
+    profiles: [vpn]
+    restart: unless-stopped
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+    environment:
+      SERVERURL: ${VPN_HOST:-auto} # public address or name of this machine; auto = detected public IP
+      SERVERPORT: ${VPN_PORT:-51820}
+      PEERS: ${VPN_PEERS:-phone,laptop}
+      INTERNAL_SUBNET: 10.13.13.0
+      # VPN devices only route the team server through the tunnel, not all their traffic.
+      ALLOWEDIPS: 10.13.13.0/24
+      PEERDNS: auto
+    volumes:
+      - ownshell-vpn:/config
+
 volumes:
   ownshell-hub:
+  ownshell-vpn:

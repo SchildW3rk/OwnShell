@@ -9,6 +9,7 @@
 - If two people change the same item, the team keeps the first change and the other version stays as a personal copy.
 - The invite is also shown as a QR code for the upcoming phone app.
 - A team can have several admins.
+- Optional WireGuard VPN next to the server (`docker compose --profile vpn up -d`); phones and laptops join it with a QR code.
 - **Recovery code**: if every admin Mac is lost or stolen, a new Mac takes over the team with the code and removes the lost Mac.
 
 ### Device sync

@@ -10,6 +10,7 @@ import { z } from 'zod';
 import type { Database } from '@ownshell/core';
 import {
   KINDS,
+  MAX_MEMBERS,
   allows,
   checkItem,
   claimProof,
@@ -24,6 +25,7 @@ import {
   openItem,
   parseInvite,
   recoveryKeys,
+  recoveryMatches,
   sealItem,
   signPolicy,
   statusResponseSchema,
@@ -367,9 +369,10 @@ async function publishPolicy(session: Session, members: Member[], options: { rot
         let content: unknown = null;
         try {
           checkItem(item, policy);
-          content = openItem(teamKey, item);
+          if (!item.envelope.deleted) content = openItem(teamKey, item);
         } catch {
-          // Unverifiable item: replaced by a deletion signed by the owner.
+          // Re-signing a damaged item as a deletion would delete the good copies on every Mac.
+          throw new Error('team:bad-item');
         }
         const base = { org: policy.org, kind: item.envelope.kind, id: item.envelope.id, parent: item.rev!, epoch };
         return sealItem(key, { id: cfg.device, sign: cfg.sign }, base, content);
@@ -379,7 +382,7 @@ async function publishPolicy(session: Session, members: Member[], options: { rot
 }
 
 type AdminAction =
-  | { type: 'approve'; device: string; permission: Permission }
+  | { type: 'approve'; device: string; permission: Permission; code: string }
   | { type: 'reject'; device: string }
   | { type: 'permission'; device: string; permission: Permission }
   | { type: 'remove'; device: string };
@@ -397,6 +400,10 @@ export function hubAdmin(db: Kysely<Database>, crypto: MasterCrypto, teamId: str
       case 'approve': {
         const request = response.requests.find((r) => r.device === action.device);
         if (!request || member) throw new Error('team:not-found');
+        // The admin compared the code shown earlier: the keys must still be the ones behind it.
+        if (joinCode(request, cfg.fp, cfg.root, cfg.org) !== action.code) throw new Error('team:code-changed');
+        // One place stays free so the recovery code can always add a new Mac.
+        if (policy.members.length >= MAX_MEMBERS - 1) throw new Error('team:team-full');
         const added: Member = { ...request, permission: action.permission, key: wrapKey(session.teamKey, request.box, policy.org, policy.epoch, request.device) };
         await publishPolicy(session, [...policy.members, added], { rotate: false });
         break;
@@ -419,17 +426,24 @@ export function hubAdmin(db: Kysely<Database>, crypto: MasterCrypto, teamId: str
   });
 }
 
+/** A new recovery code to show the admin. Nothing changes until it is activated. */
+export async function draftRecoveryCode(db: Kysely<Database>, crypto: MasterCrypto, teamId: string): Promise<{ code: string }> {
+  const cfg = await loadConfig(db, crypto, teamId);
+  if (!cfg.rootKey) throw new Error('team:forbidden');
+  return { code: newRecoveryCode(cfg.org, cfg.root) };
+}
+
 /**
- * Creates a new recovery code (replacing an old one, which then stops working). The code is
- * returned once and never stored on this Mac.
+ * Activates a recovery code the admin has stored; an older code stops working. The code is
+ * never stored on this Mac.
  */
-export function createRecoveryCode(db: Kysely<Database>, crypto: MasterCrypto, teamId: string): Promise<{ code: string }> {
+export function activateRecoveryCode(db: Kysely<Database>, crypto: MasterCrypto, teamId: string, code: string): Promise<void> {
   return withTeamLock(async () => {
     await syncLocked(db, crypto, teamId);
     const session = await open(db, crypto, teamId);
     if (typeof session === 'string') throw new Error(`team:${session}`);
-    const { policy, teamKey } = session;
-    const code = newRecoveryCode();
+    const { policy, teamKey, cfg } = session;
+    if (!recoveryMatches(code, cfg.org, cfg.root)) throw new Error('team:wrong-recovery-code');
     const rk = recoveryKeys(code);
     const others = policy.members.filter((m) => !m.recovery);
     const replacing = others.length !== policy.members.length;
@@ -437,7 +451,6 @@ export function createRecoveryCode(db: Kysely<Database>, crypto: MasterCrypto, t
     // Dropping the old code's entry needs a new team key, like removing a member.
     await publishPolicy(session, [...others, entry], { rotate: replacing });
     await syncLocked(db, crypto, teamId);
-    return { code };
   });
 }
 
@@ -454,6 +467,7 @@ export async function restoreHub(
   const ep = await pinned(input.url, input.fp);
   const info = infoSchema.parse(await hubRequest(ep, 'GET', '/v1/info'));
   if (!info.claimed || !info.org || !info.root) throw new Error('team:not-claimed');
+  if (!recoveryMatches(input.code, info.org, info.root)) throw new Error('team:wrong-recovery-code');
   const rk = recoveryKeys(input.code);
   const recovery = { device: rk.device, sign: rk.sign };
   const raw = await hubRequest(ep, 'GET', '/v1/sync', { auth: recovery }).catch((error: Error) => {

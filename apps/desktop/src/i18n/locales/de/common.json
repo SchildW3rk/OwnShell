@@ -2155,7 +2155,9 @@
       "not-member": "Dieser Mac ist kein Mitglied des Teams.",
       "conflict": "Jemand anderes hat das Team gleichzeitig geändert. Versuche es erneut.",
       "share-key-first": "Teile zuerst den SSH-Schlüssel dieses Hosts mit dem Team.",
-      "wrong-recovery-code": "Falscher Wiederherstellungscode für dieses Team."
+      "wrong-recovery-code": "Falscher Wiederherstellungscode für dieses Team.",
+      "code-changed": "Die Schlüssel des Geräts haben sich nach dem Codevergleich geändert. Gib es nicht frei, sondern lass die Person erneut beitreten.",
+      "team-full": "Das Team hat die maximale Anzahl an Mitgliedern."
     },
     "restored": "Team wiederhergestellt. Entferne den verlorenen Mac unter Mitglieder.",
     "restoreTitle": "{{name}} wiederherstellen",
@@ -2165,10 +2167,12 @@
     "restoreInstead": "Ich habe einen Wiederherstellungscode",
     "joinInstead": "Stattdessen Beitritt anfragen",
     "recoveryTitle": "Wiederherstellungscode",
-    "recoveryShown": "Bewahre diesen Code jetzt auf, zum Beispiel im Passwortmanager oder ausgedruckt an einem sicheren Ort. Er wird nur dieses eine Mal angezeigt. Wer ihn hat, kann das Team verwalten.",
+    "recoveryShown": "Bewahre diesen Code jetzt auf, zum Beispiel im Passwortmanager oder ausgedruckt an einem sicheren Ort, und klicke dann auf Aktivieren. Er wird nur dieses eine Mal angezeigt. Wer ihn hat, kann das Team verwalten. Bis du ihn aktivierst, gilt der bisherige Code weiter.",
     "recoveryReady": "Ein Wiederherstellungscode ist eingerichtet. Damit kann ein neuer Mac das Team übernehmen, falls alle Admin-Macs verloren gehen.",
     "recoveryMissing": "Noch kein Wiederherstellungscode: Geht dieser Mac verloren, kann niemand mehr das Team verwalten.",
     "recoveryReplace": "Neuen Code erstellen",
-    "recoveryCreate": "Wiederherstellungscode erstellen"
+    "recoveryCreate": "Wiederherstellungscode erstellen",
+    "recoveryActivate": "Gespeichert, aktivieren",
+    "recoveryActivated": "Wiederherstellungscode aktiviert"
   }
 }

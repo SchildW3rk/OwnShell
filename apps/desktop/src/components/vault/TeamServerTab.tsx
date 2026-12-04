@@ -89,9 +89,20 @@ const MembersDialog: React.FC<{ team: HubTeam; onClose: () => void }> = ({ team,
   const [recovery, setRecovery] = useState<string | null>(null);
 
   const createRecovery = async () => {
-    setBusy(true);
     try {
       setRecovery((await window.electronAPI.teamHub.recoveryCode(team.id)).code);
+    } catch (error) {
+      toast.error(t(teamErrorKey(error, NS)));
+    }
+  };
+
+  const activateRecovery = async () => {
+    if (!recovery) return;
+    setBusy(true);
+    try {
+      await window.electronAPI.teamHub.activateRecoveryCode(team.id, recovery);
+      setRecovery(null);
+      toast.success(t(`${NS}.recoveryActivated`));
       await reload();
     } catch (error) {
       toast.error(t(teamErrorKey(error, NS)));
@@ -147,7 +158,7 @@ const MembersDialog: React.FC<{ team: HubTeam; onClose: () => void }> = ({ team,
                       onChange={(e) => setChoice({ ...choice, [request.device]: e.target.value as MemberPermission })}
                       options={permissionOptions}
                     />
-                    <Button size="sm" disabled={busy} onClick={() => void act({ type: 'approve', device: request.device, permission: choice[request.device] ?? 'read' })}>
+                    <Button size="sm" disabled={busy} onClick={() => void act({ type: 'approve', device: request.device, permission: choice[request.device] ?? 'read', code: request.code })}>
                       {t(`${NS}.approve`)}
                     </Button>
                     <Button size="sm" variant="ghost" disabled={busy} onClick={() => void act({ type: 'reject', device: request.device })}>
@@ -209,6 +220,10 @@ const MembersDialog: React.FC<{ team: HubTeam; onClose: () => void }> = ({ team,
                       <Copy className="h-4 w-4" />
                       {t(`${NS}.copy`)}
                     </Button>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" disabled={busy} onClick={() => void activateRecovery()}>{t(`${NS}.recoveryActivate`)}</Button>
+                    <Button size="sm" variant="ghost" disabled={busy} onClick={() => setRecovery(null)}>{t('common.cancel')}</Button>
                   </div>
                 </>
               ) : (

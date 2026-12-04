@@ -34,7 +34,7 @@ export interface HubMembers {
 }
 
 export type HubAdminAction =
-  | { type: 'approve'; device: string; permission: TeamPermission }
+  | { type: 'approve'; device: string; permission: TeamPermission; code: string }
   | { type: 'reject'; device: string }
   | { type: 'permission'; device: string; permission: TeamPermission }
   | { type: 'remove'; device: string };
@@ -56,6 +56,7 @@ export function createTeamHubApi(ipcRenderer: IpcRenderer) {
     restore: (input: { url: string; fp: string; code: string; deviceName?: string }) =>
       ipcRenderer.invoke('team-hub:restore', input) as Promise<{ id: string }>,
     recoveryCode: (id: string) => ipcRenderer.invoke('team-hub:recovery-code', id) as Promise<{ code: string }>,
+    activateRecoveryCode: (id: string, code: string) => ipcRenderer.invoke('team-hub:recovery-activate', { id, code }) as Promise<void>,
     members: (id: string) => ipcRenderer.invoke('team-hub:members', id) as Promise<HubMembers>,
     admin: (id: string, action: HubAdminAction) =>
       ipcRenderer.invoke('team-hub:admin', { id, action }) as Promise<TeamSyncResult>,
