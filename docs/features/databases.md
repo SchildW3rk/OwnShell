@@ -29,12 +29,13 @@ Choose a saved SSH host and OwnShell forwards a local port on `127.0.0.1` to the
 
 Turn on **read-only** per connection to protect production data:
 
-- **SQL**: only `SELECT`, `WITH`, `SHOW`, `DESCRIBE` and `EXPLAIN` statements run, and only without write keywords. PostgreSQL and MySQL additionally run them inside a read-only transaction; SQLite files open read-only.
+- **SQL**: the database enforces it. PostgreSQL runs each query as a single statement in a read-only transaction; MySQL and MariaDB set the session and the transaction to read-only and accept one statement at a time; SQLite files open read-only. In addition, only one `SELECT`, `WITH`, `SHOW`, `DESCRIBE` or `EXPLAIN` statement runs, without write keywords or functions that write files or change server settings (such as `INTO OUTFILE`, `LOAD_FILE` or `set_config`).
 - Row edits, inserts and deletes, schema changes and imports are blocked.
 - **MongoDB**: document and collection writes are blocked; aggregations with `$out` or `$merge` are blocked.
 - **Redis**: all write operations are blocked.
 - Exports still work.
 
+Read-only mode protects against mistakes. The strongest protection is a database user that only has read permissions: use one for production data.
 ## Tables and queries
 
 - Browse tables in a paginated grid. Double-click a cell to edit it. Rows can be deleted when the table has a primary key.

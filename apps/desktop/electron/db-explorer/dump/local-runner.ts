@@ -8,6 +8,7 @@ import {
   buildEnvVars,
   buildLocalDumpCommand,
   buildLocalRestoreCommand,
+  mongoConfigFile,
   needsCaFile,
   type DumpConfig,
 } from './command-builders';
@@ -27,9 +28,9 @@ export async function exportLocal(
     throw new Error(`Required tools not found. Please install: ${toolCheck.installHint}`);
   }
 
-  const ca = await writeCaFile(config);
+  const ca = await writeToolFiles(config);
   try {
-    const { command, args } = buildLocalDumpCommand(config, options, ca.caPath);
+    const { command, args } = buildLocalDumpCommand(config, options, ca.caPath, ca.mongoConfigPath);
     // args can hold MYSQL_PWD=… for docker exec
     logger.debug('Local export command', { command, argCount: args.length });
 
@@ -111,9 +112,9 @@ export async function importLocal(
     throw new Error(`Required tools not found. Please install: ${toolCheck.installHint}`);
   }
 
-  const ca = await writeCaFile(config);
+  const ca = await writeToolFiles(config);
   try {
-    const { command, args } = buildLocalRestoreCommand(config, ca.caPath);
+    const { command, args } = buildLocalRestoreCommand(config, ca.caPath, ca.mongoConfigPath);
     // args can hold MYSQL_PWD=… for docker exec
     logger.debug('Local import command', { command, argCount: args.length });
 
@@ -172,13 +173,14 @@ export async function importLocal(
         logger.debug('Import stderr', { chunk: chunk.trim() });
       });
 
-      const sqlFilter = config.type === 'postgres' ? new SQLFilterTransform() : null;
+      const sqlFilter =
+        config.type === 'postgres' || config.type === 'mysql' ? new SQLFilterTransform(config.type) : null;
 
       if (sqlFilter) {
         sqlFilter.on('error', (err) => {
           logger.error('SQL filter error during import', { error: err.message });
           child.kill();
-          reject(new Error(`Failed to filter import file: ${err.message}`));
+          reject(err);
         });
       }
 
@@ -238,19 +240,30 @@ export async function importLocal(
   }
 }
 
-/** The connection's CA PEM in a private temp file for the CLI tool; cleanup() removes it. */
-async function writeCaFile(
+/**
+ * The connection's CA PEM and the mongodump/mongorestore --config (its URI holds the password) in
+ * private temp files for the CLI tool; cleanup() removes them.
+ */
+async function writeToolFiles(
   config: DumpConfig
-): Promise<{ caPath?: string; cleanup: () => Promise<void> }> {
-  if (!needsCaFile(config)) return { cleanup: async () => undefined };
-  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'ownshell-ca-'));
-  const caPath = path.join(dir, 'ca.pem');
+): Promise<{ caPath?: string; mongoConfigPath?: string; cleanup: () => Promise<void> }> {
+  const mongoConfig = config.executionMode === 'docker' ? undefined : mongoConfigFile(config);
+  if (!needsCaFile(config) && !mongoConfig) return { cleanup: async () => undefined };
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'ownshell-tool-'));
   const cleanup = () => fs.promises.rm(dir, { recursive: true, force: true });
-  await fs.promises
-    .writeFile(caPath, config.sslCa as string, { mode: 0o600 })
-    .catch(async (error) => {
-      await cleanup();
-      throw error;
-    });
-  return { caPath, cleanup };
+  const write = async (name: string, content: string) => {
+    const file = path.join(dir, name);
+    await fs.promises.writeFile(file, content, { mode: 0o600 });
+    return file;
+  };
+  try {
+    return {
+      caPath: needsCaFile(config) ? await write('ca.pem', config.sslCa as string) : undefined,
+      mongoConfigPath: mongoConfig ? await write('mongo.yaml', mongoConfig) : undefined,
+      cleanup,
+    };
+  } catch (error) {
+    await cleanup();
+    throw error;
+  }
 }

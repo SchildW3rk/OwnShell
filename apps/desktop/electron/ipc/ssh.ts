@@ -34,7 +34,6 @@ import { buildJumpChain } from './ssh/jump-chain';
 import { setupSSHConnectionHandlers } from './ssh/connection';
 import { setupSSHTerminalHandlers } from './ssh/terminal';
 import { setupSSHSftpHandlers } from './ssh/sftp';
-import { setupSSHTempFileHandlers } from './ssh/sftp-temp';
 import { setupSSHTunnelHandlers } from './ssh/tunnels';
 import { setupSSHGitHandlers } from './ssh/git';
 import { setupSSHProjectDiscoveryHandlers } from './ssh/project-discovery';
@@ -294,7 +293,6 @@ export function setupSSHHandlers(mainWindow: BrowserWindow, db: Kysely<Database>
   setupSSHConnectionHandlers(ctx);
   setupSSHTerminalHandlers(ctx);
   setupSSHSftpHandlers(ctx);
-  setupSSHTempFileHandlers(ctx);
   setupSSHTunnelHandlers(ctx);
   setupSSHDockerHandlers(ctx);
   setupSSHGitHandlers(ctx, projectQueries);

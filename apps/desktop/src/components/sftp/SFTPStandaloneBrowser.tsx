@@ -84,18 +84,7 @@ export const SFTPStandaloneBrowser: React.FC<SFTPStandaloneBrowserProps> = ({
       setIsConnecting(true);
       setConnectionError(null);
       try {
-        const connId = await connectMutation.mutateAsync({
-          hostId: host.id,
-          hostname: host.hostname,
-          port: host.port,
-          username: host.username,
-          authType: host.auth_type,
-          passwordEncrypted: host.password_encrypted || undefined,
-          privateKeyEncrypted: undefined, // TODO: Handle key auth
-          passphraseEncrypted: undefined,
-          jumpHostId: host.jump_host_id,
-          hostLabel: host.label,
-        });
+        const connId = await connectMutation.mutateAsync({ hostId: host.id });
         setConnectionId(connId);
         connectionIdRef.current = connId;
       } catch (err) {

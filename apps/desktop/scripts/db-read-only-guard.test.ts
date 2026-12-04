@@ -21,6 +21,38 @@ const cases: Array<[sql: string, blocked: boolean]> = [
   ["SELECT nextval('seq')", true],
   ['VALUES (1)', true],
   ['', true],
+  ['SELECT 1;', false],
+  ['SELECT 1 ; \n', false],
+  ['SELECT start, release FROM events', false],
+  ["SELECT 'it''s', \"col\" FROM t -- trailing note", false],
+  ['SELECT $$a b$$, 1', false],
+  // Conservative: a `;` that only PostgreSQL reads as quoted still counts.
+  ['SELECT $$a;b$$, 1', true],
+  ["SELECT * FROM t WHERE name LIKE 'a\\_%'", false],
+  // Review #10: `--` inside a string hid the rest from the old filter.
+  ["SELECT '--'; COMMIT; BEGIN READ WRITE; DROP TABLE users", true],
+  ["SELECT '--'; COMMIT", true],
+  // PostgreSQL reads 'a\' as a whole string, MySQL as an escaped quote: either reading must pass.
+  ["SELECT 'a\\'; DROP TABLE t; -- '", true],
+  ["SELECT 'a\\' -- '\n; DROP TABLE t", true],
+  // MySQL: `--1` is not a comment, so this writes a file.
+  ["SELECT 1 --1 INTO OUTFILE '/tmp/x'", true],
+  // MySQL runs the body of executable comments.
+  ["SELECT 1 /*!50000 INTO OUTFILE '/tmp/x' */", true],
+  ["SELECT 1 /*M! INTO DUMPFILE '/tmp/x' */", true],
+  // MySQL: # is a comment, PostgreSQL: an operator.
+  ['SELECT 1 # x\n; DROP TABLE t', true],
+  // PostgreSQL nests block comments.
+  ["SELECT 1 /* /* */ ' */ ; DROP TABLE t; --'", true],
+  ['SELECT $a$; DROP TABLE t', true],
+  ["SELECT LOAD_FILE('/etc/passwd')", true],
+  ["SELECT set_config('default_transaction_read_only', 'off', false)", true],
+  ["SELECT \"set_config\"('transaction_read_only', 'off', true)", true],
+  ["SELECT lo_export(1234, '/tmp/x')", true],
+  ['SELECT pg_terminate_backend(42)', true],
+  ['SET GLOBAL read_only = 0', true],
+  ['LOCK TABLES t WRITE', true],
+  ["SELECT 1 INTO OUTFILE/**/'/tmp/x'", true],
 ];
 
 test('read-only guard', () => {

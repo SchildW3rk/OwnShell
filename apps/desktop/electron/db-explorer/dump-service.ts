@@ -13,6 +13,7 @@ import { findSessionByHostId } from '../ipc/ssh';
 import { logger } from '../logger';
 import { clearDatabase } from './dump/clear-database';
 import { exportLocal, importLocal } from './dump/local-runner';
+import { assertSafeSqlDump } from './dump/sql-filter';
 import { exportSQLite, importSQLite, SqlImportError } from './dump/sqlite-runner';
 import { exportViaSSH, importViaSSH } from './dump/ssh-runner';
 import { checkLocalTools } from './dump/tool-checker';
@@ -164,6 +165,11 @@ class DatabaseDumpService {
           { compressed, clearMode },
           onProgress
         );
+      }
+
+      // Reject a dump with client commands before anything is cleared or imported.
+      if (config.type === 'postgres' || config.type === 'mysql') {
+        await assertSafeSqlDump(inputPath, compressed, config.type);
       }
 
       const effectiveSshSessionId = this.resolveSSHSessionId(sshSessionId, config);

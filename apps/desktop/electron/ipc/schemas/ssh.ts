@@ -13,17 +13,7 @@ const terminalSizeSchema = z.object({
 });
 
 
-export const sshConnectSchema = z.object({
-  hostId: idSchema,
-  hostname: z.string().min(1).max(255),
-  port: portSchema,
-  username: z.string().min(1).max(255),
-  passwordEncrypted: z.string().min(1).optional(),
-  privateKeyEncrypted: z.string().min(1).optional(),
-  passphraseEncrypted: z.string().min(1).optional(),
-  authType: z.enum(['password', 'key']),
-  jumpHostId: idSchema.nullable().optional(),
-});
+export const sshConnectSchema = z.object({ hostId: idSchema });
 
 export const sshSessionSchema = z.object({
   sessionId: idSchema,
@@ -80,30 +70,12 @@ export const sshTunnelIdSchema = z.object({
   tunnelId: idSchema,
 });
 
-export const sshSftpDownloadToTempSchema = sshSftpRemotePathSchema.extend({
-  prefix: z
-    .string()
-    .min(1)
-    .max(64)
-    .regex(/^[A-Za-z0-9_-]+$/)
-    .optional(),
-});
-
-export const sshSftpUploadFromTempSchema = sshSessionSchema.extend({
-  localPath: z.string().min(1).max(4096),
-  remotePath: sshPathSchema,
-});
-
 export const sshViewerSchema = sshSessionSchema.extend({
   viewerId: idSchema,
 });
 
 export const hostIdSchema = z.object({
   hostId: idSchema,
-});
-
-export const cleanupTempSchema = z.object({
-  localPath: z.string().min(1).max(4096),
 });
 
 export const sshProjectIdSchema = idSchema;

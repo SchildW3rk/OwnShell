@@ -178,16 +178,19 @@ export async function startLoopbackServer(
   });
   const { port } = server.address() as AddressInfo;
   let timer: NodeJS.Timeout | undefined;
+  let rejectCode: (error: Error) => void;
   const close = () => {
+    rejectCode(cancelled());
     clearTimeout(timer);
     server.close();
     server.closeAllConnections();
   };
 
   const code = new Promise<string>((resolve, reject) => {
+    rejectCode = reject;
     timer = setTimeout(() => {
-      close();
       reject(oauthError('timeout'));
+      close();
     }, timeoutMs);
     server.once('request', (req, res) => {
       clearTimeout(timer);
@@ -227,7 +230,8 @@ export async function authorizationCodeFlow(
   config: ResolvedOAuth,
   openUrl: (url: string) => Promise<void>,
   fetchImpl: typeof fetch = fetch,
-  timeoutMs = LOOPBACK_TIMEOUT_MS
+  timeoutMs = LOOPBACK_TIMEOUT_MS,
+  signal?: AbortSignal
 ): Promise<z.infer<typeof tokenResponseSchema>> {
   const authUrl = httpUrl(config.authUrl, 'authUrl');
   httpUrl(config.tokenUrl, 'tokenUrl');
@@ -242,18 +246,22 @@ export async function authorizationCodeFlow(
   authUrl.searchParams.set('code_challenge_method', 'S256');
   if (config.scopes) authUrl.searchParams.set('scope', config.scopes);
   if (config.audience) authUrl.searchParams.set('audience', config.audience);
+  const close = () => loopback.close();
+  signal?.addEventListener('abort', close, { once: true });
   try {
+    if (signal?.aborted) throw cancelled();
     await openUrl(authUrl.href);
-  } catch (error) {
-    loopback.close();
-    throw error;
+    const code = await loopback.code;
+    return await requestToken(
+      config,
+      { grant_type: 'authorization_code', code, redirect_uri: loopback.redirectUri, code_verifier: verifier },
+      fetchImpl,
+      signal
+    );
+  } finally {
+    signal?.removeEventListener('abort', close);
+    close();
   }
-  const code = await loopback.code;
-  return requestToken(
-    config,
-    { grant_type: 'authorization_code', code, redirect_uri: loopback.redirectUri, code_verifier: verifier },
-    fetchImpl
-  );
 }
 
 export interface ObtainOptions {
@@ -278,11 +286,20 @@ interface Flight {
 
 /** Token acquisitions in progress by owner + config, so parallel sends refresh only once. */
 const inFlight = new Map<string, Flight>();
+let oauthSession = new AbortController();
+
+export function cancelOAuthRequests(): void {
+  oauthSession.abort();
+  oauthSession = new AbortController();
+  inFlight.clear();
+}
 
 /** A valid access token: cached, refreshed, or newly requested. */
 export async function obtainAccessToken(config: ResolvedOAuth, options: ObtainOptions): Promise<string> {
+  const sessionSignal = oauthSession.signal;
+  const callerSignal = options.signal ? AbortSignal.any([options.signal, sessionSignal]) : sessionSignal;
   // "Get new token" may open the browser and is never shared with sends.
-  if (!options.ownerKey || options.force) return acquireToken(config, options, options.signal);
+  if (!options.ownerKey || options.force) return acquireToken(config, options, callerSignal);
   const key = `${options.ownerKey}\n${tokenFingerprint(config)}`;
   let flight = inFlight.get(key);
   if (!flight) {
@@ -290,7 +307,7 @@ export async function obtainAccessToken(config: ResolvedOAuth, options: ObtainOp
     const created: Flight = {
       controller,
       waiters: 0,
-      promise: acquireToken(config, options, controller.signal).finally(() => {
+      promise: acquireToken(config, options, AbortSignal.any([controller.signal, sessionSignal])).finally(() => {
         if (inFlight.get(key) === created) inFlight.delete(key);
       }),
     };
@@ -298,7 +315,7 @@ export async function obtainAccessToken(config: ResolvedOAuth, options: ObtainOp
     inFlight.set(key, created);
     flight = created;
   }
-  return joinFlight(key, flight, options.signal);
+  return joinFlight(key, flight, callerSignal);
 }
 
 function joinFlight(key: string, flight: Flight, signal: AbortSignal | undefined): Promise<string> {
@@ -324,12 +341,14 @@ async function acquireToken(config: ResolvedOAuth, options: ObtainOptions, signa
   const fetchImpl = options.fetch ?? fetch;
   const fingerprint = tokenFingerprint(config);
   const cached = options.ownerKey && !options.force ? await options.store.get(options.ownerKey) : undefined;
+  if (signal?.aborted) throw cancelled();
   const current = cached?.fingerprint === fingerprint ? cached : undefined;
 
   const save = async (
     token: z.infer<typeof tokenResponseSchema>,
     previousRefresh: string | null = null
   ): Promise<string> => {
+    if (signal?.aborted) throw cancelled();
     if (options.ownerKey) {
       await options.store.save(options.ownerKey, {
         fingerprint,
@@ -369,7 +388,7 @@ async function acquireToken(config: ResolvedOAuth, options: ObtainOptions, signa
   if (!options.openUrl) {
     throw new ApiRequestError('OAUTH_TOKEN_REQUIRED', 'Get a new OAuth token in the Auth tab first');
   }
-  return save(await authorizationCodeFlow(config, options.openUrl, fetchImpl));
+  return save(await authorizationCodeFlow(config, options.openUrl, fetchImpl, LOOPBACK_TIMEOUT_MS, signal));
 }
 
 // ---------------------------------------------------------------------------
@@ -480,6 +499,21 @@ export function storedAuthConfig(
     }
   }
   return JSON.stringify({ ...rest, ...stored });
+}
+
+export function retainsStoredSecret(field: SecretField, previous: string, input?: string): boolean {
+  const stored = parseObject(previous);
+  return typeof parseObject(input)[field] !== 'string' &&
+    (typeof stored[encryptedKey(field)] === 'string' || isPlainSecret(stored[field]));
+}
+
+export function assertRetainedOAuthEndpoints(previous: string, input: string): void {
+  if (!retainsStoredSecret('clientSecret', previous, input)) return;
+  const stored = parseObject(previous);
+  const updated = parseObject(input);
+  if (stored.tokenUrl !== updated.tokenUrl || (stored.authUrl ?? '') !== (updated.authUrl ?? '')) {
+    throw new ApiRequestError('AUTH_DESTINATION_CHANGED', 'Re-enter the OAuth client secret when changing its endpoint');
+  }
 }
 
 /** True when a stored config still holds a literal secret in plain text (pre-encryption data). */

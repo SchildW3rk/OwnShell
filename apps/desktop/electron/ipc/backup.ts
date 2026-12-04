@@ -5,11 +5,11 @@
  */
 
 import { dialog, BrowserWindow } from 'electron';
-import { writeFile, readFile } from 'fs/promises';
+import { writeFile } from 'fs/promises';
 import { Kysely } from 'kysely';
 import { z } from 'zod';
 import { Database } from '@ownshell/core';
-import { BackupManager } from '../backup/backup-manager';
+import { BackupError, BackupManager, readVaultFile } from '../backup/backup-manager';
 import { VAULT_EXTENSION, ExportResult, ImportResult, VaultCounts, countVaultItems } from '../backup/types';
 import { logger } from '../logger';
 import { safeHandle } from './safe-ipc';
@@ -68,7 +68,8 @@ export function setupBackupHandlers(db: Kysely<Database>, mainWindow: BrowserWin
         const vaultBuffer = await backupManager.exportVault(password);
 
         // Write to file
-        await writeFile(result.filePath, vaultBuffer);
+        // Owner-only: other local users have no reason to copy it for offline password guessing.
+        await writeFile(result.filePath, vaultBuffer, { mode: 0o600 });
 
         logger.info('Vault exported successfully', {
           path: result.filePath,
@@ -85,6 +86,7 @@ export function setupBackupHandlers(db: Kysely<Database>, mainWindow: BrowserWin
         return {
           success: false,
           error: message,
+          ...(error instanceof BackupError ? { i18nKey: error.i18nKey, i18nParams: error.i18nParams } : {}),
         };
       }
     }
@@ -129,7 +131,7 @@ export function setupBackupHandlers(db: Kysely<Database>, mainWindow: BrowserWin
         const filePath = result.filePaths[0];
 
         // Read file
-        const vaultBuffer = await readFile(filePath);
+        const vaultBuffer = await readVaultFile(filePath);
 
         logger.info('Vault file loaded', {
           path: filePath,
@@ -154,6 +156,7 @@ export function setupBackupHandlers(db: Kysely<Database>, mainWindow: BrowserWin
         return {
           success: false,
           error: message,
+          ...(error instanceof BackupError ? { i18nKey: error.i18nKey, i18nParams: error.i18nParams } : {}),
         };
       }
     }
@@ -178,6 +181,8 @@ export function setupBackupHandlers(db: Kysely<Database>, mainWindow: BrowserWin
         counts: VaultCounts;
       };
       error?: string;
+      i18nKey?: string;
+      i18nParams?: Record<string, string | number>;
     }> => {
       try {
         logger.info('IPC: system:backup:preview');
@@ -200,7 +205,7 @@ export function setupBackupHandlers(db: Kysely<Database>, mainWindow: BrowserWin
         }
 
         const filePath = result.filePaths[0];
-        const vaultBuffer = await readFile(filePath);
+        const vaultBuffer = await readVaultFile(filePath);
 
         // Decrypt to get preview
         const vaultData = await backupManager.decryptVault(vaultBuffer, password);
@@ -219,6 +224,7 @@ export function setupBackupHandlers(db: Kysely<Database>, mainWindow: BrowserWin
         return {
           success: false,
           error: message,
+          ...(error instanceof BackupError ? { i18nKey: error.i18nKey, i18nParams: error.i18nParams } : {}),
         };
       }
     }

@@ -42,7 +42,7 @@ No analytics, no usage tracking, no automatic crash or diagnostics reports. Bugs
 
 ### How does OwnShell verify SSH host keys?
 
-Built-in SSH connections trust a server's key on first use and refuse to connect if it changes later. The native terminal uses OpenSSH's `known_hosts`. See [Host key verification](/features/ssh#host-key-verification).
+On the first connection OwnShell shows the server's key fingerprint and connects only after you confirm it; later connections are refused if the key changes. The native terminal accepts only the key stored in OwnShell, or asks through OpenSSH when none is stored. See [Host key verification](/features/ssh#host-key-verification).
 
 ## Connections
 

@@ -89,6 +89,12 @@ export function strictPipe(left: string, right: string): string {
   return `sh -c ${shellQuote(script)}`;
 }
 
+/**
+ * Backs up sql-filter: MariaDB's sandbox and MySQL's system-command switch (8.0.40+) turn off the
+ * client's shell commands; with --loose- clients that lack an option ignore it.
+ */
+const MYSQL_CLIENT_LOCKDOWN = ['--loose-sandbox', '--loose-system-command=0'];
+
 /** An RDB snapshot can only be restored on the server itself (stop Redis, replace dump.rdb). */
 export const REDIS_IMPORT_UNSUPPORTED =
   'Redis import is not supported: restore an RDB snapshot on the server.';
@@ -103,39 +109,72 @@ function assertRedisExportTls(config: ToolTarget): void {
   }
 }
 
-/** Env var the CLI tool reads its password from. */
+const MONGO_CONFIG_VAR = 'OWNSHELL_MONGO_CONFIG';
+
+/** Env var the CLI tool reads its password from (for MongoDB: the --config file line, see mongoTool). */
 function secretVar(type: string): string | undefined {
   return (
-    { postgres: 'PGPASSWORD', mysql: 'MYSQL_PWD', redis: 'REDISCLI_AUTH' } as Record<string, string>
+    { postgres: 'PGPASSWORD', mysql: 'MYSQL_PWD', redis: 'REDISCLI_AUTH', mongodb: MONGO_CONFIG_VAR } as Record<
+      string,
+      string
+    >
   )[type];
 }
 
-export function dockerSecretFlag(config: Pick<DumpConfig, 'type' | 'password'>): string {
-  const name = config.password ? secretVar(config.type) : undefined;
-  return name ? ` -e ${name}` : '';
+type SecretTarget = Pick<DumpConfig, 'type' | 'password' | 'username'>;
+
+/** Whether the tool needs a secret; a MongoDB URI carries the password only together with a user. */
+function hasSecret(config: SecretTarget): boolean {
+  return Boolean(config.password && secretVar(config.type) && (config.type !== 'mongodb' || config.username));
 }
+
+/** The secret value for secretVar(): the password, or the mongodump/mongorestore --config line. */
+function secretValue(config: DumpConfig, port: number): string {
+  return config.type === 'mongodb'
+    ? `uri: ${JSON.stringify(buildMongoURI(config, port))}`
+    : (config.password as string);
+}
+
+/** The --config file content for a local mongodump/mongorestore, or undefined when no password is needed. */
+export function mongoConfigFile(config: DumpConfig): string | undefined {
+  return config.type === 'mongodb' && hasSecret(config) ? `${secretValue(localMongo(config), localMongoPort(config))}\n` : undefined;
+}
+
+export function dockerSecretFlag(config: SecretTarget): string {
+  return hasSecret(config) ? ` -e ${secretVar(config.type)}` : '';
+}
+
+/**
+ * mongodump/mongorestore take the password only inside the URI. A URI with a password goes into a
+ * private --config file (database tools 100.3+), written by the shell from the exported variable.
+ */
+function mongoTool(tool: string, config: DumpConfig, port: number, flags: string): string {
+  // With a secret, withStdinSecret (or docker's sh -c) runs this as a shell script.
+  return hasSecret(config) ? mongoScript(tool, flags) : `${tool} --uri=${shellQuote(buildMongoURI(config, port))} ${flags}`;
+}
+
+const mongoScript = (tool: string, flags: string) =>
+  `f=$(mktemp) || exit 1; trap 'rm -f "$f"' EXIT; printf '%s\\n' "$${MONGO_CONFIG_VAR}" > "$f" || exit 1; ${tool} --config "$f" ${flags}`;
 
 /**
  * sshd runs a command as `$SHELL -c "<command>"`, whose argv any user on the server can read
  * (`ps`, /proc). So the password never goes into the command: the outermost shell reads it
  * from the first stdin line (see stdinSecret) and exports it for the tool.
  */
-export function withStdinSecret(
-  config: Pick<DumpConfig, 'type' | 'password'>,
-  cmd: string
-): string {
-  const name = config.password ? secretVar(config.type) : undefined;
-  if (!name) return cmd;
+export function withStdinSecret(config: SecretTarget, cmd: string): string {
+  if (!hasSecret(config)) return cmd;
+  const name = secretVar(config.type);
   return `sh -c ${shellQuote(`IFS= read -r ${name} || exit 1; export ${name}; ${cmd}`)}`;
 }
 
 /** The stdin prefix withStdinSecret() expects, or undefined when the command needs none. */
-export function stdinSecret(config: Pick<DumpConfig, 'type' | 'password'>): string | undefined {
-  if (!config.password || !secretVar(config.type)) return undefined;
-  if (/[\r\n]/.test(config.password)) {
+export function stdinSecret(config: DumpConfig, port = config.port ?? 0): string | undefined {
+  if (!hasSecret(config)) return undefined;
+  const secret = secretValue(config, port);
+  if (/[\r\n]/.test(secret)) {
     throw new Error('Passwords with line breaks are not supported for dump tools.');
   }
-  return `${config.password}\n`;
+  return `${secret}\n`;
 }
 
 /** Host the CLI tool connects to: the database host as the SSH server sees it, or the container's loopback. */
@@ -185,12 +224,11 @@ export function buildDumpCommand(
       break;
     }
 
-    case 'mongodb': {
-      const uri = buildMongoURI(config, port);
-      cmd = `mongodump --uri=${shellQuote(uri)} --archive`;
-      if (options.compress) cmd += ' --gzip';
-      return cmd;
-    }
+    case 'mongodb':
+      return withStdinSecret(
+        config,
+        mongoTool('mongodump', config, port, options.compress ? '--archive --gzip' : '--archive')
+      );
 
     case 'redis': {
       assertRedisExportTls(config);
@@ -230,16 +268,13 @@ export function buildRestoreCommand(config: DumpConfig, port: number, compressed
     }
 
     case 'mysql': {
-      dbCmd = `mysql --protocol=TCP${tls.args} -h ${host} -P ${shellQuote(port)} -u ${shellQuote(username || 'root')} ${shellQuote(database || 'mysql')}`;
+      dbCmd = `mysql --protocol=TCP ${MYSQL_CLIENT_LOCKDOWN.join(' ')}${tls.args} -h ${host} -P ${shellQuote(port)} -u ${shellQuote(username || 'root')} ${shellQuote(database || 'mysql')}`;
       break;
     }
 
-    case 'mongodb': {
-      const uri = buildMongoURI(config, port);
-      dbCmd = `mongorestore --uri=${shellQuote(uri)} --archive`;
-      if (compressed) dbCmd += ' --gzip';
+    case 'mongodb':
+      dbCmd = mongoTool('mongorestore', config, port, compressed ? '--archive --gzip' : '--archive');
       break;
-    }
 
     case 'redis':
       throw new Error(REDIS_IMPORT_UNSUPPORTED);
@@ -262,7 +297,8 @@ export function buildRestoreCommand(config: DumpConfig, port: number, compressed
 export function buildLocalDumpCommand(
   config: DumpConfig,
   options: { compress: boolean; tables?: string[]; schemaOnly?: boolean; dataOnly?: boolean },
-  caPath?: string
+  caPath?: string,
+  mongoConfigPath?: string
 ): { command: string; args: string[] } {
   const { type, host, port, database, username, password, executionMode, dockerContainer } = config;
   const effectiveHost = executionMode === 'docker' ? '127.0.0.1' : host || 'localhost';
@@ -317,13 +353,14 @@ export function buildLocalDumpCommand(
       break;
     }
 
-    case 'mongodb': {
-      baseCommand = 'mongodump';
-      const uri = buildMongoURI({ ...config, host: effectiveHost }, port || 27017);
-      baseArgs = ['--uri', uri, '--archive'];
-      if (options.compress) baseArgs.push('--gzip');
+    case 'mongodb':
+      ({ command: baseCommand, args: baseArgs } = localMongoTool(
+        'mongodump',
+        config,
+        options.compress ? ['--archive', '--gzip'] : ['--archive'],
+        mongoConfigPath
+      ));
       break;
-    }
 
     case 'redis': {
       assertRedisExportTls(config);
@@ -353,7 +390,8 @@ export function buildLocalDumpCommand(
 
 export function buildLocalRestoreCommand(
   config: DumpConfig,
-  caPath?: string
+  caPath?: string,
+  mongoConfigPath?: string
 ): {
   command: string;
   args: string[];
@@ -386,6 +424,7 @@ export function buildLocalRestoreCommand(
       baseCommand = 'mysql';
       baseArgs = [
         '--protocol=TCP',
+        ...MYSQL_CLIENT_LOCKDOWN,
         ...cliTls(config, caPath).args,
         '-h',
         effectiveHost,
@@ -397,12 +436,9 @@ export function buildLocalRestoreCommand(
       ];
       break;
 
-    case 'mongodb': {
-      baseCommand = 'mongorestore';
-      const uri = buildMongoURI({ ...config, host: effectiveHost }, port || 27017);
-      baseArgs = ['--uri', uri, '--archive'];
+    case 'mongodb':
+      ({ command: baseCommand, args: baseArgs } = localMongoTool('mongorestore', config, ['--archive'], mongoConfigPath));
       break;
-    }
 
     case 'redis':
       throw new Error(REDIS_IMPORT_UNSUPPORTED);
@@ -436,6 +472,32 @@ export function wrapWithDockerExec(
   return { command: 'docker', args: dockerArgs };
 }
 
+const localMongo = (config: DumpConfig): DumpConfig => ({
+  ...config,
+  host: config.executionMode === 'docker' ? '127.0.0.1' : config.host || 'localhost',
+});
+const localMongoPort = (config: DumpConfig): number => config.port || 27017;
+
+/**
+ * Local mongodump/mongorestore: the URI with a password goes in a --config file, written by
+ * local-runner (mongoConfigFile) or, in a container, by the shell from the env var docker passes on.
+ */
+function localMongoTool(
+  tool: string,
+  config: DumpConfig,
+  flags: string[],
+  mongoConfigPath?: string
+): { command: string; args: string[] } {
+  if (!hasSecret(config)) {
+    return { command: tool, args: ['--uri', buildMongoURI(localMongo(config), localMongoPort(config)), ...flags] };
+  }
+  if (config.executionMode === 'docker' && config.dockerContainer) {
+    return { command: 'sh', args: ['-c', mongoScript(tool, flags.join(' '))] };
+  }
+  if (!mongoConfigPath) throw new Error('MongoDB config file missing');
+  return { command: tool, args: ['--config', mongoConfigPath, ...flags] };
+}
+
 export function buildMongoURI(config: DBConnectionConfig, port: number): string {
   const { host, username, password, database } = config;
   const auth =
@@ -456,6 +518,9 @@ export function buildEnvVars(config: DumpConfig, caPath?: string): NodeJS.Proces
         break;
       case 'redis':
         env.REDISCLI_AUTH = config.password;
+        break;
+      case 'mongodb':
+        if (hasSecret(config)) env[MONGO_CONFIG_VAR] = secretValue(localMongo(config), localMongoPort(config));
         break;
     }
   }

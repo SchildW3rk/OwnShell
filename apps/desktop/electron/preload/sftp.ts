@@ -25,18 +25,7 @@ export interface SftpQueueChangedEvent {
 export function createSftpStandaloneApi(ipcRenderer: IpcRenderer) {
   return {
     // Connection management
-    connect: (params: {
-      hostId: string;
-      hostname: string;
-      port: number;
-      username: string;
-      authType: 'password' | 'key';
-      passwordEncrypted?: string;
-      privateKeyEncrypted?: string;
-      passphraseEncrypted?: string;
-      jumpHostId?: string | null;
-      hostLabel?: string;
-    }) => ipcRenderer.invoke('sftp:connect', params),
+    connect: (params: { hostId: string }) => ipcRenderer.invoke('sftp:connect', params),
     disconnect: (connectionId: string) => ipcRenderer.invoke('sftp:disconnect', { connectionId }),
     getConnections: () => ipcRenderer.invoke('sftp:get-connections'),
     isConnected: (connectionId: string) =>

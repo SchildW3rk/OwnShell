@@ -18,9 +18,11 @@
  * - Restore runs in atomic transaction with rollback on error
  */
 
-import { randomBytes, scryptSync, createCipheriv, createDecipheriv } from 'crypto';
+import { randomBytes, createCipheriv, createDecipheriv } from 'crypto';
 import { app } from 'electron';
-import { gzipSync, gunzipSync } from 'zlib';
+import { stat, readFile } from 'fs/promises';
+import { promisify } from 'util';
+import { gzipSync, gunzip } from 'zlib';
 import { Kysely, sql } from 'kysely';
 import {
   Database,
@@ -30,6 +32,9 @@ import {
   NewKey,
   NewHostTunnel,
   NewSnippet,
+  SCRYPT_PARAMS,
+  scryptKey,
+  type ScryptParams,
 } from '@ownshell/core';
 import { v4 as uuidv4 } from 'uuid';
 import {
@@ -41,6 +46,7 @@ import { revealAuthSecrets, storedAuthConfig } from '../http/oauth';
 import { cryptoManager } from '../security/crypto';
 import { decodePayload, encodePayload, type NoteCrypto } from '../ipc/operational-notes';
 import { caCertificateFingerprint } from '../db-explorer/connection/tls-options';
+import { splitUriCredentials } from '../db-explorer/connection/uri-credentials';
 import { logger } from '../logger';
 import {
   VaultData,
@@ -100,9 +106,60 @@ const SALT_LENGTH = 32;
 const IV_LENGTH = 16;
 const TAG_LENGTH = 16;
 const KEY_LENGTH = 32;
-const SCRYPT_N = 16384; // CPU/memory cost parameter
-const SCRYPT_R = 8; // Block size
-const SCRYPT_P = 1; // Parallelization
+/** scrypt cost per file version; old versions stay importable. */
+const SCRYPT_PARAMS_BY_VERSION: Record<number, ScryptParams> = {
+  1: { N: 16384, r: 8, p: 1 },
+  2: SCRYPT_PARAMS,
+};
+
+/** File and JSON are held in memory whole: caps keep a crafted file (gzip bomb) from exhausting it. */
+export const BACKUP_LIMITS = { maxFileBytes: 64 * 1024 * 1024, maxJsonBytes: 256 * 1024 * 1024 };
+
+const gunzipAsync = promisify(gunzip);
+
+/** Backup error the renderer can translate (`i18nKey` + params); `message` stays English for logs. */
+export class BackupError extends Error {
+  constructor(
+    message: string,
+    readonly i18nKey: string,
+    readonly i18nParams: Record<string, string | number>
+  ) {
+    super(message);
+    this.name = 'BackupError';
+  }
+}
+
+function backupTooLarge(limits = BACKUP_LIMITS): BackupError {
+  const fileMb = Math.round(limits.maxFileBytes / 1048576);
+  const dataMb = Math.round(limits.maxJsonBytes / 1048576);
+  return new BackupError(`Backup is too large (limit: ${fileMb} MB file, ${dataMb} MB data)`, 'backup.tooLarge', {
+    fileMb,
+    dataMb,
+  });
+}
+
+/** Reads a backup file, refusing oversized files before they are loaded. */
+export async function readVaultFile(filePath: string, limits = BACKUP_LIMITS): Promise<Buffer> {
+  if ((await stat(filePath)).size > limits.maxFileBytes) throw backupTooLarge(limits);
+  return readFile(filePath);
+}
+
+/**
+ * Moves credentials out of a connection URI, like saving a connection does: the URI keeps
+ * no password, a password found there is kept encrypted when the record has none.
+ */
+function sanitizeConnectionUri<T extends { connection_uri: string | null; username: string | null; password: string | null }>(
+  connection: T
+): T {
+  if (!connection.connection_uri) return connection;
+  const split = splitUriCredentials(connection.connection_uri);
+  return {
+    ...connection,
+    connection_uri: split.uri,
+    username: connection.username || split.username,
+    password: connection.password || split.password,
+  };
+}
 
 /**
  * BackupManager class
@@ -151,7 +208,11 @@ export class BackupManager {
 
     // Serialize and compress
     const json = JSON.stringify(vaultData);
-    const compressed = gzipSync(Buffer.from(json, 'utf-8'));
+    const jsonBytes = Buffer.from(json, 'utf-8');
+    // Never write a backup that the import would refuse.
+    if (jsonBytes.length > BACKUP_LIMITS.maxJsonBytes) throw backupTooLarge();
+    const compressed = gzipSync(jsonBytes);
+    if (compressed.length > BACKUP_LIMITS.maxFileBytes - 1024) throw backupTooLarge();
 
     logger.debug('Data compressed', {
       originalSize: json.length,
@@ -162,12 +223,8 @@ export class BackupManager {
     const salt = randomBytes(SALT_LENGTH);
     const iv = randomBytes(IV_LENGTH);
 
-    // Derive key from password using scrypt
-    const key = scryptSync(password, salt, KEY_LENGTH, {
-      N: SCRYPT_N,
-      r: SCRYPT_R,
-      p: SCRYPT_P,
-    });
+    // Derive key from password using scrypt (parameters of VAULT_VERSION)
+    const key = await scryptKey(password, salt, KEY_LENGTH, SCRYPT_PARAMS_BY_VERSION[VAULT_VERSION]);
 
     // Encrypt with AES-256-GCM
     const cipher = createCipheriv('aes-256-gcm', key, iv);
@@ -197,7 +254,7 @@ export class BackupManager {
    * @returns Decrypted vault data
    * @throws Error if password is wrong or file is corrupted
    */
-  async decryptVault(vaultBuffer: Buffer, password: string): Promise<VaultData> {
+  async decryptVault(vaultBuffer: Buffer, password: string, limits = BACKUP_LIMITS): Promise<VaultData> {
     logger.info('Decrypting vault', { size: vaultBuffer.length });
 
     // Validate minimum size
@@ -205,6 +262,7 @@ export class BackupManager {
     if (vaultBuffer.length < headerSize) {
       throw new Error('Invalid vault file: too small');
     }
+    if (vaultBuffer.length > limits.maxFileBytes) throw backupTooLarge(limits);
 
     // Validate magic bytes
     const magic = vaultBuffer.subarray(0, VAULT_MAGIC.length);
@@ -216,6 +274,10 @@ export class BackupManager {
     const version = vaultBuffer[VAULT_MAGIC.length];
     if (version > VAULT_VERSION) {
       throw new Error(`Vault version ${version} is newer than supported (${VAULT_VERSION})`);
+    }
+    const scryptParams = SCRYPT_PARAMS_BY_VERSION[version];
+    if (!scryptParams) {
+      throw new Error('Invalid vault file: not an OwnShell vault');
     }
 
     // Extract encryption parameters
@@ -229,11 +291,7 @@ export class BackupManager {
     const encrypted = vaultBuffer.subarray(offset);
 
     // Derive key from password
-    const key = scryptSync(password, salt, KEY_LENGTH, {
-      N: SCRYPT_N,
-      r: SCRYPT_R,
-      p: SCRYPT_P,
-    });
+    const key = await scryptKey(password, salt, KEY_LENGTH, scryptParams);
 
     // Decrypt with AES-256-GCM
     let json: string;
@@ -242,9 +300,12 @@ export class BackupManager {
       decipher.setAuthTag(authTag);
       const compressed = Buffer.concat([decipher.update(encrypted), decipher.final()]);
 
-      // Decompress
-      json = gunzipSync(compressed).toString('utf-8');
+      // Decompress, stopping at the cap instead of inflating a bomb into memory
+      json = (await gunzipAsync(compressed, { maxOutputLength: limits.maxJsonBytes })).toString('utf-8');
     } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === 'ERR_BUFFER_TOO_LARGE') {
+        throw backupTooLarge(limits);
+      }
       // AES-GCM throws on wrong password (auth tag mismatch)
       if (error instanceof Error && error.message.includes('auth')) {
         throw new Error('Wrong password');
@@ -463,7 +524,7 @@ export class BackupManager {
       if (dbConnections) {
         logger.info('Restoring database connections', { count: dbConnections.length });
         await trx.deleteFrom('db_connections').execute();
-        for (const { password, ssl_ca, ...connection } of dbConnections) {
+        for (const { password, ssl_ca, ...connection } of dbConnections.map(sanitizeConnectionUri)) {
           await trx
             .insertInto('db_connections')
             .values({

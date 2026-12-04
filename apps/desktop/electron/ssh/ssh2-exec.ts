@@ -3,6 +3,7 @@ import type { SSHExecResult } from '@ownshell/core';
 import { SSHConnectionError } from '@ownshell/core';
 import { logger } from '../logger';
 import * as fs from 'fs';
+import type { Duplex } from 'stream';
 
 function assertConnected(connected: boolean): void {
   if (!connected) {
@@ -126,7 +127,9 @@ export async function execFromFile(
   command: string,
   localPath: string,
   onProgress?: (bytesRead: number) => void,
-  stdinPrefix?: string
+  stdinPrefix?: string,
+  /** Rewrite the file on its way to the command, in order; their errors fail the call unchanged. */
+  transforms: Duplex[] = []
 ): Promise<{ exitCode: number; stdout: string; stderr: string }> {
   assertConnected(connected);
 
@@ -162,7 +165,14 @@ export async function execFromFile(
       });
 
       if (stdinPrefix !== undefined) stream.write(stdinPrefix);
-      readStream.pipe(stream);
+      for (const transform of transforms) {
+        transform.on('error', (transformErr: Error) => {
+          readStream.destroy();
+          stream.destroy();
+          reject(transformErr);
+        });
+      }
+      transforms.reduce<NodeJS.ReadableStream>((source, next) => source.pipe(next), readStream).pipe(stream);
 
       stream.on('data', (data: Buffer) => {
         stdout += data.toString();

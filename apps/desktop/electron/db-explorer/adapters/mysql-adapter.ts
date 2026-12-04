@@ -79,6 +79,8 @@ export class MySQLAdapter extends BaseSQLAdapter {
           : undefined,
         connectionLimit: 5,
         connectTimeout: 10000,
+        // One statement per query: read-only mode depends on it.
+        multipleStatements: false,
         waitForConnections: true,
         queueLimit: 0,
       });
@@ -318,6 +320,9 @@ export class MySQLAdapter extends BaseSQLAdapter {
     }
     const connection = await this.pool.getConnection();
     try {
+      // The session setting also covers statements that implicitly commit (DDL) and so would run
+      // outside the read-only transaction. Re-set each time: one query may have switched it off.
+      await connection.query('SET SESSION TRANSACTION READ ONLY');
       await connection.query('START TRANSACTION READ ONLY');
       return await this.runQuery(connection, sql);
     } finally {

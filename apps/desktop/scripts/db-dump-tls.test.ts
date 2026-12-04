@@ -47,7 +47,7 @@ test('postgres verify uses verify-full with the CA in a temp file, no-verify onl
 
 test('mysql flags work for MySQL and MariaDB clients', () => {
   const verify = buildLocalRestoreCommand(cfg({ type: 'mysql', connectionMode: 'local', sslMode: 'require', sslCa: PEM }), '/tmp/x/ca.pem');
-  assert.deepEqual(verify.args.slice(1, 5), ['--loose-ssl-mode=VERIFY_IDENTITY', '--loose-ssl', '--loose-ssl-verify-server-cert', '--ssl-ca=/tmp/x/ca.pem']);
+  assert.deepEqual(verify.args.slice(3, 7), ['--loose-ssl-mode=VERIFY_IDENTITY', '--loose-ssl', '--loose-ssl-verify-server-cert', '--ssl-ca=/tmp/x/ca.pem']);
   const noVerify = buildDumpCommand(cfg({ type: 'mysql', sslMode: 'require-no-verify' }), 3306, {});
   assert.match(noVerify, /mysqldump --protocol=TCP '--loose-ssl-mode=REQUIRED' '--loose-ssl' '--loose-skip-ssl-verify-server-cert' -h/);
   const clear = buildClearCommand({ ...cfg({ type: 'mysql', sslMode: 'require', sslCa: PEM }), port: 3306, mode: 'drop' }) ?? '';
@@ -232,6 +232,7 @@ test('passwords never appear in a command line: the outer shell reads them from 
     assert.equal(gzOut, env + payload.repeat(2000));
   }
   assert.throws(() => stdinSecret(cfg({ password: 'a\nb' })), /line breaks/);
-  assert.equal(stdinSecret(cfg({ type: 'mongodb', password: 'x' })), undefined);
+  // MongoDB: the secret line is the mongodump/mongorestore --config file (db-dump-client-commands.test.ts).
+  assert.equal(stdinSecret(cfg({ type: 'mongodb', password: 'x' })), 'uri: "mongodb://u:x@db.internal:5432/shop"\n');
   fs.rmSync(dir, { recursive: true, force: true });
 });

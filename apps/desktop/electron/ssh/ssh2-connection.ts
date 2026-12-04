@@ -2,9 +2,8 @@ import { Client, type ClientChannel } from 'ssh2';
 import type { SSHConnectionConfig } from '@ownshell/core';
 import { SSHAuthenticationError, SSHConnectionError, SSHTimeoutError } from '@ownshell/core';
 import { logger } from '../logger';
-import { toConnectOptions } from './ssh2-compat';
-import type { HostKeyCheck } from './host-key';
-import { hostKeyMismatchMessage } from './host-key';
+import { legacyAlgorithmMessage, toConnectOptions } from './ssh2-compat';
+import { hostKeyRefusal, type HostKeyCheck } from './host-key';
 
 /**
  * Jump Host Configuration
@@ -185,6 +184,10 @@ export function mapSSHError(
   if (err.message.includes('ENOTFOUND')) {
     return new SSHConnectionError(messages?.notFound || `Host not found: ${hostLabel}`, 'ENOTFOUND');
   }
+  const legacy = legacyAlgorithmMessage(err, hostLabel);
+  if (legacy) {
+    return new SSHConnectionError(legacy, 'LEGACY_ALGORITHMS');
+  }
 
   return new SSHConnectionError(
     messages?.fallback || `Connection to ${hostLabel} failed: ${err.message}`
@@ -214,10 +217,10 @@ function forwardOut(
   });
 }
 
-/** Changed host key error for a refused handshake, or null if the key was not the cause. */
+/** Host key error for a refused handshake, or null if the key was not the cause. */
 export function hostKeyError(config: ConnectConfig): SSHConnectionError | null {
-  const message = hostKeyMismatchMessage(config.hostKey, hostLabel(config));
-  return message ? new SSHConnectionError(message, 'HOST_KEY_CHANGED') : null;
+  const refusal = hostKeyRefusal(config.hostKey, hostLabel(config));
+  return refusal ? new SSHConnectionError(refusal.message, refusal.code) : null;
 }
 
 function hostLabel(config: ConnectConfig): string {

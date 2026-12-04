@@ -13,8 +13,8 @@
 
 import { parentPort } from 'worker_threads';
 import { Client, ClientChannel } from 'ssh2';
-import { toConnectOptions, type ConnectOptionsInput } from './ssh2-compat';
-import { hostKeyMismatchMessage } from './host-key';
+import { legacyAlgorithmMessage, toConnectOptions, type ConnectOptionsInput } from './ssh2-compat';
+import { hostKeyRefusal } from './host-key';
 
 // Types for message protocol
 interface ConnectMessage {
@@ -259,7 +259,10 @@ async function handleConnect(msg: ConnectMessage): Promise<void> {
 
     client!.once('error', (err) => {
       clearTimeout(timeout);
-      const message = hostKeyMismatchMessage(msg.config.hostKey, msg.config.host) ?? err.message;
+      const message =
+        hostKeyRefusal(msg.config.hostKey, msg.config.host)?.message ??
+        legacyAlgorithmMessage(err, msg.config.host) ??
+        err.message;
       parentPort?.postMessage({
         type: 'error',
         error: message,

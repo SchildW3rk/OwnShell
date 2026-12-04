@@ -133,7 +133,7 @@ async function openInBrowser(url: string): Promise<void> {
 /** "Get new token": prepares like a send (variables, inheritance) with a forced token request. */
 async function fetchNewToken(db: Kysely<Database>, store: TokenStore, config: HttpRequestConfig, owner: AuthOwner) {
   const chain = await loadCollectionChain(db, config.collectionId);
-  const revealed = await revealAuthSecret(db, config, chain, owner);
+  const revealed = await revealAuthSecret(db, config, chain, owner, 'token');
   const { scopes, locked } = await loadVariableScopes(db, config, chain);
   let obtained = false;
   const provider = oauthTokenProvider(store, owner, { force: true, openUrl: openInBrowser });
@@ -144,6 +144,7 @@ async function fetchNewToken(db: Kysely<Database>, store: TokenStore, config: Ht
       variablesLocked: locked,
       authChain: revealed.chain,
       oauthToken: async (resolved, sourceId) => {
+        if (!cryptoManager.isUnlocked()) throw new ApiRequestError('VAULT_LOCKED', 'Unlock OwnShell to obtain an OAuth token');
         const token = await provider(resolved, sourceId);
         obtained = true;
         return token;

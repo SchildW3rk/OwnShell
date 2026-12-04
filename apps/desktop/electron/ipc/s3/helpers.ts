@@ -44,6 +44,10 @@ export async function getS3Adapter(
     throw new Error('S3 connection not found');
   }
 
+  if (!cryptoManager.isUnlocked()) {
+    throw new Error('App is locked - cannot access S3 credentials');
+  }
+
   return s3ClientCache.getOrCreate(connectionId, config);
 }
 

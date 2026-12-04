@@ -9,6 +9,7 @@ import { logger } from '../logger';
 import { localPtyManager } from '../pty/local-pty-manager';
 import { cryptoManager } from '../security/crypto';
 import { safeHandle } from './safe-ipc';
+import { SSH_ALGORITHMS } from '../ssh/ssh2-compat';
 import { tmuxRemoteCommand } from '../../src/components/terminal-view/persistentSession';
 
 const nativeSshCreateSchema = z.object({
@@ -57,6 +58,7 @@ export function setupNativeSshHandlers(mainWindow: BrowserWindow, db: Kysely<Dat
         'TCPKeepAlive=yes',
         '-p',
         String(normalizePort(host.port)),
+        ...hostKeyArgs(host.host_key_fingerprint),
       ];
 
       if (host.auth_type === 'key' && host.key_id) {
@@ -74,7 +76,8 @@ export function setupNativeSshHandlers(mainWindow: BrowserWindow, db: Kysely<Dat
         args.push('-o', 'PreferredAuthentications=password,keyboard-interactive,publickey');
       }
 
-      args.push(`${host.username}@${host.hostname}`);
+      // `--`: a host or user name starting with "-" must not be read as an ssh option.
+      args.push('--', `${host.username}@${host.hostname}`);
       if (host.persistent_session === 1 && params.tmuxSession) {
         args.push(
           tmuxRemoteCommand(params.tmuxSession, params.tmuxMissingMessage ?? 'tmux not found')
@@ -120,6 +123,38 @@ export function setupNativeSshHandlers(mainWindow: BrowserWindow, db: Kysely<Dat
   });
 
   logger.info('Native OpenSSH IPC handlers registered');
+}
+
+const FINGERPRINT_PATTERN = /^SHA256:[A-Za-z0-9+/]{43}$/;
+
+/**
+ * OpenSSH host key options. With a fingerprint on record, ssh only accepts the key OwnShell
+ * stored: KnownHostsCommand vouches for the presented key (%f) only when it matches, and the
+ * known_hosts files are ignored. Without one, OpenSSH asks as usual, even if ~/.ssh/config says
+ * otherwise. ProxyJump hops from ~/.ssh/config are checked by OpenSSH against ~/.ssh/known_hosts.
+ */
+export function hostKeyArgs(fingerprint: string | null | undefined): string[] {
+  if (!fingerprint) return ['-o', 'StrictHostKeyChecking=ask'];
+  if (!FINGERPRINT_PATTERN.test(fingerprint)) {
+    throw new Error('The stored host key fingerprint is invalid. Reset it in the host settings.');
+  }
+  return [
+    '-o',
+    'StrictHostKeyChecking=yes',
+    '-o',
+    'FingerprintHash=sha256',
+    '-o',
+    'UserKnownHostsFile=/dev/null',
+    '-o',
+    'GlobalKnownHostsFile=/dev/null',
+    '-o',
+    'UpdateHostKeys=no',
+    // Same host key types and order as the built-in client, so ssh meets the key that was pinned.
+    '-o',
+    `HostKeyAlgorithms=${(SSH_ALGORITHMS.serverHostKey as string[]).join(',')}`,
+    '-o',
+    `KnownHostsCommand=/bin/sh -c '[ "$1" = "$2" ] && echo "$3 $4 $5"; exit 0' ownshell ${fingerprint} %f %H %t %K`,
+  ];
 }
 
 function normalizePort(port: number): number {

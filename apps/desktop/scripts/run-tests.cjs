@@ -12,6 +12,7 @@ async function runTest(name) {
     platform: 'node',
     target: 'node22',
     format: 'cjs',
+    external: ['ssh2', 'node-pty'],
     write: false,
     logLevel: 'silent',
     plugins: [
@@ -55,7 +56,7 @@ async function runTest(name) {
                 on() {}
               };
               exports.BrowserWindow = class BrowserWindow {};
-              exports.dialog = {};
+              exports.dialog = { showMessageBox: async () => ({ response: 0 }) };
               exports.shell = {};
             `,
           }));

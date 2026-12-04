@@ -38,6 +38,7 @@ import {
   useSshImportStore,
 } from '../features/servers/SshConfigImportDialog';
 import { BroadcastDialogHost, useBroadcastStore } from '../features/servers/BroadcastDialog';
+import { HostKeyPromptHost } from '../features/servers/HostKeyPromptDialog';
 import {
   MobileExportDialogHost,
   useMobileExportStore,
@@ -732,6 +733,7 @@ export const MainScreen: React.FC = () => {
       <NoteDialogHost />
       <SshConfigImportDialogHost />
       <BroadcastDialogHost />
+      <HostKeyPromptHost />
       <MobileExportDialogHost />
 
       <UpdateNotification suppress={showSettings || showVault} />

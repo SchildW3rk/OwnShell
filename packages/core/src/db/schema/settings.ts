@@ -15,7 +15,8 @@ export interface NewSetting {
  */
 export const SETTINGS_KEYS = {
   MASTER_PASSWORD_HASH: 'master_password_hash',
-  MASTER_KEY_SALT: 'master_key_salt',
+  MASTER_KEY_SALT: 'master_key_salt', // 2.2.0 and older only; removed once the vault is upgraded
+  MASTER_KEY_WRAPPED: 'master_key_wrapped', // Random master key, wrapped under a scrypt key of the password
   AUTO_LOCK_ENABLED: 'auto_lock_enabled',
   AUTO_LOCK_TIMEOUT: 'auto_lock_timeout', // In minutes
   // Language settings

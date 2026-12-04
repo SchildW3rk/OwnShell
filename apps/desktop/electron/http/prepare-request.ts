@@ -20,6 +20,7 @@ export type ApiRequestErrorCode =
   | 'MISSING_VARIABLES'
   | 'VAULT_LOCKED'
   | 'INVALID_URL'
+  | 'AUTH_DESTINATION_CHANGED'
   | 'FILE_ERROR'
   | 'BODY_TOO_LARGE'
   | 'NETWORK_HOST_UNAVAILABLE'
@@ -96,6 +97,7 @@ export interface PrepareContext {
   uuid?: () => string;
   /** Auth of the parent collections, nearest first. */
   authChain?: AuthSource[];
+  validateAuthDestination?: (url: string, headers: Record<string, string>) => void;
   /**
    * OAuth 2.0: a valid access token for the resolved config. `sourceId` is the folder
    * the auth came from (undefined: the request's own). Undefined result: the
@@ -309,13 +311,14 @@ export async function prepareRequest(
  */
 export async function prepareRequestWithPlaceholders(
   input: RequestInput,
-  context: Pick<PrepareContext, 'authChain'>
+  context: Pick<PrepareContext, 'authChain' | 'scopes'>
 ): Promise<ExportedRequest> {
   const { urlText, query, ...rest } = await assembleRequest(
     input,
     {
       variables: {},
       authChain: context.authChain,
+      scopes: context.scopes,
       boundary: 'x',
       loadFile: async (filePath) => ({
         data: Buffer.alloc(0),
@@ -350,10 +353,10 @@ async function assembleRequest(
   };
   const interpolate = (text: string): string =>
     text.replace(/\{\{([^}]+)\}\}/g, (match, rawName: string) => {
-      if (keepPlaceholders) return match;
       const name = rawName.trim();
       const scope = scopes.find((entry) => Object.prototype.hasOwnProperty.call(entry.variables, name));
       if (scope) return scope.variables[name];
+      if (keepPlaceholders) return match;
       const value = dynamic(name);
       if (value !== undefined) return value;
       missing.add(name);
@@ -414,6 +417,7 @@ async function assembleRequest(
       }
       break;
     case 'oauth2': {
+      context.validateAuthDestination?.(urlText, headers);
       const prefix = auth.config.headerPrefix?.trim() || 'Bearer';
       if (keepPlaceholders) {
         headers['Authorization'] = `${prefix} {{oauthAccessToken}}`;
@@ -436,6 +440,8 @@ async function assembleRequest(
       break;
     }
   }
+
+  if (auth.type !== 'oauth2') context.validateAuthDestination?.(urlText, headers);
 
   // GraphQL over HTTP is always a POST with a JSON body, whatever method is stored.
   const method = input.bodyType === 'graphql' && !context.webSocket ? 'POST' : input.method;

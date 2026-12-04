@@ -3,21 +3,21 @@
  * variables), every variable scope in lookup order, and the history entry afterwards.
  */
 
-import { SettingsQueries, type ApiCollectionsTable, type Database } from '@ownshell/core';
+import { SETTINGS_KEYS, SettingsQueries, type ApiCollectionsTable, type ApiRequestsTable, type Database } from '@ownshell/core';
+import { app, dialog } from 'electron';
+import { api as de } from '../../../src/i18n/locales/de/common.json';
+import { api as en } from '../../../src/i18n/locales/en/common.json';
 import type { Kysely } from 'kysely';
-import path from 'node:path';
 import { recordHistory } from '../../http/api-history';
 import { GLOBAL_VARIABLES_SETTING, resolveVariableMap } from '../../http/api-variables';
 import { toCurlCommand } from '../../http/curl-export';
-import { AUTH_SECRET_FIELDS, revealAuthSecrets } from '../../http/oauth';
+import { AUTH_SECRET_FIELDS, publicAuthConfig, retainsStoredSecret, revealAuthSecrets } from '../../http/oauth';
 import {
   ApiRequestError,
-  prepareRequest,
   prepareRequestWithPlaceholders,
   resolveAuth,
   type VariableScope,
 } from '../../http/prepare-request';
-import { guessContentType } from '../../http/request-files';
 import type { HttpRequestConfig, HttpResponse } from '../../http/types';
 import { logger } from '../../logger';
 import { cryptoManager } from '../../security/crypto';
@@ -106,54 +106,105 @@ export interface AuthOwner {
 
 export const ownerKey = (owner: AuthOwner) => `${owner.type}:${owner.id}`;
 
-/**
- * Puts the decrypted auth secret (OAuth client secret, bearer token, basic password, API key)
- * into the auth config that a send will use (the request's own, or the folder it inherits from).
- * Main process only.
- */
+export function hasStoredAuth(type: ChainEntry['auth_type'], config: string): boolean {
+  const field = AUTH_SECRET_FIELDS[type as keyof typeof AUTH_SECRET_FIELDS];
+  return type === 'oauth2' || (!!field && retainsStoredSecret(field, config));
+}
+
+export async function confirmAuthDestination(db: Kysely<Database>, origin?: string): Promise<void> {
+  const storedLanguage = await new SettingsQueries(db).get(SETTINGS_KEYS.LANGUAGE);
+  const language = storedLanguage ?? app.getLocale?.() ?? 'en';
+  const labels = (language.toLowerCase().startsWith('de') ? de : en).confirmAuthDestination;
+  const { response } = await dialog.showMessageBox({
+    type: 'warning',
+    message: origin ? labels.message : labels.messageForFolder,
+    detail: origin,
+    buttons: [labels.cancel, labels.allow],
+    defaultId: 0,
+    cancelId: 0,
+  });
+  if (response !== 1) {
+    throw new ApiRequestError('AUTH_DESTINATION_CHANGED', labels.cancelled);
+  }
+}
+
+type SavedRequest = Pick<ApiRequestsTable, 'url' | 'collection_id' | 'network_host_id' | 'verify_tls'>;
+
+/** Authority must be literal. Path/query variables may change without selecting another origin. */
+export function savedRequestOrigin(template: string): string | undefined {
+  const authority = /^(?:https?|wss?):\/\/([^/\\?#]+)/i.exec(template.trim())?.[0];
+  if (!authority || authority.includes('{{')) return undefined;
+  try {
+    return new URL(authority).origin;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function revealAuthSecret(
   db: Kysely<Database>,
-  config: Pick<HttpRequestConfig, 'authType' | 'authConfig'>,
+  config: HttpRequestConfig,
   chain: ChainEntry[],
   owner: AuthOwner | null,
-  /** Placeholder export: no decryption, any literal becomes `{{name}}` there. */
-  placeholdersOnly = false
-): Promise<{ authConfig: string; chain: ChainEntry[] }> {
+  mode: 'send' | 'token' | 'export' = 'send'
+): Promise<{ authConfig: string; chain: ChainEntry[]; savedRequest?: SavedRequest }> {
   const auth = resolveAuth(config.authType, config.authConfig, chain);
   const field = AUTH_SECRET_FIELDS[auth.type as keyof typeof AUTH_SECRET_FIELDS];
   if (!field) return { authConfig: config.authConfig, chain };
-  const decrypt = (value: string) => {
-    if (placeholdersOnly) return 'stored-secret';
-    if (!cryptoManager.isUnlocked()) {
-      throw new ApiRequestError('VAULT_LOCKED', 'Unlock OwnShell to use the stored auth secret', field);
-    }
-    return cryptoManager.decryptData(value);
-  };
-  if (auth.sourceId) {
-    return {
-      authConfig: config.authConfig,
-      chain: chain.map((entry) =>
-        entry.id === auth.sourceId
-          ? { ...entry, auth_config: revealAuthSecrets(entry.auth_config, entry.auth_config, decrypt, [field]) }
-          : entry
-      ),
-    };
+  const request = owner?.type === 'request'
+    ? await db.selectFrom('api_requests')
+        .select(['url', 'collection_id', 'network_host_id', 'verify_tls', 'auth_type', 'auth_config'])
+        .where('id', '=', owner.id).executeTakeFirst()
+    : undefined;
+  const source = auth.sourceId ? chain.find((entry) => entry.id === auth.sourceId) : undefined;
+  const stored = source ?? request ?? (owner?.type === 'collection'
+    ? await db.selectFrom('api_collections').select(['auth_type', 'auth_config'])
+        .where('id', '=', owner.id).executeTakeFirst()
+    : undefined);
+  const input = source ? publicAuthConfig(source.auth_type, source.auth_config) : config.authConfig;
+  const protectedAuth = !!stored && retainsStoredSecret(field, stored.auth_config, input);
+  if (protectedAuth && mode !== 'export' && !cryptoManager.isUnlocked()) {
+    throw new ApiRequestError('VAULT_LOCKED', 'Unlock OwnShell to use the stored auth secret', field);
   }
-  const stored = !owner
-    ? undefined
-    : owner.type === 'request'
-      ? await db.selectFrom('api_requests').select('auth_config').where('id', '=', owner.id).executeTakeFirst()
-      : await db.selectFrom('api_collections').select('auth_config').where('id', '=', owner.id).executeTakeFirst();
-  return { authConfig: revealAuthSecrets(config.authConfig, stored?.auth_config, decrypt, [field]), chain };
+  const decrypt = (value: string) => mode === 'export' ? 'stored-secret' : cryptoManager.decryptData(value);
+  let revealed = revealAuthSecrets(input, stored?.auth_config, decrypt, [field]);
+  if (mode === 'export' && protectedAuth) {
+    revealed = JSON.stringify({ ...JSON.parse(revealed), [field]: 'stored-secret' });
+  }
+  if (mode !== 'export' && auth.type === 'oauth2' && protectedAuth) {
+    const { tokenUrl, authUrl } = resolveAuth('oauth2', stored!.auth_config).config;
+    // A variable in either OAuth endpoint would allow the renderer to substitute a new URL.
+    if (typeof tokenUrl !== 'string' || !tokenUrl || tokenUrl.includes('{{') ||
+        (authUrl !== undefined && (typeof authUrl !== 'string' || authUrl.includes('{{')))) {
+      throw new ApiRequestError('OAUTH_FAILED', 'Saved OAuth endpoints must be literal URLs', 'tokenUrl');
+    }
+    revealed = JSON.stringify({ ...JSON.parse(revealed), tokenUrl, authUrl });
+  }
+
+  let savedRequest: SavedRequest | undefined;
+  if (mode === 'send' && (protectedAuth || (auth.type === 'oauth2' && stored))) {
+    if (!request || (source && (request.collection_id !== config.collectionId || request.auth_type !== 'inherit'))) {
+      throw new ApiRequestError('AUTH_DESTINATION_CHANGED', 'Stored auth requires its saved request');
+    }
+    savedRequest = request;
+  }
+  return source
+    ? {
+        authConfig: config.authConfig,
+        chain: chain.map((entry) => entry === source ? { ...entry, auth_config: revealed } : entry),
+        savedRequest,
+      }
+    : { authConfig: revealed, chain, savedRequest };
 }
 
 /** Every variable scope in lookup order (see VariableScopeName for the precedence). */
 export async function loadVariableScopes(
   db: Kysely<Database>,
   config: HttpRequestConfig,
-  chain: ChainEntry[]
+  chain: ChainEntry[],
+  publicOnly = false
 ): Promise<{ scopes: VariableScope[]; locked: boolean }> {
-  const decrypt = cryptoManager.isUnlocked() ? (value: string) => cryptoManager.decryptData(value) : null;
+  const decrypt = !publicOnly && cryptoManager.isUnlocked() ? (value: string) => cryptoManager.decryptData(value) : null;
   let locked = false;
   const fromJson = (json: string | null | undefined) => {
     const result = resolveVariableMap(json, decrypt);
@@ -164,7 +215,7 @@ export async function loadVariableScopes(
   chain.forEach((entry, index) =>
     scopes.push({ scope: index === chain.length - 1 ? 'collection' : 'folder', variables: fromJson(entry.variables) })
   );
-  if (config.environmentId) {
+  if (config.environmentId && !publicOnly) {
     const environment = await getDecryptedVariables(db, config.environmentId);
     locked ||= environment.locked;
     scopes.push({ scope: 'environment', variables: environment.variables });
@@ -178,7 +229,7 @@ export async function loadVariableScopes(
 export async function saveHistory(db: Kysely<Database>, config: HttpRequestConfig, response: HttpResponse) {
   let templateUrl = config.url;
   try {
-    const revealed = await revealForExport(db, config, true);
+    const revealed = await revealForExport(db, config);
     templateUrl = (await prepareRequestWithPlaceholders(revealed.config, { authChain: revealed.chain })).url;
   } catch {
     // Keep the URL as typed; redactUrl still drops user info and hides credential-like query values.
@@ -193,43 +244,25 @@ export async function saveHistory(db: Kysely<Database>, config: HttpRequestConfi
   });
 }
 
-async function revealForExport(db: Kysely<Database>, config: HttpRequestConfig, placeholdersOnly: boolean) {
+async function revealForExport(db: Kysely<Database>, config: HttpRequestConfig) {
   const owner = config.requestId ? ({ type: 'request', id: config.requestId } as const) : null;
   const chain = await loadCollectionChain(db, config.collectionId);
-  const revealed = await revealAuthSecret(db, config, chain, owner, placeholdersOnly);
+  const revealed = await revealAuthSecret(db, config, chain, owner, 'export');
   return { config: { ...config, authConfig: revealed.authConfig }, chain: revealed.chain };
 }
 
-/**
- * Same preparation as a send; `resolveVariables` puts decrypted values (and the stored auth
- * secret) into the command, otherwise the auth secret is `{{bearerToken}}` etc.
- * OAuth always stays `{{oauthAccessToken}}`: no cached token ever leaves through an export.
- */
+/** Resolve only public variables. Stored values and auth credentials stay placeholders. */
 export async function exportCurl(
   db: Kysely<Database>,
   config: HttpRequestConfig,
   resolveVariables: boolean
 ): Promise<string> {
-  const { config: revealed, chain } = await revealForExport(db, config, !resolveVariables);
-  const options = {
+  const { config: revealed, chain } = await revealForExport(db, config);
+  const scopes = resolveVariables ? (await loadVariableScopes(db, config, chain, true)).scopes : undefined;
+  const prepared = await prepareRequestWithPlaceholders(revealed, { authChain: chain, scopes });
+  return toCurlCommand(prepared, {
     timeoutSeconds: config.timeoutSeconds,
     followRedirects: config.followRedirects,
     verifyTls: config.verifyTls,
-  };
-  if (!resolveVariables) {
-    return toCurlCommand(await prepareRequestWithPlaceholders(revealed, { authChain: chain }), options);
-  }
-  const { scopes, locked } = await loadVariableScopes(db, config, chain);
-  const prepared = await prepareRequest(revealed, {
-    scopes,
-    variablesLocked: locked,
-    authChain: chain,
-    // Exported by path; nothing is read.
-    loadFile: async (filePath) => ({
-      data: Buffer.alloc(0),
-      name: path.basename(filePath),
-      contentType: guessContentType(filePath),
-    }),
   });
-  return toCurlCommand({ ...prepared, url: prepared.url.href }, options);
 }

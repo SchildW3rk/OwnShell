@@ -22,7 +22,7 @@ import { v4 as uuidv4 } from 'uuid';
 interface HostFormProps {
   isOpen: boolean;
   onClose: () => void;
-  host?: HostsTable; // If provided, edit mode; otherwise, create mode
+  host?: HostsTable & { hasPassword?: boolean }; // If provided, edit mode; otherwise, create mode
   defaultConnectionType?: 'ssh' | 'sftp_only'; // Pre-select connection type (v1.16.0)
   /** Create mode only: values from the command palette quick-add; the user still saves. */
   prefill?: { label: string; hostname: string; port: string; username: string };
@@ -199,6 +199,10 @@ export const HostForm: React.FC<HostFormProps> = ({
     setJumpHostError('');
   }, [host, isOpen, defaultConnectionType, prefill]);
 
+  const keepsSavedPassword = host?.hasPassword && host.hostname === formData.hostname &&
+    host.port === Number(formData.port) && host.username === formData.username &&
+    (host.jump_host_id || '') === selectedJumpHostId;
+
   const validateForm = (): boolean => {
     const newErrors: FormErrors = {};
 
@@ -219,7 +223,7 @@ export const HostForm: React.FC<HostFormProps> = ({
       newErrors.port = t('hosts.portInvalid');
     }
 
-    if (formData.auth_type === 'password' && !isEditMode && !formData.password) {
+    if (formData.auth_type === 'password' && !keepsSavedPassword && !formData.password) {
       newErrors.password = t('hosts.passwordRequired');
     }
 
@@ -395,12 +399,12 @@ export const HostForm: React.FC<HostFormProps> = ({
           <FormField
             label={t('hosts.password')}
             error={errors.password}
-            hint={isEditMode ? t('hosts.passwordKeepCurrent') : undefined}
+            hint={keepsSavedPassword ? t('hosts.passwordKeepCurrent') : undefined}
           >
             <FormInput
               type="password"
               placeholder={
-                isEditMode ? t('hosts.passwordKeepCurrent') : t('hosts.passwordPlaceholder')
+                keepsSavedPassword ? t('hosts.passwordKeepCurrent') : t('hosts.passwordPlaceholder')
               }
               value={formData.password}
               onChange={(e) => setFormData({ ...formData, password: e.target.value })}

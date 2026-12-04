@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import { createGunzip, createGzip } from 'zlib';
 import type { DBConnectionConfig } from '@ownshell/core';
 import { getSSHAdapter } from '../../ipc/ssh';
 import { logger } from '../../logger';
@@ -9,6 +10,7 @@ import {
   stdinSecret,
 } from './command-builders';
 import { formatBytes } from './format';
+import { SQLFilterTransform } from './sql-filter';
 import type { DumpCommandOptions, ProgressCallback } from './types';
 
 export async function exportViaSSH(
@@ -87,6 +89,11 @@ export async function importViaSSH(
     message: `Importing ${config.type} database...`,
   });
 
+  // The remote client must only ever see filtered SQL; gzip again so the transfer stays small.
+  const filter =
+    config.type === 'postgres' || config.type === 'mysql' ? new SQLFilterTransform(config.type) : undefined;
+  const transforms = !filter ? [] : options.compressed ? [createGunzip(), filter, createGzip({ level: 1 })] : [filter];
+
   const result = await sshClient.execFromFile(
     command,
     inputPath,
@@ -100,7 +107,8 @@ export async function importViaSSH(
         message: `Imported ${formatBytes(bytesRead)} / ${formatBytes(options.totalBytes)}...`,
       });
     },
-    stdinSecret(config)
+    stdinSecret(config, port),
+    transforms
   );
 
   if (result.exitCode !== 0) {

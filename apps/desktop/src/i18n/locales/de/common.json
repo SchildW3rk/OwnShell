@@ -533,7 +533,14 @@
     "deleteConfirm": "Möchtest du \"{{name}}\" wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.",
     "hostKey": "Host-Schlüssel",
     "resetHostKey": "Host-Schlüssel zurücksetzen",
-    "resetHostKeyHelp": "Beim ersten Verbinden gespeichert. Nur zurücksetzen, wenn der Server-Schlüssel bekanntermaßen geändert wurde; die nächste Verbindung vertraut dem neuen Schlüssel.",
+    "resetHostKeyHelp": "Gespeichert, als du ihn beim ersten Verbinden bestätigt hast. Nur zurücksetzen, wenn der Server-Schlüssel bekanntermaßen geändert wurde; die nächste Verbindung zeigt den neuen Fingerprint zur Bestätigung an.",
+    "hostKeyPrompt": {
+      "title": "Host-Schlüssel prüfen",
+      "unknown": "OwnShell hat für {{label}} ({{address}}) noch keinen Host-Schlüssel gespeichert. Das ist normal beim ersten Verbinden, nach dem Zurücksetzen des Host-Schlüssels oder nach einer Adressänderung.",
+      "fingerprint": "Fingerprint",
+      "compare": "Vergleiche ihn mit dem Schlüssel des Servers (zum Beispiel mit ssh-keygen -lf auf die Host-Key-Datei des Servers), bevor du ihm vertraust. An den Server wurde noch nichts gesendet.",
+      "trust": "Vertrauen und verbinden"
+    },
     "deleteFailed": "Host konnte nicht gelöscht werden",
     "connectionSFTPOnly": "Nur SFTP",
     "connectionSSH": "SSH + SFTP",
@@ -570,6 +577,7 @@
     "test": "Verbindung testen",
     "testing": "Teste...",
     "testSuccess": "Verbunden! {{count}} Bucket(s) gefunden",
+    "saveHttpBeforeTesting": "Speichere diesen HTTP-Endpunkt vor dem Test.",
     "testFailed": "Verbindung fehlgeschlagen",
     "fillRequired": "Bitte alle Pflichtfelder ausfüllen",
     "create": "Verbindung erstellen",
@@ -1074,7 +1082,7 @@
     "openShellInstallCommandCopyFailed": "Install-Befehl konnte nicht kopiert werden",
     "openShellNoInstallCommand": "Für dieses Tool gibt es noch keinen Install-Hinweis. Installiere es über deinen Paketmanager und starte OwnShell danach neu.",
     "readOnlyConnection": "Read-only-Verbindung",
-    "readOnlyConnectionDescription": "Blockiert Schreibaktionen in OwnShell. Nutze einen echten Datenbank-Read-only-User für harte Absicherung.",
+    "readOnlyConnectionDescription": "Führt Abfragen in einer Read-only-Transaktion aus und blockiert Schreibaktionen in OwnShell. Ein Datenbank-User mit reinen Leserechten ist der stärkste Schutz.",
     "readOnlyBadge": "Read-only",
     "readOnlyBlocked": "Read-only-Verbindungen blockieren Schreibaktionen",
     "readOnlyQueryHint": "Schreibqueries werden blockiert",
@@ -1313,6 +1321,7 @@
     },
     "importTooLarge": "Die Importdatei ist zu groß (max. {{fileMb}} MB Datei, {{sqlMb}} MB SQL).",
     "importStatementRejected": "Import abgelehnt: {{statement}}-Anweisungen sind in einem SQL-Import nicht erlaubt.",
+    "importClientCommandRejected": "Import abgelehnt: Zeile {{line}} enthält einen Client-Befehl (etwa \\! oder system) oder ein anderes Konstrukt, das in einem importierten Dump nicht erlaubt ist. Es wurde nichts importiert.",
     "connectionErrors": {
       "MYSQL_TLS_IP_HOST": "Die MySQL-Zertifikatsprüfung braucht den Hostnamen des Servers, keine IP-Adresse. Trag den Namen aus dem Zertifikat ein oder wähle „Erforderlich, nicht prüfen“.",
       "CONNECTION_REFUSED": "Verbindung abgelehnt. Prüfe, ob der Datenbankserver läuft und erreichbar ist.",
@@ -1331,7 +1340,8 @@
     "savedTo": "Backup gespeichert unter: {{path}}",
     "exportFailed": "Export fehlgeschlagen",
     "importFailed": "Import fehlgeschlagen",
-    "importWarning": "ACHTUNG: Dies ersetzt ALLE deine aktuellen Daten!\n\nFortfahren?",
+    "tooLarge": "Backup ist zu groß (Limit: {{fileMb}} MB Datei, {{dataMb}} MB Daten)",
+    "importWarning":"ACHTUNG: Dies ersetzt ALLE deine aktuellen Daten!\n\nFortfahren?",
     "importSuccess": "Importiert: {{hosts}} Hosts, {{keys}} Schlüssel, {{tunnels}} Tunnel, {{snippets}} Snippets, {{s3Connections}} S3-Verbindungen, {{vaultCredentials}} Zugangsdaten, {{vaultEnvironments}} Umgebungen, {{dbConnections}} Datenbankverbindungen, {{projects}} Projekte, {{apiCollections}} API-Collections, {{apiRequests}} API-Anfragen"
   },
   "vault": {
@@ -1412,6 +1422,13 @@
     }
   },
   "api": {
+    "confirmAuthDestination": {
+      "message": "Gespeicherte API-Zugangsdaten für dieses Ziel zulassen?",
+      "messageForFolder": "Dürfen Anfragen in diesem Ordner die gespeicherten API-Zugangsdaten verwenden?",
+      "cancel": "Abbrechen",
+      "allow": "Zulassen",
+      "cancelled": "Die Verwendung gespeicherter API-Zugangsdaten wurde abgebrochen."
+    },
     "collections": "Sammlungen",
     "newRequest": "Neue Anfrage",
     "newFolder": "Neuer Ordner",
@@ -1592,6 +1609,7 @@
       "changeFailed": "Änderungen konnten nicht gespeichert werden: {{error}}",
       "MISSING_VARIABLES": "Unbekannte Variablen: {{detail}}. Durchsucht: {{scopes}}. Lege sie in einem dieser Bereiche an.",
       "VAULT_LOCKED": "OwnShell ist gesperrt, daher können geheime Variablen nicht aufgelöst werden ({{detail}}). Entsperre und sende erneut.",
+      "AUTH_DESTINATION_CHANGED": "Gespeicherte Zugangsdaten benötigen das gespeicherte Ziel. Gib die Zugangsdaten erneut ein, um das Ziel zu ändern.",
       "INVALID_URL": "Die URL ist ungültig. Verwende eine vollständige http://- oder https://-URL.",
       "FILE_ERROR": "Die Datei {{detail}} kann nicht gelesen werden. Wähle sie erneut aus.",
       "BODY_TOO_LARGE": "Der Request-Body überschreitet das Limit von 50 MB.",
@@ -1649,10 +1667,10 @@
       },
       "copyMenu": "Als curl kopieren",
       "copyPlaceholders": "Als curl kopieren (Variablen als Platzhalter)",
-      "copyResolved": "Als curl kopieren (Variablen aufgelöst)",
+      "copyResolved": "Als curl kopieren (öffentliche Variablen aufgelöst)",
       "resolvedWarning": "Der Befehl enthält die entschlüsselten Werte deiner Umgebungsvariablen, auch Geheimnisse wie Tokens und Passwörter. Alles, was deine Zwischenablage lesen kann, kann sie lesen.",
       "copyAnyway": "Mit Geheimnissen kopieren",
-      "copiedResolved": "curl-Befehl mit aufgelösten Variablen kopiert",
+      "copiedResolved": "curl-Befehl mit aufgelösten öffentlichen Variablen kopiert",
       "copyFailed": "Kopieren fehlgeschlagen: {{error}}",
       "copiedPlaceholders": "curl-Befehl kopiert. Auth-Geheimnisse sind durch Platzhalter ersetzt; der Body wird unverändert übernommen.",
       "placeholdersHint": "Variablen und Auth-Geheimnisse (Tokens, Passwörter, API-Keys, Zugangs-Header) werden zu Platzhaltern. Bodies werden unverändert exportiert."

@@ -117,6 +117,12 @@ export function* sqliteDumpLines(
   yield 'COMMIT;\n';
 }
 
+/**
+ * Trims only what SQLite itself skips as whitespace: String#trim() also drops a BOM or U+00A0,
+ * which SQLite reads as part of a word, so the checked words would differ from the executed text.
+ */
+const trimSql = (text: string) => text.replace(/^[ \t\n\f\r]+|[ \t\n\f\r]+$/g, '');
+
 export interface SqlStatement {
   text: string;
   /** Leading bare keywords, upper-cased (at most four). */
@@ -173,7 +179,7 @@ export function splitSqliteStatements(sql: string): SqlStatement[] {
         lastWord = '';
         continue;
       }
-      if (hasToken) statements.push({ text: sql.slice(start, i + 1).trim(), words });
+      if (hasToken) statements.push({ text: trimSql(sql.slice(start, i + 1)), words });
       i++;
       start = i;
       words = [];
@@ -194,7 +200,7 @@ export function splitSqliteStatements(sql: string): SqlStatement[] {
       i++;
     }
   }
-  if (hasToken) statements.push({ text: sql.slice(start).trim(), words });
+  if (hasToken) statements.push({ text: trimSql(sql.slice(start)), words });
   return statements;
 }
 
@@ -226,7 +232,8 @@ export function applySqliteScript(
   script: string,
   clearMode: 'none' | 'truncate' | 'drop' = 'none'
 ): void {
-  const statements = splitSqliteStatements(script);
+  // Editors save dumps with a leading BOM; SQLite would reject it, so drop it before checking.
+  const statements = splitSqliteStatements(script.replace(/^\uFEFF/, ''));
   // Applied below anyway.
   if (/^PRAGMA\s+foreign_keys\s*=\s*(OFF|0|FALSE)\s*;?$/i.test(statements[0]?.text ?? '')) statements.shift();
   if (DUMP_BEGIN.test(statements[0]?.text ?? '') && DUMP_COMMIT.test(statements.at(-1)?.text ?? '')) {

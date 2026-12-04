@@ -42,7 +42,7 @@ Keine Analytics, kein Nutzungs-Tracking, keine automatischen Crash- oder Diagnos
 
 ### Wie prüft OwnShell SSH-Host-Keys?
 
-Integrierte SSH-Verbindungen vertrauen dem Schlüssel eines Servers bei der ersten Nutzung und verweigern die Verbindung, wenn er sich später ändert. Das native Terminal nutzt die `known_hosts` von OpenSSH. Siehe [Host-Key-Prüfung](/de/features/ssh#host-key-prufung).
+Bei der ersten Verbindung zeigt OwnShell den Fingerprint des Server-Schlüssels und verbindet erst nach deiner Bestätigung; spätere Verbindungen werden verweigert, wenn sich der Schlüssel ändert. Das native Terminal akzeptiert nur den in OwnShell gespeicherten Schlüssel oder fragt über OpenSSH, wenn keiner gespeichert ist. Siehe [Host-Key-Prüfung](/de/features/ssh#host-key-prufung).
 
 ## Verbindungen
 

@@ -26,6 +26,7 @@ import {
   type PickedFiles,
 } from '../../http/request-files';
 import { logger } from '../../logger';
+import { cryptoManager } from '../../security/crypto';
 import { safeHandle } from '../safe-ipc';
 import type { TokenStore } from '../../http/oauth';
 import { createCookieJar } from './cookies';
@@ -36,6 +37,7 @@ import {
   loadVariableScopes,
   revealAuthSecret,
   saveHistory,
+  savedRequestOrigin,
 } from './request-context';
 import {
   cancelRequestSchema,
@@ -163,20 +165,35 @@ export async function prepareForSend(
 ): Promise<PreparedRequest> {
   const owner = config.requestId ? ({ type: 'request', id: config.requestId } as const) : null;
   const revealed = await revealAuthSecret(db, config, await loadCollectionChain(db, config.collectionId), owner);
+  const { savedRequest } = revealed;
   const { scopes, locked } = await loadVariableScopes(db, config, revealed.chain);
   if (options.runtimeVariables) scopes.unshift({ scope: 'runtime', variables: options.runtimeVariables });
-  return prepareRequest(
+  const prepared = await prepareRequest(
     { ...config, authConfig: revealed.authConfig },
     {
       scopes,
       variablesLocked: locked,
       authChain: revealed.chain,
+      validateAuthDestination: savedRequest && ((url, headers) => {
+        if (!cryptoManager.isUnlocked()) throw new ApiRequestError('VAULT_LOCKED', 'Unlock OwnShell to use saved auth');
+        const savedOrigin = savedRequestOrigin(savedRequest.url);
+        if (!savedOrigin || savedRequestOrigin(url) !== savedOrigin ||
+            (config.networkHostId ?? null) !== savedRequest.network_host_id ||
+            (config.verifyTls === false && savedRequest.verify_tls !== 0) ||
+            Object.keys(headers).some((name) => name.toLowerCase() === 'host')) {
+          throw new ApiRequestError('AUTH_DESTINATION_CHANGED', 'Stored auth requires its saved origin and route');
+        }
+      }),
       // Token endpoint requests go direct, never through the request's SSH host; Cancel reaches them too.
       oauthToken: oauthTokenProvider(tokens, owner, { signal }),
       loadFile: (filePath, maxBytes) => loadRequestFile(filePath, pickedFiles, maxBytes),
       webSocket: options.webSocket,
     }
   );
+  if (savedRequest && !cryptoManager.isUnlocked()) {
+    throw new ApiRequestError('VAULT_LOCKED', 'Unlock OwnShell to use saved auth');
+  }
+  return prepared;
 }
 
 export async function handleExecuteRequest(

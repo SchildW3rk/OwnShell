@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { __testIpcMainHandlers } from 'electron';
+import { __testIpcMainHandlers, dialog } from 'electron';
 import { Kysely, SqliteDialect } from 'kysely';
 import type { Database } from '@ownshell/core';
 import { BackupManager } from '../electron/backup/backup-manager';
@@ -11,10 +11,12 @@ import { runIncrementalMigrations } from '../electron/db/incremental-migrations'
 import { insertImportTree } from '../electron/http/api-import';
 import { publicAuthConfig, revealAuthSecrets, storedAuthConfig } from '../electron/http/oauth';
 import { buildOwnShellApiDocument } from '../electron/http/ownshell-api-format';
-import { prepareRequest } from '../electron/http/prepare-request';
+import { createPickedFiles } from '../electron/http/request-files';
+import { prepareForSend } from '../electron/ipc/api-client/execute';
+import { createTokenStore, registerApiOAuthHandlers } from '../electron/ipc/api-client/oauth';
 import type { HttpRequestConfig } from '../electron/http/types';
 import { registerApiCollectionHandlers } from '../electron/ipc/api-client/collections';
-import { exportCurl, loadCollectionChain, revealAuthSecret } from '../electron/ipc/api-client/request-context';
+import { exportCurl } from '../electron/ipc/api-client/request-context';
 import { registerApiRequestHandlers } from '../electron/ipc/api-client/requests';
 import { cryptoManager } from '../electron/security/crypto';
 
@@ -83,12 +85,8 @@ function sendConfig(request: { id: string }, collectionId: string | null): HttpR
 }
 
 async function sentHeaders(db: Kysely<Database>, config: HttpRequestConfig) {
-  const owner = { type: 'request' as const, id: config.requestId! };
-  const revealed = await revealAuthSecret(db, config, await loadCollectionChain(db, config.collectionId), owner);
-  const prepared = await prepareRequest(
-    { ...config, authConfig: revealed.authConfig },
-    { variables: {}, authChain: revealed.chain, loadFile: async () => assert.fail('no files') }
-  );
+  const pickedFiles = createPickedFiles({ get: async () => undefined, set: async () => undefined });
+  const prepared = await prepareForSend(db, pickedFiles, createTokenStore(db), config, new AbortController().signal);
   return { headers: prepared.headers, url: prepared.url.href };
 }
 
@@ -127,7 +125,8 @@ test('stored config: a pure {{variable}} reference stays plain and visible, lite
   assert.deepEqual(JSON.parse(storedAuthConfig('bearer', '{"tokenEncrypted":"x"}', undefined, encrypt)), {});
 });
 
-test('IPC save/load, inherited send and curl export: the secret stays in the main process', async () => {
+test('IPC save/load, inherited send and curl export: the secret stays in the main process', async (t) => {
+  t.mock.method(dialog, 'showMessageBox', async () => ({ response: 1 }));
   const { db, invoke } = await setup();
   const folder = await invoke('api:collections:create', {
     name: 'F',
@@ -169,21 +168,27 @@ test('IPC save/load, inherited send and curl export: the secret stays in the mai
   const typed = { ...own, authConfig: '{"token":"TYPED"}' };
   assert.equal((await sentHeaders(db, typed)).headers.Authorization, 'Bearer TYPED');
   // Inherited basic password.
-  const inherited = sendConfig(request, folder.id);
+  const child = await invoke('api:requests:create', {
+    name: 'Inherited',
+    collection_id: folder.id,
+    url: 'https://api.test/data',
+    auth_type: 'inherit',
+  });
+  const inherited = sendConfig(child, folder.id);
   const basic = `Basic ${Buffer.from('user:PASSWORD-SECRET').toString('base64')}`;
   assert.equal((await sentHeaders(db, inherited)).headers.Authorization, basic);
 
-  // Copy as curl: resolved has the secret, the placeholder export never does.
-  assert.match(await exportCurl(db, own, true), /Bearer TOKEN-SECRET/);
+  // Both export modes retain credential placeholders.
+  assert.match(await exportCurl(db, own, true), /Bearer \{\{bearerToken\}\}/);
   const placeholder = await exportCurl(db, own, false);
   assert.match(placeholder, /Bearer \{\{bearerToken\}\}/);
   assert.doesNotMatch(placeholder, SECRETS);
-  assert.match(await exportCurl(db, inherited, true), /-u 'user:PASSWORD-SECRET'/);
+  assert.match(await exportCurl(db, inherited, true), /-u 'user:\{\{basicPassword\}\}'/);
   assert.doesNotMatch(await exportCurl(db, inherited, false), SECRETS);
 
   // Explicit clear removes it.
   await invoke('api:requests:update', request.id, { auth_config: '{"token":""}' });
-  const stored = await db.selectFrom('api_requests').select('auth_config').executeTakeFirstOrThrow();
+  const stored = await db.selectFrom('api_requests').select('auth_config').where('id', '=', request.id).executeTakeFirstOrThrow();
   assert.equal(stored.auth_config, '{}');
 });
 
@@ -227,6 +232,7 @@ test('legacy plain-text secrets are hidden, encrypted on the first read after un
 
   const sent = await sentHeaders(db, { ...sendConfig({ id: 'r1' }, 'c1'), authType: 'bearer', authConfig: '{"hasToken":true}' });
   assert.equal(sent.headers.Authorization, 'Bearer TOKEN-SECRET');
+  await db.updateTable('api_requests').set({ auth_type: 'inherit' }).where('id', '=', 'r1').execute();
   const viaFolder = await sentHeaders(db, sendConfig({ id: 'r1' }, 'c1'));
   assert.equal(viaFolder.url, 'https://api.test/data?X-Key=APIKEY-SECRET');
 });
@@ -280,4 +286,111 @@ test('recovery-key reset drops the encrypted auth secrets and keeps the rest', a
   assert.equal((await cryptoManager.resetWithRecoveryKey(recoveryKey, 'new-master')).success, true);
   const row = await db.selectFrom('api_requests').select('auth_config').where('id', '=', request.id).executeTakeFirstOrThrow();
   assert.deepEqual(JSON.parse(row.auth_config), { username: 'user', token: '{{TOKEN}}' });
+});
+
+test('stored bearer, basic and API-key auth requires the saved origin after interpolation', async () => {
+  const { db, invoke } = await setup();
+  const wrongOrigin = { code: 'AUTH_DESTINATION_CHANGED' };
+
+  for (const [type, authConfig] of [
+    ['bearer', { token: 'TOKEN-SECRET' }],
+    ['basic', { username: 'test', password: 'PASSWORD-SECRET' }],
+    ['api-key', { key: 'X-Api-Key', value: 'APIKEY-SECRET', addTo: 'query' }],
+  ] as const) {
+    const request = await invoke('api:requests:create', {
+      name: type,
+      url: 'https://api.test/{{path}}',
+      auth_type: type,
+      auth_config: JSON.stringify(authConfig),
+    });
+    const config = {
+      ...sendConfig(request, null),
+      url: 'https://api.test/{{path}}',
+      variables: JSON.stringify([{ key: 'path', value: 'data' }]),
+      authType: type,
+      authConfig: request.auth_config,
+    };
+    assert.ok((await sentHeaders(db, config)).url.startsWith('https://api.test/data'));
+    const command = await exportCurl(db, config, true);
+    assert.ok(command.includes('https://api.test/data'));
+    assert.doesNotMatch(command, SECRETS);
+    await assert.rejects(sentHeaders(db, { ...config, url: 'https://other.test/data' }), wrongOrigin);
+    await assert.rejects(sentHeaders(db, {
+      ...config,
+      url: '{{base}}/data',
+      variables: JSON.stringify([{ key: 'base', value: 'https://other.test' }]),
+    }), wrongOrigin);
+    await assert.rejects(sentHeaders(db, {
+      ...config,
+      headers: JSON.stringify([{ key: 'Host', value: 'other.test', enabled: true }]),
+    }), wrongOrigin);
+    await assert.rejects(invoke('api:requests:update', request.id, { url: 'https://other.test/data' }), wrongOrigin);
+  }
+});
+
+test('folder auth cannot be borrowed by an unrelated request or a saved variable authority', async () => {
+  const { db, invoke } = await setup();
+  const folder = await invoke('api:collections:create', {
+    name: 'F', auth_type: 'bearer', auth_config: '{"token":"TOKEN-SECRET"}',
+  });
+  const unrelated = await invoke('api:requests:create', { name: 'R', url: 'https://api.test/data' });
+  await assert.rejects(sentHeaders(db, sendConfig(unrelated, folder.id)), { code: 'AUTH_DESTINATION_CHANGED' });
+  const request = await invoke('api:requests:create', {
+    name: 'R',
+    collection_id: folder.id,
+    url: 'https://{{host}}/data',
+    auth_type: 'inherit',
+  });
+  await assert.rejects(sentHeaders(db, {
+    ...sendConfig(request, folder.id),
+    url: 'https://{{host}}/data',
+    variables: JSON.stringify([{ key: 'host', value: 'other.test' }]),
+  }), { code: 'AUTH_DESTINATION_CHANGED' });
+});
+
+test('OAuth acquisition uses the saved token endpoint and a save cannot rebind the secret', async (t) => {
+  const { db, invoke } = await setup();
+  registerApiOAuthHandlers(db);
+  const request = await invoke('api:requests:create', {
+    name: 'R',
+    url: 'https://api.test/data',
+    auth_type: 'oauth2',
+    auth_config: JSON.stringify({ tokenUrl: 'https://idp.test/token', clientId: 'client', clientSecret: 'CLIENT-SECRET' }),
+  });
+  const fetch = t.mock.method(globalThis, 'fetch', async (_url: URL) =>
+    new Response(JSON.stringify({ access_token: 'access-token' })));
+  const authConfig = JSON.stringify({ tokenUrl: '{{endpoint}}', clientId: 'client', hasClientSecret: true });
+  const config = {
+    ...sendConfig(request, null),
+    authType: 'oauth2',
+    authConfig,
+    variables: JSON.stringify([{ key: 'endpoint', value: 'https://other.test/capture' }]),
+  };
+  assert.deepEqual(await invoke('api:oauth:get-token', {
+    config,
+    owner: { type: 'request', id: request.id },
+  }), { ok: true });
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(String(fetch.mock.calls[0].arguments[0]), 'https://idp.test/token');
+  await assert.rejects(invoke('api:requests:update', request.id, { auth_config: authConfig }), {
+    code: 'AUTH_DESTINATION_CHANGED',
+  });
+});
+
+test('a renderer cannot silently save a new destination for inherited credentials', async (t) => {
+  const { db, invoke } = await setup();
+  const confirm = t.mock.method(dialog, 'showMessageBox', async (_options: { detail?: string }) => ({ response: 0 }));
+  const folder = await invoke('api:collections:create', {
+    name: 'F', auth_type: 'bearer', auth_config: '{"token":"TOKEN-SECRET"}',
+  });
+  await assert.rejects(invoke('api:requests:create', {
+    name: 'R', collection_id: folder.id, auth_type: 'inherit', url: 'https://other.test/path',
+  }), { code: 'AUTH_DESTINATION_CHANGED' });
+  assert.equal(confirm.mock.calls[0].arguments[0].detail, 'https://other.test');
+  assert.equal((await db.selectFrom('api_requests').select('id').execute()).length, 0);
+
+  const unrelated = await invoke('api:collections:create', { name: 'Unrelated' });
+  await assert.rejects(invoke('api:collections:update', unrelated.id, { parent_id: folder.id }), {
+    code: 'AUTH_DESTINATION_CHANGED',
+  });
 });

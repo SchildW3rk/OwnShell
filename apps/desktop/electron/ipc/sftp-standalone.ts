@@ -54,7 +54,7 @@ export function setupSFTPStandaloneHandlers(mainWindow: BrowserWindow, db: Kysel
 
   bulkTransferEngine.setup(db, mainWindow);
 
-  registerSFTPConnectionHandlers();
+  registerSFTPConnectionHandlers(hostQueries);
   registerSFTPFileOperationHandlers();
   registerSFTPTransferHandlers();
   registerSFTPDialogHandlers();

@@ -19,6 +19,7 @@ import path from 'path';
 import fs from 'fs';
 import { logger } from '../logger';
 import { runIncrementalMigrations } from './incremental-migrations';
+import { restrictDatabaseFiles } from './file-permissions';
 
 // Store sqlite instance for migrations
 let sqliteInstance: Database.Database | null = null;
@@ -36,8 +37,13 @@ export async function initDatabase(): Promise<Kysely<DatabaseSchema>> {
 
   // Ensure userData directory exists
   if (!fs.existsSync(userDataPath)) {
-    fs.mkdirSync(userDataPath, { recursive: true });
+    fs.mkdirSync(userDataPath, { recursive: true, mode: 0o700 });
     logger.info('Created userData directory', { path: userDataPath });
+  }
+  try {
+    restrictDatabaseFiles(userDataPath, dbPath);
+  } catch (error) {
+    logger.warn('Could not restrict database file permissions', error);
   }
 
   // Create native SQLite database
@@ -50,6 +56,10 @@ export async function initDatabase(): Promise<Kysely<DatabaseSchema>> {
 
   // Enable WAL mode for better concurrency
   sqlite.pragma('journal_mode = WAL');
+
+  // Overwrite deleted content, so replaced secrets (e.g. the legacy master key salt, plaintext
+  // auth secrets encrypted after an upgrade) do not linger in free pages of the file.
+  sqlite.pragma('secure_delete = ON');
 
   // Foreign keys enforcement
   sqlite.pragma('foreign_keys = ON');

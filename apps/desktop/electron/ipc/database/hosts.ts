@@ -11,22 +11,17 @@ import {
   noPayloadSchema,
 } from './schemas';
 
+function publicHost<T extends Pick<NewHost, 'password_encrypted'>>(host: T) {
+  return { ...host, password_encrypted: null, hasPassword: !!host.password_encrypted };
+}
+
 export function registerHostHandlers(hostQueries: HostQueries): void {
   safeHandle('db:hosts:get-all', noPayloadSchema, async () => {
     try {
       logger.debug('IPC: db:hosts:get-all');
       const hosts = await hostQueries.getAll();
 
-      if (cryptoManager.isUnlocked()) {
-        return hosts.map((host) => ({
-          ...host,
-          password_decrypted: host.password_encrypted
-            ? cryptoManager.decryptData(host.password_encrypted)
-            : null,
-        }));
-      }
-
-      return hosts;
+      return hosts.map(publicHost);
     } catch (error) {
       logger.error('Failed to get all hosts', error);
       throw error;
@@ -38,16 +33,7 @@ export function registerHostHandlers(hostQueries: HostQueries): void {
       logger.debug('IPC: db:hosts:get-by-id', { id });
       const host = await hostQueries.getById(id);
 
-      if (!host) return null;
-
-      if (cryptoManager.isUnlocked() && host.password_encrypted) {
-        return {
-          ...host,
-          password_decrypted: cryptoManager.decryptData(host.password_encrypted),
-        };
-      }
-
-      return host;
+      return host ? publicHost(host) : null;
     } catch (error) {
       logger.error('Failed to get host by id', error, { id });
       throw error;
@@ -97,7 +83,7 @@ export function registerHostHandlers(hostQueries: HostQueries): void {
       await hostQueries.create(newHost);
 
       logger.info('Host created successfully', { id: newHost.id, label: newHost.label });
-      return newHost;
+      return publicHost(newHost);
     } catch (error) {
       logger.error('Failed to create host', error);
       throw error;
@@ -126,8 +112,16 @@ export function registerHostHandlers(hostQueries: HostQueries): void {
         logger.debug('Encrypted plaintext password for update');
       }
 
-      // A different server address means a different host key: forget the stored one.
       const existing = await hostQueries.getById(id);
+      if (existing?.password_encrypted && !update.password_encrypted &&
+          ((update.hostname ?? existing.hostname) !== existing.hostname ||
+           (update.port ?? existing.port) !== existing.port ||
+           (update.username ?? existing.username) !== existing.username ||
+           (update.jump_host_id !== undefined && update.jump_host_id !== existing.jump_host_id))) {
+        throw new Error('Provide a new SSH password when changing the connection target');
+      }
+
+      // A different server address means a different host key: forget the stored one.
       if (
         existing &&
         ((update.hostname ?? existing.hostname) !== existing.hostname ||

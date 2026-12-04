@@ -9,6 +9,7 @@ import {
   MAX_CA_PEM_LENGTH,
   type DbSslMode,
 } from '../../db-explorer/connection/tls-options';
+import { splitUriCredentials } from '../../db-explorer/connection/uri-credentials';
 import { localPtyManager } from '../../pty/local-pty-manager';
 import { cryptoManager } from '../../security/crypto';
 import { logger } from '../../logger';
@@ -58,16 +59,7 @@ function getStoredPassword(connection: DBConnectionsTable): string | undefined {
 }
 
 function sanitizeConnectionUriForStorage(value?: string | null): string | null {
-  if (!value) return null;
-
-  try {
-    const url = new URL(value);
-    url.username = '';
-    url.password = '';
-    return url.toString();
-  } catch {
-    return value;
-  }
+  return value ? splitUriCredentials(value).uri : null;
 }
 
 function buildMongoUri(connection: DBConnectionsTable, password?: string): string {
@@ -544,6 +536,8 @@ export function setupDBConnectionHandlers(ctx: DBExplorerHandlerContext) {
     'db:dbconnections:test',
     dbConnectionTestSchema,
     async (_event, data) => {
+      const isMongo = data.type === 'mongodb';
+      if (isMongo && !cryptoManager.isUnlocked()) return { success: false };
       let sslCa = data.sslCa;
       if (!sslCa && data.configId) {
         const stored = await dbConnectionQueries.getById(data.configId);
@@ -552,7 +546,8 @@ export function setupDBConnectionHandlers(ctx: DBExplorerHandlerContext) {
           : undefined;
       }
       // testConnection() handles its own error catching and logging internally
-      return dbConnectionManager.testConnection({
+      if (isMongo && !cryptoManager.isUnlocked()) return { success: false };
+      const result = await dbConnectionManager.testConnection({
         type: data.type,
         name: data.name,
         host: data.host,
@@ -573,6 +568,7 @@ export function setupDBConnectionHandlers(ctx: DBExplorerHandlerContext) {
         executionMode: data.executionMode,
         dockerContainer: data.dockerContainer,
       });
+      return isMongo && !result.success ? { success: false } : result;
     }
   );
 

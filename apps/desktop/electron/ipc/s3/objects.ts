@@ -1,8 +1,9 @@
 import type { S3ConnectionQueries } from '@ownshell/core';
 import { S3Adapter } from '../../s3/s3-adapter';
 import { logger } from '../../logger';
+import { cryptoManager } from '../../security/crypto';
 import { safeHandle } from '../safe-ipc';
-import { getErrorMessage, getS3Adapter } from './helpers';
+import { getDecryptedConfig, getErrorMessage, getS3Adapter } from './helpers';
 import {
   idSchema,
   s3DeleteObjectsSchema,
@@ -12,20 +13,21 @@ import {
 } from './schemas';
 
 export function registerS3ObjectHandlers(s3Queries: S3ConnectionQueries): void {
-  safeHandle('s3:test-connection', s3TestConnectionSchema, async (_event, config) => {
+  safeHandle('s3:test-connection', s3TestConnectionSchema, async (_event, input) => {
+    if (!cryptoManager.isUnlocked()) return { success: false };
     try {
-      logger.info('IPC: s3:test-connection', { endpoint: config.endpoint });
-
-      const adapter = new S3Adapter(config);
+      const saved = 'connectionId' in input;
+      const config = saved ? await getDecryptedConfig(s3Queries, input.connectionId) : input;
+      if (!config || !cryptoManager.isUnlocked()) return { success: false };
+      const adapter = new S3Adapter(config, saved);
       try {
         return await adapter.testConnection();
       } finally {
         adapter.destroy();
       }
     } catch (error) {
-      const errorMsg = getErrorMessage(error);
-      logger.error('S3 test connection failed', { error: errorMsg });
-      return { success: false, error: errorMsg };
+      logger.error('S3 test connection failed', { error: getErrorMessage(error) });
+      return { success: false };
     }
   });
 

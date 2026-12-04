@@ -5,7 +5,7 @@
  * Uses the 'pg' library for database connections.
  */
 
-import { Pool, PoolClient, QueryResult as PgQueryResult } from 'pg';
+import { Pool, PoolClient, QueryConfig, QueryResult as PgQueryResult } from 'pg';
 import {
   BaseSQLAdapter,
   CreateDatabaseUserOptions,
@@ -329,7 +329,9 @@ export class PostgresAdapter extends BaseSQLAdapter {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN READ ONLY');
-      return await this.runQuery(client, sql);
+      // Extended protocol accepts exactly one statement, so `COMMIT; BEGIN READ WRITE; ...` fails
+      // instead of ending the read-only transaction. (@types/pg lacks queryMode.)
+      return await this.runQuery(client, { text: sql, queryMode: 'extended' } as QueryConfig);
     } finally {
       await client.query('ROLLBACK').catch(() => undefined);
       client.release();
@@ -338,13 +340,14 @@ export class PostgresAdapter extends BaseSQLAdapter {
 
   private async runQuery(
     target: Pool | PoolClient,
-    sql: string,
+    query: string | QueryConfig,
     params?: unknown[]
   ): Promise<QueryResult> {
     const startTime = Date.now();
+    const sql = typeof query === 'string' ? query : query.text;
 
     try {
-      const result: PgQueryResult = await target.query(sql, params);
+      const result: PgQueryResult = await target.query(query, params);
       const executionTime = Date.now() - startTime;
 
       return {

@@ -1,5 +1,8 @@
 import type { IpcRenderer, IpcRendererEvent } from 'electron';
 import type { VaultCounts } from '../backup/types';
+import type { HostKeyPromptRequest } from '../ssh/host-key-prompt';
+
+export type HostKeyPrompt = HostKeyPromptRequest & { requestId: string };
 
 export function createCryptoApi(ipcRenderer: IpcRenderer) {
   return {
@@ -50,6 +53,14 @@ export function createHostsApi(ipcRenderer: IpcRenderer) {
       ipcRenderer.invoke('db:hosts:update', id, update),
     delete: (id: string) => ipcRenderer.invoke('db:hosts:delete', id),
     resetHostKey: (id: string) => ipcRenderer.invoke('db:hosts:reset-host-key', id),
+    /** Unknown SSH host key waiting for the user's decision; answer with answerHostKeyPrompt. */
+    onHostKeyPrompt: (callback: (request: HostKeyPrompt) => void) => {
+      const subscription = (_event: IpcRendererEvent, request: HostKeyPrompt) => callback(request);
+      ipcRenderer.on('ssh:host-key:prompt', subscription);
+      return () => ipcRenderer.removeListener('ssh:host-key:prompt', subscription);
+    },
+    answerHostKeyPrompt: (requestId: string, trust: boolean) =>
+      ipcRenderer.invoke('ssh:host-key:answer', { requestId, trust }),
     /**
      * Validate jump host chain for circular references
      * @param hostId - The host being configured (null for new hosts)
@@ -127,12 +138,16 @@ export function createBackupApi(ipcRenderer: IpcRenderer) {
         success: boolean;
         filePath?: string;
         error?: string;
+        i18nKey?: string;
+        i18nParams?: Record<string, string | number>;
       }>,
     import: (password: string) =>
       ipcRenderer.invoke('system:backup:import', password) as Promise<{
         success: boolean;
         counts?: VaultCounts;
         error?: string;
+        i18nKey?: string;
+        i18nParams?: Record<string, string | number>;
       }>,
     preview: (password: string) =>
       ipcRenderer.invoke('system:backup:preview', password) as Promise<{

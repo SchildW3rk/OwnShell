@@ -25,7 +25,10 @@ import {
   S3CORSRule,
   S3ConnectionConfig,
 } from '@ownshell/core';
+import { Agent as HttpAgent } from 'node:http';
+import { Agent as HttpsAgent } from 'node:https';
 import { logger } from '../logger';
+import { assertS3Endpoint, s3Lookup } from './endpoint';
 
 /**
  * Check if endpoint is AWS S3
@@ -40,7 +43,9 @@ function isAWSEndpoint(endpoint: string): boolean {
 export class S3Adapter {
   private client: S3Client;
 
-  constructor(config: S3ConnectionConfig) {
+  constructor(config: S3ConnectionConfig, saved = false) {
+    const url = assertS3Endpoint(config.endpoint, saved);
+    const lookup = s3Lookup(saved, url.protocol === 'http:');
     // Auto-detect forcePathStyle for non-AWS endpoints (Hetzner, MinIO, etc.)
     const forcePathStyle = !isAWSEndpoint(config.endpoint);
 
@@ -58,6 +63,10 @@ export class S3Adapter {
         secretAccessKey: config.secretAccessKey,
       },
       forcePathStyle,
+      requestHandler: {
+        httpAgent: new HttpAgent({ lookup, keepAlive: true }),
+        httpsAgent: new HttpsAgent({ lookup, keepAlive: true }),
+      },
     });
 
     logger.info('S3 Adapter created', {
@@ -81,7 +90,7 @@ export class S3Adapter {
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error);
       logger.error('S3: Connection test failed', { error: errorMsg });
-      return { success: false, error: errorMsg };
+      return { success: false };
     }
   }
 
@@ -347,7 +356,7 @@ class S3ClientCache {
     }
 
     logger.debug('S3 Cache: Creating new client', { connectionId });
-    const adapter = new S3Adapter(config);
+    const adapter = new S3Adapter(config, true);
     this.cache.set(connectionId, { adapter, lastUsed: Date.now() });
 
     // Cleanup old entries

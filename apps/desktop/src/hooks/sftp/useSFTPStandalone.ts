@@ -47,18 +47,7 @@ export function useSFTPConnect() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (params: {
-      hostId: string;
-      hostname: string;
-      port: number;
-      username: string;
-      authType: 'password' | 'key';
-      passwordEncrypted?: string;
-      privateKeyEncrypted?: string;
-      passphraseEncrypted?: string;
-      jumpHostId?: string | null;
-      hostLabel?: string;
-    }) => {
+    mutationFn: async (params: { hostId: string }) => {
       const result = await window.electronAPI.sftpStandalone.connect(params);
       if (!result.success) {
         throw new Error(result.error?.message || 'Failed to connect');

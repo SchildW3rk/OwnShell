@@ -533,7 +533,14 @@
     "deleteConfirm": "Are you sure you want to delete \"{{name}}\"? This action cannot be undone.",
     "hostKey": "Host key",
     "resetHostKey": "Reset host key",
-    "resetHostKeyHelp": "Stored on first connect. Reset only if you know the server key changed; the next connection will trust the new key.",
+    "resetHostKeyHelp": "Stored when you confirmed it on the first connection. Reset only if you know the server key changed; the next connection shows the new fingerprint for you to confirm.",
+    "hostKeyPrompt": {
+      "title": "Verify host key",
+      "unknown": "OwnShell has no host key on record for {{label}} ({{address}}). This is normal on the first connection, after the host key was reset or after the address changed.",
+      "fingerprint": "Fingerprint",
+      "compare": "Compare it with the server's key (for example run ssh-keygen -lf on the server's host key file) before you trust it. Nothing has been sent to the server yet.",
+      "trust": "Trust and connect"
+    },
     "deleteFailed": "Failed to delete host",
     "connectionSFTPOnly": "SFTP Only",
     "connectionSSH": "SSH + SFTP",
@@ -570,6 +577,7 @@
     "test": "Test Connection",
     "testing": "Testing...",
     "testSuccess": "Connected! Found {{count}} bucket(s)",
+    "saveHttpBeforeTesting": "Save this HTTP endpoint before testing it.",
     "testFailed": "Connection failed",
     "fillRequired": "Please fill in all required fields",
     "create": "Create Connection",
@@ -1074,7 +1082,7 @@
     "openShellInstallCommandCopyFailed": "Install command could not be copied",
     "openShellNoInstallCommand": "There is no install hint for this tool yet. Install it through your package manager and restart OwnShell afterwards.",
     "readOnlyConnection": "Read-only connection",
-    "readOnlyConnectionDescription": "Blocks write actions in OwnShell. Use a real database read-only user for hard enforcement.",
+    "readOnlyConnectionDescription": "Runs queries in a read-only transaction and blocks write actions in OwnShell. A database user with read-only permissions is the strongest protection.",
     "readOnlyBadge": "Read-only",
     "readOnlyBlocked": "Read-only connections block write actions",
     "readOnlyQueryHint": "Write queries are blocked",
@@ -1313,6 +1321,7 @@
     },
     "importTooLarge": "The import file is too large (max. {{fileMb}} MB file, {{sqlMb}} MB SQL).",
     "importStatementRejected": "Import rejected: {{statement}} statements are not allowed in a SQL import.",
+    "importClientCommandRejected": "Import rejected: line {{line}} contains a client command (such as \\! or system) or another construct that is not allowed in an imported dump. Nothing was imported.",
     "connectionErrors": {
       "MYSQL_TLS_IP_HOST": "MySQL certificate verification needs the server host name, not an IP address. Enter the name from the certificate, or choose \"Require, don't verify\".",
       "CONNECTION_REFUSED": "Connection refused. Check that the database server is running and reachable.",
@@ -1331,7 +1340,8 @@
     "savedTo": "Backup saved to: {{path}}",
     "exportFailed": "Export failed",
     "importFailed": "Import failed",
-    "importWarning": "WARNING: This will replace ALL your current data!\n\nContinue?",
+    "tooLarge": "Backup is too large (limit: {{fileMb}} MB file, {{dataMb}} MB data)",
+    "importWarning":"WARNING: This will replace ALL your current data!\n\nContinue?",
     "importSuccess": "Imported: {{hosts}} hosts, {{keys}} keys, {{tunnels}} tunnels, {{snippets}} snippets, {{s3Connections}} S3 connections, {{vaultCredentials}} credentials, {{vaultEnvironments}} environments, {{dbConnections}} database connections, {{projects}} projects, {{apiCollections}} API collections, {{apiRequests}} API requests"
   },
   "vault": {
@@ -1412,6 +1422,13 @@
     }
   },
   "api": {
+    "confirmAuthDestination": {
+      "message": "Allow this destination to use saved API authentication?",
+      "messageForFolder": "Allow requests in this folder to use the saved API authentication?",
+      "cancel": "Cancel",
+      "allow": "Allow",
+      "cancelled": "Saved API authentication was not approved."
+    },
     "collections": "Collections",
     "newRequest": "New Request",
     "newFolder": "New Folder",
@@ -1592,6 +1609,7 @@
       "changeFailed": "Could not save changes: {{error}}",
       "MISSING_VARIABLES": "Unknown variables: {{detail}}. Searched: {{scopes}}. Define them in one of these scopes.",
       "VAULT_LOCKED": "OwnShell is locked, so secret variables cannot be resolved ({{detail}}). Unlock and send again.",
+      "AUTH_DESTINATION_CHANGED": "Saved credentials require the saved destination. Re-enter the credentials to change it.",
       "INVALID_URL": "The URL is invalid. Use a full http:// or https:// URL.",
       "FILE_ERROR": "The file {{detail}} cannot be read. Select it again.",
       "BODY_TOO_LARGE": "The request body exceeds the 50 MB limit.",
@@ -1649,10 +1667,10 @@
       },
       "copyMenu": "Copy as curl",
       "copyPlaceholders": "Copy as curl (variables as placeholders)",
-      "copyResolved": "Copy as curl (variables resolved)",
+      "copyResolved": "Copy as curl (public variables resolved)",
       "resolvedWarning": "The command will contain the decrypted values of your environment variables, including secrets such as tokens and passwords. Anything that can read your clipboard can read them.",
       "copyAnyway": "Copy with secrets",
-      "copiedResolved": "curl command with resolved variables copied",
+      "copiedResolved": "curl command with public variables resolved copied",
       "copyFailed": "Could not copy: {{error}}",
       "copiedPlaceholders": "curl command copied. Auth secrets are replaced by placeholders; the body is copied as is.",
       "placeholdersHint": "Variables and auth secrets (tokens, passwords, API keys, credential headers) become placeholders. Bodies are exported as is."

@@ -105,10 +105,12 @@ The export never contains passwords, keys or notes. On your phone, create a key 
 
 ## Host key verification
 
-- **Built-in SSH connections** (Files, Tunnels, Docker, Database tabs, jump hosts, the built-in terminal) use **trust on first use**: the first connection stores the server's SHA256 host key fingerprint for that host. Every later connection must present the same key. If it changes, OwnShell refuses to connect and shows both fingerprints.
-- If the server key changed on purpose (reinstall, new server), open the host's edit form, check the stored fingerprint and click **Reset host key**. The next connection trusts the new key. Changing a host's address or port clears the stored key automatically.
+- **Built-in SSH connections** (Files, Tunnels, Docker, Database tabs, jump hosts, the built-in terminal): on the first connection OwnShell shows the server's SHA256 host key fingerprint and waits for you to confirm it, like OpenSSH's prompt. Nothing, not even your password or key, is sent before you click **Trust and connect**; **Cancel** closes the connection. The confirmed fingerprint is stored for that host, and every later connection must present the same key. If it changes, OwnShell refuses to connect and shows both fingerprints.
+- If the server key changed on purpose (reinstall, new server), open the host's edit form, check the stored fingerprint and click **Reset host key**. The next connection shows the new fingerprint for you to confirm. Changing a host's address or port clears the stored key, so the next connection asks again.
 - Jump hosts are verified the same way, each against its own stored key.
-- The **native OpenSSH terminal** uses OpenSSH's own `~/.ssh/known_hosts` and prompts, independent of the key stored in OwnShell.
+- A connection that starts while the OwnShell window is hidden cannot ask, so an unknown key is refused. Open the window and connect again.
+- The **native OpenSSH terminal** uses the key stored in OwnShell when there is one: `ssh` then accepts only that key, whatever `~/.ssh/known_hosts` or `~/.ssh/config` say. Without a stored key, OpenSSH asks as usual. `ProxyJump` hops from your `~/.ssh/config` are checked by OpenSSH against `~/.ssh/known_hosts`.
+- OwnShell does not use outdated SSH algorithms (SHA-1 key exchange, `ssh-rsa` and `ssh-dss` host keys, CBC ciphers). RSA host keys work through `rsa-sha2-256`/`rsa-sha2-512`. A server that offers nothing newer gets a clear error; update its SSH configuration.
 
 ## Jump hosts
 

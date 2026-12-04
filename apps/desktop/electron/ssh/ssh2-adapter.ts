@@ -6,6 +6,7 @@
  * focused modules so this class only owns connection lifecycle.
  */
 
+import type { Duplex } from 'stream';
 import { Client } from 'ssh2';
 import {
   ISSHClient,
@@ -162,9 +163,10 @@ export class SSH2Adapter implements ISSHClient {
     command: string,
     localPath: string,
     onProgress?: (bytesRead: number) => void,
-    stdinPrefix?: string
+    stdinPrefix?: string,
+    transforms?: Duplex[]
   ): Promise<{ exitCode: number; stdout: string; stderr: string }> {
-    return execFromFile(this.client, this.connected, command, localPath, onProgress, stdinPrefix);
+    return execFromFile(this.client, this.connected, command, localPath, onProgress, stdinPrefix, transforms);
   }
 
   async shell(options?: ShellOptions): Promise<ISSHShell> {

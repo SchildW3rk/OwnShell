@@ -172,7 +172,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
         setBackupPassword('');
         setBackupPasswordConfirm('');
       } else {
-        setBackupError(result.error || t('backup.exportFailed'));
+        setBackupError(
+          result.i18nKey ? t(result.i18nKey, result.i18nParams) : result.error || t('backup.exportFailed')
+        );
       }
     } catch (err) {
       setBackupError(err instanceof Error ? err.message : t('backup.exportFailed'));
@@ -207,7 +209,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
         setBackupMode('none');
         setBackupPassword('');
       } else {
-        setBackupError(result.error || t('backup.importFailed'));
+        setBackupError(
+          result.i18nKey ? t(result.i18nKey, result.i18nParams) : result.error || t('backup.importFailed')
+        );
       }
     } catch (err) {
       setBackupError(err instanceof Error ? err.message : t('backup.importFailed'));

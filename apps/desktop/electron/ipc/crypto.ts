@@ -14,6 +14,13 @@ import { AutoLockManager } from '../security/auto-lock';
 import { logger } from '../logger';
 import { safeHandle, safeHandleArgs } from './safe-ipc';
 import { encryptLegacyAuthSecrets } from './api-client/oauth';
+import { cancelOAuthRequests } from '../http/oauth';
+import { s3ClientCache } from '../s3/s3-adapter';
+
+function clearCredentialCaches(): void {
+  cancelOAuthRequests();
+  s3ClientCache.clear();
+}
 
 let autoLockManager: AutoLockManager | null = null;
 
@@ -102,6 +109,7 @@ export function setupCryptoHandlers(mainWindow: BrowserWindow, db: Kysely<Databa
         const result = await cryptoManager.resetWithRecoveryKey(recoveryKey, newPassword);
 
         if (result.success) {
+          clearCredentialCaches();
           logger.info('Password reset successful');
         }
 
@@ -125,8 +133,9 @@ export function setupCryptoHandlers(mainWindow: BrowserWindow, db: Kysely<Databa
       if (success) {
         // Start auto-lock timer
         startAutoLock(mainWindow);
-        // Encrypt API auth secrets saved in plaintext by older versions; needs the unlocked key.
-        void encryptLegacyAuthSecrets(db).catch((error) =>
+        // Encrypt API auth secrets saved in plaintext by older versions; needs the unlocked key, so
+        // this is the earliest point. Awaited: done before the app is usable or can quit again.
+        await encryptLegacyAuthSecrets(db).catch((error) =>
           logger.warn('Could not encrypt legacy API auth secrets', error)
         );
 
@@ -154,6 +163,7 @@ export function setupCryptoHandlers(mainWindow: BrowserWindow, db: Kysely<Databa
 
       // Wipe master key from memory
       cryptoManager.lock();
+      clearCredentialCaches();
 
       logger.info('App locked successfully');
 
@@ -240,6 +250,7 @@ function startAutoLock(mainWindow: BrowserWindow) {
     () => {
       // On lock callback
       cryptoManager.lock();
+      clearCredentialCaches();
     },
     autoLockMinutes
   );
