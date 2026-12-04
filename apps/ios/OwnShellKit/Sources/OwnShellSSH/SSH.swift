@@ -1,0 +1,120 @@
+import Citadel
+import Crypto
+import Foundation
+import NIOCore
+import NIOSSH
+
+/// A server to log in to, built by the app from a team host item.
+public struct SSHTarget: Sendable {
+    public enum Auth: Sendable {
+        case password(String)
+        /// OpenSSH private key ("-----BEGIN OPENSSH PRIVATE KEY-----"), Ed25519 or RSA.
+        case key(privateKey: String, passphrase: String?)
+    }
+
+    public var host: String
+    public var port: Int
+    public var username: String
+    public var auth: Auth
+
+    public init(host: String, port: Int, username: String, auth: Auth) {
+        self.host = host
+        self.port = port
+        self.username = username
+        self.auth = auth
+    }
+}
+
+public enum SSHFailure: Error, Equatable {
+    /// The server shows a different host key than the one stored at the first connection.
+    case hostKeyChanged(expected: String, seen: String)
+    /// Not an OpenSSH Ed25519 or RSA key, or the passphrase is wrong.
+    case unsupportedKey
+    /// The server refused the user name, password or key.
+    case loginFailed
+}
+
+public struct SSHConnection {
+    public let client: SSHClient
+    /// Host key fingerprint to store for the next connection ("SHA256:…", as OpenSSH shows it).
+    public let hostKey: String
+}
+
+public enum SSH {
+    /// OpenSSH-style fingerprint of the host key, the same as the desktop app stores.
+    public static func fingerprint(_ key: NIOSSHPublicKey) -> String {
+        let blob = String(openSSHPublicKey: key).split(separator: " ")[1]
+        let digest = SHA256.hash(data: Data(base64Encoded: String(blob)) ?? Data())
+        return "SHA256:" + Data(digest).base64EncodedString().replacingOccurrences(of: "=", with: "")
+    }
+
+    /// Connects and logs in. Trust on first use: with `knownHostKey` nil any key is accepted and
+    /// returned for the caller to store; otherwise a different key fails before credentials are sent.
+    public static func connect(_ target: SSHTarget, knownHostKey: String?) async throws -> SSHConnection {
+        let check = HostKeyCheck(expected: knownHostKey)
+        do {
+            let client = try await SSHClient.connect(
+                host: target.host, port: target.port,
+                authenticationMethod: try authentication(target),
+                hostKeyValidator: .custom(check),
+                reconnect: .never,
+                connectTimeout: .seconds(15)
+            )
+            guard let seen = check.seen else { throw SSHFailure.unsupportedKey }
+            return SSHConnection(client: client, hostKey: seen)
+        } catch {
+            if let expected = knownHostKey, let seen = check.seen, seen != expected {
+                throw SSHFailure.hostKeyChanged(expected: expected, seen: seen)
+            }
+            if error is SSHClientError { throw SSHFailure.loginFailed }
+            throw error
+        }
+    }
+
+    static func authentication(_ target: SSHTarget) throws -> SSHAuthenticationMethod {
+        switch target.auth {
+        case .password(let password):
+            return .passwordBased(username: target.username, password: password)
+        case .key(let pem, let passphrase):
+            let decryptionKey = passphrase.flatMap { $0.isEmpty ? nil : Data($0.utf8) }
+            do {
+                switch try SSHKeyDetection.detectPrivateKeyType(from: pem) {
+                case .ed25519:
+                    return .ed25519(username: target.username, privateKey: try Curve25519.Signing.PrivateKey(sshEd25519: pem, decryptionKey: decryptionKey))
+                case .rsa:
+                    return .rsa(username: target.username, privateKey: try Insecure.RSA.PrivateKey(sshRsa: pem, decryptionKey: decryptionKey))
+                default:
+                    throw SSHFailure.unsupportedKey
+                }
+            } catch {
+                throw SSHFailure.unsupportedKey
+            }
+        }
+    }
+
+    /// Runs one command without a terminal and returns its output (stdout and stderr merged).
+    public static func run(_ client: SSHClient, _ command: String, maxBytes: Int = 4_000_000) async throws -> String {
+        let buffer = try await client.executeCommand(command, maxResponseSize: maxBytes, mergeStreams: true)
+        return String(buffer: buffer)
+    }
+}
+
+/// Records the key the server presents and refuses one that differs from the stored key.
+final class HostKeyCheck: NIOSSHClientServerAuthenticationDelegate, @unchecked Sendable {
+    let expected: String?
+    private let lock = NSLock()
+    private var _seen: String?
+    var seen: String? { lock.withLock { _seen } }
+
+    init(expected: String?) { self.expected = expected }
+
+    func validateHostKey(hostKey: NIOSSHPublicKey, validationCompletePromise: EventLoopPromise<Void>) {
+        let fingerprint = SSH.fingerprint(hostKey)
+        lock.withLock { _seen = fingerprint }
+        if let expected, expected != fingerprint {
+            validationCompletePromise.fail(SSHFailure.hostKeyChanged(expected: expected, seen: fingerprint))
+        } else {
+            validationCompletePromise.succeed(())
+        }
+    }
+}

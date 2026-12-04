@@ -10,14 +10,16 @@
 //   node scripts/team-server-e2e.cjs check   <profile>                      sync and print state
 //   node scripts/team-server-e2e.cjs recovery <profile>                     create a recovery code, print RECOVERY
 //   node scripts/team-server-e2e.cjs restore <profile> <recoveryCode>       new Mac takes over the team with the code
+//   node scripts/team-server-e2e.cjs sshd    <profile> <keyDir>             share the test sshd of the iOS tests
+//                                                                            (apps/ios/OwnShellKit/Tests/ssh-server.sh)
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const cap = require('./screenshots/capture.cjs');
 
 const [mode, profile, arg1, arg2] = process.argv.slice(2);
-if (!['owner', 'join', 'approve', 'remove', 'check', 'recovery', 'restore'].includes(mode) || !profile) {
-  console.error('usage: team-server-e2e.cjs owner|join|approve|remove|check|recovery|restore <profile> [...]');
+if (!['owner', 'join', 'approve', 'remove', 'check', 'recovery', 'restore', 'sshd'].includes(mode) || !profile) {
+  console.error('usage: team-server-e2e.cjs owner|join|approve|remove|check|recovery|restore|sshd <profile> [...]');
   process.exit(2);
 }
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -110,6 +112,26 @@ async function state(page) {
       });
       await page.getByRole('button', { name: 'Sync now' }).click();
       await page.getByText(/you may not make this change/).first().waitFor();
+    } else if (mode === 'sshd') {
+      const privateKey = fs.readFileSync(path.join(arg1, 'id_ed25519'), 'utf8');
+      const publicKey = fs.readFileSync(path.join(arg1, 'id_ed25519.pub'), 'utf8').trim();
+      await page.evaluate(async ({ privateKey, publicKey }) => {
+        const api = window.electronAPI;
+        const key = (await api.keys.getAll()).find((k) => k.label === 'sshd-test-key') ??
+          (await api.keys.create({ label: 'sshd-test-key', type: 'ed25519', private_key: privateKey, public_key: publicKey, passphrase: 'key-pass' }));
+        const hosts = (await api.hosts.getAll()).map((h) => h.label);
+        const base = { hostname: '127.0.0.1', port: 2222, username: 'tester', jump_host_id: null };
+        if (!hosts.includes('sshd-password')) await api.hosts.create({ ...base, label: 'sshd-password', auth_type: 'password', password: 'test-password', key_id: null });
+        if (!hosts.includes('sshd-key')) await api.hosts.create({ ...base, label: 'sshd-key', auth_type: 'key', key_id: key.id });
+      }, { privateKey, publicKey });
+      await page.getByRole('button', { name: 'Choose shared items' }).click();
+      for (const label of ['sshd-test-key', 'sshd-password', 'sshd-key']) {
+        await page.getByRole('checkbox', { name: label }).check();
+        await wait(400);
+      }
+      await page.getByRole('button', { name: 'Done' }).click();
+      await page.getByRole('button', { name: 'Sync now' }).click();
+      await page.getByText(/Team synced/).first().waitFor();
     } else if (mode === 'recovery') {
       if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
       await page.getByRole('button', { name: 'Members' }).click();

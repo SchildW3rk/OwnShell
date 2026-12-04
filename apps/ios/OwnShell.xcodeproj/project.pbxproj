@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		FB7C4EE5E7CEDBF4A81E7C57 /* OwnShellKit in Frameworks */ = {isa = PBXBuildFile; productRef = F5DAA728789A8560ED414455 /* OwnShellKit */; };
+		3454F620A706EC47BACBCDC8 /* OwnShellSSH in Frameworks */ = {isa = PBXBuildFile; productRef = 8CDC743B84CE8ED777B91D63 /* OwnShellSSH */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -36,6 +37,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				FB7C4EE5E7CEDBF4A81E7C57 /* OwnShellKit in Frameworks */,
+				3454F620A706EC47BACBCDC8 /* OwnShellSSH in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -88,6 +90,7 @@
 			name = OwnShell;
 			packageProductDependencies = (
 				F5DAA728789A8560ED414455 /* OwnShellKit */,
+				8CDC743B84CE8ED777B91D63 /* OwnShellSSH */,
 			);
 			productName = OwnShell;
 			productReference = 99006388588CE7D539A04F10 /* OwnShell.app */;
@@ -375,6 +378,10 @@
 		F5DAA728789A8560ED414455 /* OwnShellKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OwnShellKit;
+		};
+		8CDC743B84CE8ED777B91D63 /* OwnShellSSH */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OwnShellSSH;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

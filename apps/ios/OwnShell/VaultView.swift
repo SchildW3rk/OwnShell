@@ -122,6 +122,11 @@ struct ItemDetailView: View {
             ForEach(rows.filter { !item.field($0.field).isEmpty }, id: \.field) { row in
                 FieldRow(label: row.label, value: item.field(row.field), secret: row.secret, mono: row.mono)
             }
+            if item.kind == "host" && item.field("connection_type") != "sftp_only" {
+                Section {
+                    NavigationLink { TerminalScreen(item: item) } label: { Label("detail.connect", systemImage: "terminal") }
+                }
+            }
             if item.kind == "host" && item.field("auth_type") == "key" {
                 Section { Text("detail.usesKey").font(.footnote).foregroundStyle(.secondary) }
             }

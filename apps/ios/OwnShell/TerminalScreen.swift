@@ -1,0 +1,171 @@
+import OwnShellKit
+import OwnShellSSH
+import SwiftUI
+
+/// Host keys seen at the first login, per team host and address (trust on first use, like the
+/// desktop app). Not secret, but kept in the app's protected container.
+enum HostKeys {
+    private static var url: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("host-keys.json")
+    }
+
+    private static func all() -> [String: String] {
+        (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
+    }
+
+    static func id(_ item: TeamProtocol.Item) -> String { "\(item.id)@\(item.field("hostname")):\(item.field("port"))" }
+    static func get(_ id: String) -> String? { all()[id] }
+
+    static func set(_ id: String, _ fingerprint: String?) {
+        var keys = all()
+        keys[id] = fingerprint
+        guard let data = try? JSONEncoder().encode(keys) else { return }
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: url, options: [.atomic, .completeFileProtection])
+    }
+
+    static func clear() { try? FileManager.default.removeItem(at: url) }
+}
+
+extension TeamProtocol.Item {
+    /// Login data for a team host; nil with a reason when the phone cannot connect to it yet.
+    func sshTarget(items: [TeamProtocol.Item]) -> Result<SSHTarget, TerminalProblem> {
+        if case .string = fields["jump_host_id"] { return .failure(.jumpHost) }
+        let auth: SSHTarget.Auth
+        if field("auth_type") == "key" {
+            guard let key = items.first(where: { $0.kind == "key" && $0.id == field("key_id") }) else { return .failure(.missingKey) }
+            auth = .key(privateKey: key.field("private_key"), passphrase: key.field("passphrase"))
+        } else {
+            auth = .password(field("password"))
+        }
+        return .success(SSHTarget(host: field("hostname"), port: Int(field("port")) ?? 22, username: field("username"), auth: auth))
+    }
+}
+
+enum TerminalProblem: Error {
+    case jumpHost, missingKey
+    var message: LocalizedStringResource {
+        switch self {
+        case .jumpHost: "terminal.jumpHost"
+        case .missingKey: "terminal.missingKey"
+        }
+    }
+}
+
+struct TerminalScreen: View {
+    @Environment(AppModel.self) private var model
+    let item: TeamProtocol.Item
+    @State private var session = TerminalSession()
+    @State private var confirmNewKey = false
+
+    private var snippets: [TeamProtocol.Item] {
+        (model.snapshot?.items ?? []).filter { $0.kind == "snippet" }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
+    var body: some View {
+        TerminalRepresentable(session: session)
+            .ignoresSafeArea(.container, edges: .bottom)
+            .overlay { overlay }
+            .navigationTitle(session.title.isEmpty ? item.title : session.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if !snippets.isEmpty && session.state == .connected {
+                        Menu {
+                            ForEach(snippets) { snippet in
+                                Button(snippet.title) { session.type(snippet.field("command")) }
+                            }
+                        } label: { Image(systemName: "chevron.left.forwardslash.chevron.right") }
+                            .accessibilityLabel(Text("terminal.snippets"))
+                    }
+                    if session.state != .connected && session.state != .connecting {
+                        Button { connect() } label: { Image(systemName: "arrow.clockwise") }
+                            .accessibilityLabel(Text("terminal.reconnect"))
+                    }
+                }
+            }
+            .onAppear { connect() }
+            .onDisappear { session.stop() }
+            .confirmationDialog("terminal.trustTitle", isPresented: $confirmNewKey, titleVisibility: .visible) {
+                Button("terminal.trustNewKey", role: .destructive) {
+                    HostKeys.set(HostKeys.id(item), nil)
+                    connect()
+                }
+            } message: {
+                Text("terminal.trustMessage")
+            }
+    }
+
+    @ViewBuilder private var overlay: some View {
+        switch session.state {
+        case .connecting:
+            ProgressView("terminal.connecting").padding().background(.regularMaterial, in: .rect(cornerRadius: 12))
+        case .connected:
+            EmptyView()
+        case .closed:
+            ContentUnavailableView {
+                Label("terminal.closed", systemImage: "powerplug")
+            } actions: {
+                Button("terminal.reconnect") { connect() }.buttonStyle(.borderedProminent)
+            }
+            .background(.regularMaterial)
+        case .failed:
+            failure.background(.regularMaterial)
+        }
+    }
+
+    @ViewBuilder private var failure: some View {
+        if case SSHFailure.hostKeyChanged(let expected, let seen)? = session.error {
+            ContentUnavailableView {
+                Label("terminal.hostKeyChanged", systemImage: "exclamationmark.shield")
+            } description: {
+                Text("terminal.hostKeyChangedHint \(expected) \(seen)").font(.footnote.monospaced())
+            } actions: {
+                Button("terminal.trustNewKey", role: .destructive) { confirmNewKey = true }
+            }
+        } else if let problem = session.error as? TerminalProblem {
+            ContentUnavailableView("terminal.failed", systemImage: "exclamationmark.triangle", description: Text(problem.message))
+        } else {
+            ContentUnavailableView {
+                Label("terminal.failed", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(describe(session.error))
+            } actions: {
+                Button("terminal.reconnect") { connect() }.buttonStyle(.borderedProminent)
+            }
+        }
+    }
+
+    private func describe(_ error: Error?) -> LocalizedStringResource {
+        switch error {
+        case SSHFailure.unsupportedKey?: "terminal.badKey"
+        case SSHFailure.loginFailed?: "terminal.loginFailed"
+        default: "terminal.unreachable \(item.field("hostname"))"
+        }
+    }
+
+    private func connect() {
+        let id = HostKeys.id(item)
+        switch item.sshTarget(items: model.snapshot?.items ?? []) {
+        case .success(let target):
+            session.start(target, knownHostKey: HostKeys.get(id)) { HostKeys.set(id, $0) }
+        case .failure(let problem):
+            session.fail(problem)
+        }
+    }
+}
+
+private struct TerminalRepresentable: UIViewRepresentable {
+    let session: TerminalSession
+
+    func makeUIView(context: Context) -> UIView {
+        let view = session.view
+        view.backgroundColor = .systemBackground
+        view.nativeBackgroundColor = .systemBackground
+        view.nativeForegroundColor = .label
+        DispatchQueue.main.async { _ = view.becomeFirstResponder() }
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {}
+}

@@ -43,5 +43,6 @@ enum Store {
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service]
         SecItemDelete(query as CFDictionary)
         try? FileManager.default.removeItem(at: cacheURL)
+        HostKeys.clear()
     }
 }
