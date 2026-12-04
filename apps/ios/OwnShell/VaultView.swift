@@ -122,9 +122,15 @@ struct ItemDetailView: View {
             ForEach(rows.filter { !item.field($0.field).isEmpty }, id: \.field) { row in
                 FieldRow(label: row.label, value: item.field(row.field), secret: row.secret, mono: row.mono)
             }
-            if item.kind == "host" && item.field("connection_type") != "sftp_only" {
+            if item.kind == "host" {
                 Section {
-                    NavigationLink { TerminalScreen(item: item) } label: { Label("detail.connect", systemImage: "terminal") }
+                    if item.field("connection_type") != "sftp_only" {
+                        NavigationLink { TerminalScreen(item: item) } label: { Label("detail.connect", systemImage: "terminal") }
+                    }
+                    NavigationLink { FilesScreen(item: item) } label: { Label("detail.files", systemImage: "folder") }
+                    if item.field("connection_type") != "sftp_only" {
+                        NavigationLink { DockerScreen(item: item) } label: { Label("detail.docker", systemImage: "shippingbox") }
+                    }
                 }
             }
             if item.kind == "host" && item.field("auth_type") == "key" {

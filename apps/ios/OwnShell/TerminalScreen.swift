@@ -52,11 +52,85 @@ enum TerminalProblem: Error {
     }
 }
 
+/// Opens an SSH connection to a team host; stores the host key at the first login.
+enum HostConnection {
+    static func open(_ item: TeamProtocol.Item, items: [TeamProtocol.Item]) async throws -> SSHConnection {
+        let target = try item.sshTarget(items: items).get()
+        let id = HostKeys.id(item)
+        let known = HostKeys.get(id)
+        let connection = try await SSH.connect(target, knownHostKey: known)
+        if known == nil { HostKeys.set(id, connection.hostKey) }
+        return connection
+    }
+}
+
+/// Keeps a connection open while its screen is on the navigation stack (also while subfolders or
+/// logs are pushed on top) and closes it when the screen is gone.
+@Observable
+final class OpenConnection<Value> {
+    var value: Value?
+    @ObservationIgnored private let close: (Value) async -> Void
+    init(close: @escaping (Value) async -> Void) { self.close = close }
+    deinit {
+        guard let value else { return }
+        let close = self.close
+        Task { await close(value) }
+    }
+}
+
+/// Why a connection failed, with "trust the new key" for a changed host key.
+struct ConnectionErrorView: View {
+    let error: Error?
+    let item: TeamProtocol.Item
+    let retry: () -> Void
+    @State private var confirmNewKey = false
+
+    var body: some View {
+        Group {
+            if case SSHFailure.hostKeyChanged(let expected, let seen)? = error {
+                ContentUnavailableView {
+                    Label("terminal.hostKeyChanged", systemImage: "exclamationmark.shield")
+                } description: {
+                    Text("terminal.hostKeyChangedHint \(expected) \(seen)").font(.footnote.monospaced())
+                } actions: {
+                    Button("terminal.trustNewKey", role: .destructive) { confirmNewKey = true }
+                }
+            } else if let problem = error as? TerminalProblem {
+                ContentUnavailableView("terminal.failed", systemImage: "exclamationmark.triangle", description: Text(problem.message))
+            } else {
+                ContentUnavailableView {
+                    Label("terminal.failed", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(message)
+                } actions: {
+                    Button("terminal.reconnect", action: retry).buttonStyle(.borderedProminent)
+                }
+            }
+        }
+        .confirmationDialog("terminal.trustTitle", isPresented: $confirmNewKey, titleVisibility: .visible) {
+            Button("terminal.trustNewKey", role: .destructive) {
+                HostKeys.set(HostKeys.id(item), nil)
+                retry()
+            }
+        } message: {
+            Text("terminal.trustMessage")
+        }
+    }
+
+    private var message: LocalizedStringResource {
+        switch error {
+        case SSHFailure.unsupportedKey?: "terminal.badKey"
+        case SSHFailure.loginFailed?: "terminal.loginFailed"
+        case DockerFailure.unavailable(let output)?: "docker.unavailable \(output)"
+        default: "terminal.unreachable \(item.field("hostname"))"
+        }
+    }
+}
+
 struct TerminalScreen: View {
     @Environment(AppModel.self) private var model
     let item: TeamProtocol.Item
     @State private var session = TerminalSession()
-    @State private var confirmNewKey = false
 
     private var snippets: [TeamProtocol.Item] {
         (model.snapshot?.items ?? []).filter { $0.kind == "snippet" }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
@@ -84,16 +158,11 @@ struct TerminalScreen: View {
                     }
                 }
             }
+            .onChange(of: session.state) { _, state in
+                if state != .connected && state != .connecting { session.view.resignFirstResponder() }
+            }
             .onAppear { connect() }
             .onDisappear { session.stop() }
-            .confirmationDialog("terminal.trustTitle", isPresented: $confirmNewKey, titleVisibility: .visible) {
-                Button("terminal.trustNewKey", role: .destructive) {
-                    HostKeys.set(HostKeys.id(item), nil)
-                    connect()
-                }
-            } message: {
-                Text("terminal.trustMessage")
-            }
     }
 
     @ViewBuilder private var overlay: some View {
@@ -110,37 +179,7 @@ struct TerminalScreen: View {
             }
             .background(.regularMaterial)
         case .failed:
-            failure.background(.regularMaterial)
-        }
-    }
-
-    @ViewBuilder private var failure: some View {
-        if case SSHFailure.hostKeyChanged(let expected, let seen)? = session.error {
-            ContentUnavailableView {
-                Label("terminal.hostKeyChanged", systemImage: "exclamationmark.shield")
-            } description: {
-                Text("terminal.hostKeyChangedHint \(expected) \(seen)").font(.footnote.monospaced())
-            } actions: {
-                Button("terminal.trustNewKey", role: .destructive) { confirmNewKey = true }
-            }
-        } else if let problem = session.error as? TerminalProblem {
-            ContentUnavailableView("terminal.failed", systemImage: "exclamationmark.triangle", description: Text(problem.message))
-        } else {
-            ContentUnavailableView {
-                Label("terminal.failed", systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(describe(session.error))
-            } actions: {
-                Button("terminal.reconnect") { connect() }.buttonStyle(.borderedProminent)
-            }
-        }
-    }
-
-    private func describe(_ error: Error?) -> LocalizedStringResource {
-        switch error {
-        case SSHFailure.unsupportedKey?: "terminal.badKey"
-        case SSHFailure.loginFailed?: "terminal.loginFailed"
-        default: "terminal.unreachable \(item.field("hostname"))"
+            ConnectionErrorView(error: session.error, item: item, retry: connect).background(.regularMaterial)
         }
     }
 

@@ -61,6 +61,59 @@ final class JoinTeamUITests: XCTestCase {
         }
     }
 
+    /// After the test sshd was recreated (new host key).
+    func test4HostKeyAndFiles() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest-unlocked"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["sshd-password"].waitForExistence(timeout: 30))
+        app.staticTexts["sshd-password"].tap()
+
+        // The stored host key no longer matches: refused until the person trusts the new one.
+        app.buttons["Open terminal"].tap()
+        XCTAssertTrue(app.staticTexts["Host key changed"].waitForExistence(timeout: 20))
+        shot(app, "7-hostkey-changed")
+        app.buttons["Trust new key"].firstMatch.tap()
+        let confirm = app.sheets.buttons["Trust new key"].exists ? app.sheets.buttons["Trust new key"] : app.buttons.matching(identifier: "Trust new key").element(boundBy: 1)
+        confirm.tap()
+        XCTAssertTrue(app.staticTexts["Connecting…"].waitForNonExistence(timeout: 20))
+        app.typeText("echo 'hello from the iPhone' > notes.txt; mkdir -p projects\n")
+        sleep(1)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        app.buttons["Files"].tap()
+        XCTAssertTrue(app.staticTexts["notes.txt"].waitForExistence(timeout: 20))
+        shot(app, "8-files")
+        app.staticTexts["notes.txt"].tap()
+        let editor = app.textViews["fileText"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        editor.tap()
+        editor.typeText("edited on the iPhone\n")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.buttons["Saved"].waitForExistence(timeout: 10))
+        shot(app, "9-editor")
+    }
+
+    /// Docker on the test sshd (`ssh-server.sh --docker`), with a container named ownshell-demo-web.
+    func test5Docker() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest-unlocked"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["sshd-password"].waitForExistence(timeout: 30))
+        app.staticTexts["sshd-password"].tap()
+        app.buttons["Docker"].tap()
+        XCTAssertTrue(app.staticTexts["ownshell-demo-web"].waitForExistence(timeout: 20))
+        shot(app, "10-docker")
+        app.staticTexts["ownshell-demo-web"].swipeLeft()
+        XCTAssertTrue(app.buttons["Restart"].waitForExistence(timeout: 5))
+        shot(app, "11-docker-actions")
+        app.buttons["Restart"].tap()
+        sleep(3)
+        app.staticTexts["ownshell-demo-web"].tap()
+        sleep(2)
+        shot(app, "12-logs")
+    }
+
     private func shot(_ app: XCUIApplication, _ name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name
