@@ -10,7 +10,7 @@ import { databaseDumpService } from '../electron/db-explorer/dump-service';
 import { migrateTransferHistoryHostId } from '../electron/db/init';
 import { clearEncryptedData, cryptoManager } from '../electron/security/crypto';
 import { nextFolderRevision, type TeamFields, type TeamPayload } from '../electron/team-vault/format';
-import { RESTORED_TEAM_HASH, syncItems, withTeamLock, type SyncTarget } from '../electron/team-vault/sync';
+import { markTeamItemsRestored, RESTORED_TEAM_HASH, syncItems, withTeamLock, type SyncTarget } from '../electron/team-vault/sync';
 import { addHost, addLegacyTunnel, createDb, master, T, uuid } from './team-test-helpers';
 
 const teamId = uuid(100);
@@ -311,6 +311,46 @@ test('a restored jump host is deleted and its personal dependents are blocked', 
   assert.equal((await getState(uuid(1)))?.rev, deletedRev);
   assert.equal((await getState(uuid(1)))?.hash, null);
   assert.deepEqual(disconnect.mock.calls.map(({ arguments: args }) => args), [['personal-tunnel']]);
+});
+
+test('a later team route replaces a jump host blocked by a tombstone', async (t) => {
+  const { db, sync, getHost, getState, writes } = await fixture(t);
+  const firstRev = nextFolderRevision(undefined);
+  const nextRev = nextFolderRevision(firstRev);
+  const oldHop = host(1, {}, firstRev);
+  const dependent = host(2, { jump_host_id: oldHop.id }, firstRev);
+  const newHop = host(3, {}, firstRev);
+  await sync([oldHop, dependent, newHop]);
+  await db.transaction().execute(markTeamItemsRestored);
+  const deleted = tombstone(1, nextRev);
+  assert.equal((await sync([deleted, dependent, newHop])).deleted, 1);
+  assert.equal((await getHost(2))?.jump_host_missing, 1);
+
+  const downstream = host(4, { jump_host_id: dependent.id }, firstRev);
+  assert.equal((await sync([deleted, dependent, newHop, downstream])).received, 0);
+  assert.equal(await getHost(4), undefined, 'an unchanged blocked host is not a usable hop');
+
+  const replacement = host(2, { jump_host_id: newHop.id }, nextRev);
+  const current = [deleted, replacement, newHop, downstream];
+  assert.equal((await sync(current)).received, 2);
+  assert.equal((await getHost(2))?.jump_host_id, newHop.id);
+  assert.equal((await getHost(2))?.jump_host_missing, null);
+  assert.equal((await getState(dependent.id))?.rev, nextRev);
+  assert.deepEqual((await sync(current)).issues, []);
+  assert.deepEqual(writes, []);
+});
+
+test('a personal jump host is a local edit that sync does not overwrite', async (t) => {
+  const app = await fixture(t);
+  const { db, sync, getHost } = app;
+  const firstRev = nextFolderRevision(undefined);
+  await sync([host(2, {}, firstRev)]);
+  await addHost(app, 5, 'Personal hop', null);
+  await db.updateTable('hosts').set({ label: 'Local edit', jump_host_id: uuid(5) }).where('id', '=', uuid(2)).execute();
+  const result = await sync([host(2, { label: 'Remote edit' }, nextFolderRevision(firstRev))]);
+  assert.equal((await getHost(2))?.label, 'Local edit');
+  assert.equal((await getHost(2))?.jump_host_id, uuid(5));
+  assert.deepEqual(result.issues.map((issue) => issue.reason), ['missing-ref']);
 });
 
 test('a writable Mac republishes a folder tombstone over older and same-number live files', async (t) => {

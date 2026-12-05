@@ -74,12 +74,37 @@ final class ProtocolTests: XCTestCase {
         // The app stores the configuration in the Keychain and opens the response again offline.
         cfg = try JSONDecoder().decode(TeamConfig.self, from: JSONEncoder().encode(cfg))
         XCTAssertEqual(try Team.open(current, &cfg).items, latest.items)
-        _ = try Team.open(response([]), &cfg)
         let saved = cfg
         for items in [[original[1], tombstone], [sameNumber, tombstone], [updated, original[0]]] {
             XCTAssertThrowsError(try Team.open(response(items), &cfg)) { XCTAssertEqual($0 as? TeamProtocol.Failure, .badItem) }
             XCTAssertEqual(cfg, saved)
         }
+    }
+
+    func testIncompleteRefreshKeepsTheLastVerifiedSnapshot() throws {
+        let v = try vectors()
+        let signed = try XCTUnwrap(v["sync"]?["policy"])
+        let original = try XCTUnwrap(v["sync"]?["items"]?.array)
+        let updated = try XCTUnwrap(v["revisions"]?["updatedCredential"])
+        let tombstone = try XCTUnwrap(v["revisions"]?["deletedHost"])
+        func response(_ items: [JSONValue]) -> JSONValue { .object(["policy": signed, "items": .array(items)]) }
+
+        var cfg = try phoneConfig(v)
+        let cached = response([original[0], original[1]])
+        let previous = try Team.open(cached, &cfg)
+        let saved = cfg
+        let badHost = try XCTUnwrap(original.last) // Same host, tampered signature.
+        for items in [[updated], [updated, badHost]] {
+            XCTAssertThrowsError(try Team.open(response(items), &cfg)) { XCTAssertEqual($0 as? TeamProtocol.Failure, .badItem) }
+            XCTAssertEqual(cfg, saved)
+            XCTAssertEqual(try Team.open(cached, &cfg).items, previous.items)
+        }
+
+        // A cache written before the Keychain update can still be opened with the old floors.
+        let committed = try JSONValue.parse(JSONEncoder().encode(response([updated, tombstone])))
+        let next = try Team.open(committed, &cfg)
+        XCTAssertEqual(next.items.map(\.kind), ["credential"])
+        XCTAssertEqual(try Team.open(committed, &cfg).items, next.items)
     }
 
     func testCodesAndRequestText() throws {

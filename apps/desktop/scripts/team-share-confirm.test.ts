@@ -297,6 +297,41 @@ test('host delete IPC refuses a jump in use and disconnects legacy tunnels befor
   }), { code: 'SSH_HOST_REQUIRED' });
 });
 
+test('host save IPC enforces jump-chain validation and repairs a blocked route', async (t) => {
+  const app = setup(t);
+  const { db } = app;
+  const hosts = new HostQueries(db);
+  registerHostHandlers(hosts, db);
+  t.mock.method(cryptoManager, 'isUnlocked', () => true);
+  await new SettingsQueries(db).set({ key: SETTINGS_KEYS.LANGUAGE, value: 'de', updated_at: T });
+  const dependent = uuid(1);
+  const blocked = uuid(2);
+  const valid = uuid(3);
+  await addHost(app, 1, 'dependent', null, { auth_type: 'key', password_encrypted: null, jump_host_missing: 1 });
+  await addHost(app, 2, 'blocked', null, { jump_host_missing: 1 });
+  await addHost(app, 3, 'bastion', null, { auth_type: 'key', password_encrypted: null });
+  const host = { label: 'New host', hostname: 'new.example', username: 'test', auth_type: 'key' };
+
+  for (const jumpHostId of [blocked, uuid(99)]) {
+    const result = await invoke('db:hosts:validate-jump-chain', { hostId: dependent, jumpHostId }) as { valid: boolean; error?: string };
+    assert.equal(result.valid, false);
+    await assert.rejects(invoke('db:hosts:create', { ...host, jump_host_id: jumpHostId }), { message: result.error });
+    await assert.rejects(invoke('db:hosts:update', dependent, { jump_host_id: jumpHostId }), { message: result.error });
+  }
+  assert.deepEqual(await invoke('db:hosts:update', dependent, { label: 'Renamed' }), { success: true });
+  assert.equal((await hosts.getById(dependent))?.jump_host_missing, 1);
+  assert.deepEqual(await invoke('db:hosts:update', dependent, { jump_host_id: valid }), { success: true });
+  assert.equal((await hosts.getById(dependent))?.jump_host_id, valid);
+  assert.equal((await hosts.getById(dependent))?.jump_host_missing, null);
+  const cycle = await invoke('db:hosts:validate-jump-chain', { hostId: valid, jumpHostId: dependent }) as { valid: boolean; error?: string };
+  assert.equal(cycle.valid, false);
+  await assert.rejects(invoke('db:hosts:update', valid, { jump_host_id: dependent }), { message: cycle.error });
+  assert.deepEqual(await invoke('db:hosts:update', blocked, { jump_host_id: null }), { success: true });
+  assert.equal((await hosts.getById(blocked))?.jump_host_missing, null);
+  const created = await invoke('db:hosts:create', { ...host, jump_host_id: valid }) as { id: string };
+  assert.equal((await hosts.getById(created.id))?.jump_host_id, valid);
+});
+
 test('forced purges block surviving SSH routes and close their database sessions', async (t) => {
   for (const purge of ['revocation', 'recovery'] as const) {
     await t.test(purge, async (t) => {

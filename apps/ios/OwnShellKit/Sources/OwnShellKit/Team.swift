@@ -115,7 +115,8 @@ public enum Team {
         var invalid = 0
         var revisions = cfg.itemRevisions ?? [:]
         var seen = Set<String>()
-        for item in raw["items"]?.array ?? [] {
+        guard let rawItems = raw["items"]?.array else { throw TeamProtocol.Failure.badItem }
+        for item in rawItems {
             let opened: TeamProtocol.Item?
             do {
                 opened = try TeamProtocol.openItem(item, policy: policy, teamKey: teamKey)
@@ -137,6 +138,8 @@ public enum Team {
             revisions[key] = revision // Tombstones set a floor as well.
             if let opened { items.append(opened) }
         }
+        // The hub retains tombstones. Only a verified item or tombstone can account for a known key.
+        guard cfg.itemRevisions?.keys.allSatisfy(seen.contains) ?? true else { throw TeamProtocol.Failure.badItem }
         cfg.itemRevisions = revisions
         cfg.policyVersion = policy.version
         cfg.teamName = policy.name

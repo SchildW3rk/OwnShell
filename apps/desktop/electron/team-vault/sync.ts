@@ -203,6 +203,7 @@ function rowValues(crypto: MasterCrypto, kind: TeamItemKind, fields: TeamFields[
         password_encrypted: enc(f.password),
         key_id: f.key_id,
         jump_host_id: f.jump_host_id,
+        jump_host_missing: null,
         connection_type: f.connection_type,
         persistent_session: f.persistent_session,
       };
@@ -357,6 +358,15 @@ export async function syncItems(db: Kysely<Database>, crypto: MasterCrypto, targ
       const local = await teamRows(trx, team.id, kind);
       const teamKeys = new Set((await teamRows(trx, team.id, 'key')).keys());
       const teamHosts = new Map(kind === 'host' ? local : undefined);
+      // Only a route that lost a hop may be replaced by sync; a personal jump host is a local edit to keep.
+      const routeBlocked = (row: AnyRow) => {
+        const seen = new Set<unknown>();
+        for (let hop: AnyRow | undefined = row; hop && !seen.has(hop.id); hop = teamHosts.get(hop.jump_host_id as string)) {
+          if (hop.jump_host_missing === 1) return true;
+          seen.add(hop.id);
+        }
+        return false;
+      };
       const ids = new Set<string>();
       for (const k of [...states.keys(), ...remote.items.keys()]) if (k.startsWith(`${kind}:`)) ids.add(k.slice(kind.length + 1));
       for (const itemId of local.keys()) ids.add(itemId);
@@ -475,7 +485,12 @@ export async function syncItems(db: Kysely<Database>, crypto: MasterCrypto, targ
           continue;
         }
         if (typeof rowHash === 'string') {
-          result.issues.push({ reason: rowHash, kind, id: itemId, label: rowLabel(kind, row) });
+          if (rowHash === 'missing-ref' && kind === 'host' && routeBlocked(row!) && file && !file.deleted && file.rev !== state?.rev) {
+            // The local route cannot be shared, but the newer incoming route can still repair it.
+            await apply(file, true);
+          } else {
+            result.issues.push({ reason: rowHash, kind, id: itemId, label: rowLabel(kind, row) });
+          }
           continue;
         }
         const label = rowLabel(kind, row) ?? rowLabel(kind, file?.fields);
@@ -556,9 +571,11 @@ export async function syncItems(db: Kysely<Database>, crypto: MasterCrypto, targ
         while (next !== null && !routes.has(next) && !path.has(next)) {
           path.add(next);
           const desired: TeamFields['host'] | undefined = hostApplies.get(next)?.fields;
-          if (hostDeletes.has(next) || (!desired && !teamHosts.has(next))) break;
-          if (desired?.key_id && !teamKeys.has(desired.key_id)) break;
-          next = desired ? desired.jump_host_id : (local.get(next)?.jump_host_id as string | null) ?? null;
+          const stored = teamHosts.get(next);
+          const hop: TeamFields['host'] | AnyRow | undefined = desired ?? stored;
+          if (!hop || hostDeletes.has(next) || (!desired && stored?.jump_host_missing === 1)) break;
+          if (typeof hop.key_id === 'string' && !teamKeys.has(hop.key_id)) break;
+          next = (hop.jump_host_id as string | null) ?? null;
         }
         const resolved = next === null || routes.get(next) === true;
         for (const hop of [...path].reverse()) routes.set(hop, resolved);

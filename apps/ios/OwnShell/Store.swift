@@ -35,10 +35,10 @@ enum Store {
         (try? Data(contentsOf: cacheURL)).flatMap { try? JSONValue.parse($0) }
     }
 
-    static func saveCache(_ raw: JSONValue) {
-        guard let data = try? JSONEncoder().encode(raw) else { return }
-        try? FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: cacheURL, options: [.atomic, .completeFileProtection])
+    static func saveCache(_ raw: JSONValue) throws {
+        let data = try JSONEncoder().encode(raw)
+        try FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: cacheURL, options: [.atomic, .completeFileProtection])
     }
 
     static func clear() {

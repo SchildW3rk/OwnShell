@@ -33,9 +33,10 @@ final class AppModel {
         #endif
         config = Store.loadConfig()
         personal = PersonalItems.load()
-        if let saved = config, saved.status == .member, let raw = Store.loadCache() {
+        if let saved = config, saved.status != .removed, let raw = Store.loadCache() {
             var cfg = saved
             if let opened = try? Team.open(raw, &cfg) {
+                cfg.status = .member
                 if cfg != saved { try? Store.saveConfig(cfg) }
                 config = cfg
                 snapshot = opened
@@ -94,12 +95,12 @@ final class AppModel {
             guard config?.device == cfg.device else { return }
             if let raw {
                 let opened = try Team.open(raw, &cfg)
-                // Persist the accepted revisions before replacing the offline response.
-                try Store.saveConfig(cfg)
-                Store.saveCache(raw)
+                // Commit the response before advancing its floors. Offline open can catch up if interrupted here.
+                try Store.saveCache(raw)
                 config = cfg
                 snapshot = opened
                 lastSync = Date()
+                try Store.saveConfig(cfg)
             }
             message = nil
         } catch TeamError.removed {

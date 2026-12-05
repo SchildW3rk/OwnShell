@@ -8,7 +8,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo, LookupFunction } from 'node:net';
 import { test } from 'node:test';
 import { __testIpcMainHandlers, BrowserWindow, dialog } from 'electron';
-import { SETTINGS_KEYS, type DBConnectionConfig, type HostQueries, type S3ConnectionQueries } from '@ownshell/core';
+import { HostQueries, SETTINGS_KEYS, type DBConnectionConfig, type S3ConnectionQueries } from '@ownshell/core';
 import { registerHostHandlers } from '../electron/ipc/database/hosts';
 import { setupDBConnectionHandlers } from '../electron/ipc/database-explorer/connections';
 import type { DBExplorerHandlerContext } from '../electron/ipc/database-explorer/context';
@@ -30,6 +30,7 @@ import { hostRouteKey, initHostKeyStore } from '../electron/ssh/host-key-store';
 import { cryptoManager } from '../electron/security/crypto';
 import { localPtyManager, type CreateLocalPtyParams } from '../electron/pty/local-pty-manager';
 import { obtainAccessToken } from '../electron/http/oauth';
+import { addHost, createDb, master, uuid } from './team-test-helpers';
 
 const frame = { url: 'ownshell://app/index.html' };
 const event = { senderFrame: frame, sender: { mainFrame: frame } };
@@ -121,23 +122,22 @@ test('MongoDB probes require unlock and return a generic failure', async (t) => 
 test('host list and detail expose password presence only, and an empty edit preserves it', async (t) => {
   t.mock.method(cryptoManager, 'isUnlocked', () => true);
   const decrypt = t.mock.method(cryptoManager, 'decryptData', () => assert.fail('must not decrypt'));
-  const host = { id: 'host', hostname: 'example.test', password_encrypted: 'protected-value' };
-  const update = t.mock.fn(async (_id: string, _patch: unknown) => undefined);
-  registerHostHandlers({
-    getAll: async () => [host],
-    getById: async () => host,
-    update,
-  } as unknown as HostQueries, {} as never);
+  const db = createDb();
+  t.after(() => db.destroy());
+  await addHost({ db, crypto: master('test') }, 1, 'host', null);
+  const hosts = new HostQueries(db);
+  const host = (await hosts.getById(uuid(1)))!;
+  registerHostHandlers(hosts, db);
   const expected = { ...host, password_encrypted: null, hasPassword: true };
   assert.deepEqual(await invoke('db:hosts:get-all'), [expected]);
   assert.deepEqual(await invoke('db:hosts:get-by-id', host.id), expected);
   assert.deepEqual(await invoke('db:hosts:update', host.id, { password: '' }), { success: true });
-  assert.ok(!Object.hasOwn(update.mock.calls[0].arguments[1] as object, 'password_encrypted'));
+  assert.equal((await hosts.getById(host.id))?.password_encrypted, host.password_encrypted);
   await assert.rejects(invoke('db:hosts:update', host.id, { hostname: 'other.test' }), /new SSH password/);
   assert.deepEqual(await invoke('db:hosts:update', host.id, {
-    hostname: 'other.test', jump_host_id: 'jump', auth_type: 'key', key_id: 'key',
+    hostname: 'other.test', auth_type: 'key',
   }), { success: true });
-  assert.equal((update.mock.calls[1].arguments[1] as { password_encrypted: unknown }).password_encrypted, null);
+  assert.equal((await hosts.getById(host.id))?.password_encrypted, null);
   assert.equal(decrypt.mock.callCount(), 0);
 });
 
