@@ -496,4 +496,19 @@ test('psql, mysql and redis-cli shells use the profile TLS settings', async () =
   }
   const redis = launch({ type: 'redis', ssl_mode: 'require-no-verify', database: '0' });
   if (redis.shell) assert.ok(redis.args.includes('--tls') && redis.args.includes('--insecure'), redis.args.join(' '));
+  // redis-cli checks the CA but never the host name, so verify mode gets no shell (as exports).
+  assert.deepEqual(launch({ type: 'redis', ssl_mode: 'require', database: '0' }, '/tmp/ca.pem'), { shell: null, args: [], reason: 'redis-tls-verify' });
+});
+
+test('psql gets the profile database as one literal name, never as a connection string', async () => {
+  const { buildShellLaunch } = await import('../electron/ipc/database-explorer/connections');
+  const launch = (database: string | null) => buildShellLaunch({
+    id: 'c3', name: 'x', type: 'postgres', host: 'db.internal', port: 5432, database, username: 'u',
+    connection_mode: 'local', read_only: 0, password_encrypted: null, ssl_mode: 'require',
+  } as unknown as Parameters<typeof buildShellLaunch>[0], '/tmp/ca.pem');
+  const pg = launch('host=evil sslmode=disable');
+  if (!pg.shell) return assert.equal(pg.reason, 'missing-tool');
+  assert.deepEqual(pg.args, ['-h', 'db.internal', '-p', '5432', '-U', 'u', '-d', "dbname='host=evil sslmode=disable'"]);
+  assert.equal(pg.env?.PGSSLMODE, 'verify-full');
+  assert.ok(!launch(null).args.includes('-d'));
 });

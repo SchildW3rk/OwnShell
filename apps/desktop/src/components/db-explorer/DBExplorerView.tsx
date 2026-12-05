@@ -461,7 +461,9 @@ export const DBExplorerView: React.FC<DBExplorerViewProps> = ({
           ? t('db.openShellUnsupported', 'Shell is available for local/direct connections')
           : result.reason === 'read-only'
             ? t('db.openShellReadOnlyUnsupported')
-            : t('db.openShellMissingTarget', 'Shell command cannot be built for this connection')
+            : result.reason === 'redis-tls-verify'
+              ? t('db.openShellRedisVerifyUnsupported')
+              : t('db.openShellMissingTarget', 'Shell command cannot be built for this connection')
       );
       return;
     }

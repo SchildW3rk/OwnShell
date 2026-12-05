@@ -6,6 +6,7 @@ import {
   MYSQL_NO_DEFAULTS,
   MYSQL_NO_LOGIN_FILE_SHELL,
   mysqlClient,
+  pgDatabaseArg,
   shellTls,
   strictPipe,
   toolHost,
@@ -18,13 +19,20 @@ import {
  * Relations of every user schema: not the system schemas (`pg_` is reserved for them, which covers
  * pg_catalog, pg_toast* and pg_temp*) or information_schema, and no extension member (deptype 'e').
  */
+const pgUserRelation = `n.nspname <> 'information_schema' AND n.nspname !~ '^pg_' AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')`;
 const pgUserRelations = (kinds: string) =>
-  `FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN (${kinds}) AND n.nspname <> 'information_schema' AND n.nspname !~ '^pg_' AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')`;
+  `FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN (${kinds}) AND ${pgUserRelation}`;
+
+/**
+ * Partitions (at any depth) of the listed partitioned tables that are not user relations: TRUNCATE
+ * of a partitioned table always empties all of them, ONLY or not, so the clear refuses instead.
+ */
+const PG_PARTITION_GUARD = `WITH RECURSIVE tree(rel) AS (SELECT c.oid ${pgUserRelations("'p'")} AND NOT c.relispartition UNION ALL SELECT i.inhrelid FROM pg_inherits i JOIN tree ON i.inhparent = tree.rel) SELECT string_agg(DISTINCT format('%I.%I', n.nspname, c.relname), ', ') INTO blocked FROM tree JOIN pg_class c ON c.oid = tree.rel JOIN pg_namespace n ON n.oid = c.relnamespace WHERE NOT (${pgUserRelation}); IF blocked IS NOT NULL THEN RAISE EXCEPTION 'nothing was emptied: the partitions % belong to an extension or a system schema, and emptying their partitioned table would empty them too', blocked; END IF;`;
 
 // One TRUNCATE … RESTRICT for all tables, so foreign keys among them need no order, while a table
 // outside the set (an extension's) that points at one fails the clear instead of being emptied.
 // ONLY keeps inheritance from reaching such a table; a partitioned table covers its partitions.
-export const PG_TRUNCATE = `DO $$ DECLARE t text; BEGIN SELECT string_agg(CASE c.relkind WHEN 'r' THEN 'ONLY ' ELSE '' END || format('%I.%I', n.nspname, c.relname), ', ') INTO t ${pgUserRelations("'r', 'p'")} AND NOT c.relispartition; IF t IS NOT NULL THEN EXECUTE 'TRUNCATE TABLE ' || t || ' RESTRICT'; END IF; END $$;`;
+export const PG_TRUNCATE = `DO $$ DECLARE t text; blocked text; BEGIN ${PG_PARTITION_GUARD} SELECT string_agg(CASE c.relkind WHEN 'r' THEN 'ONLY ' ELSE '' END || format('%I.%I', n.nspname, c.relname), ', ') INTO t ${pgUserRelations("'r', 'p'")} AND NOT c.relispartition; IF t IS NOT NULL THEN EXECUTE 'TRUNCATE TABLE ' || t || ' RESTRICT'; END IF; END $$;`;
 
 /**
  * Drops the listed relations only (RESTRICT): anything else that depends on them (a function or
@@ -71,7 +79,7 @@ export function buildClearCommand(options: {
   switch (type) {
     case 'postgres': {
       // -X: no ~/.psqlrc. One -c runs the DO block as one transaction: it clears all or nothing.
-      const psqlBase = `${tls.env}psql -X -q -v ON_ERROR_STOP=1 -h ${host} -p ${shellQuote(port)} -U ${shellQuote(username || 'postgres')} -d ${shellQuote(database || 'postgres')}`;
+      const psqlBase = `${tls.env}psql -X -q -v ON_ERROR_STOP=1 -h ${host} -p ${shellQuote(port)} -U ${shellQuote(username || 'postgres')} -d ${shellQuote(pgDatabaseArg(database || 'postgres'))}`;
       clearCommand = `${psqlBase} -c ${shellQuote(mode === 'truncate' ? PG_TRUNCATE : PG_DROP)}`;
       break;
     }

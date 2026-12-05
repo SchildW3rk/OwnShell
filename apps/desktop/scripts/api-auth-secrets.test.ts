@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { __testIpcMainHandlers, app, dialog, shell } from 'electron';
+import { __testIpcMainHandlers, app, BrowserWindow, dialog, shell } from 'electron';
 import { Kysely, SqliteDialect } from 'kysely';
 import { HostQueries, type Database } from '@ownshell/core';
 import { BackupManager } from '../electron/backup/backup-manager';
@@ -12,10 +12,15 @@ import { insertImportTree } from '../electron/http/api-import';
 import { publicAuthConfig, revealAuthSecrets, storedAuthConfig } from '../electron/http/oauth';
 import { buildOwnShellApiDocument } from '../electron/http/ownshell-api-format';
 import { openHostStream } from '../electron/http/host-stream';
+import { setupSSHHandlers } from '../electron/ipc/ssh';
+import { createHostVerifier } from '../electron/ssh/host-key';
+import { sshWorkerManager } from '../electron/ssh/worker-manager';
+import { SSH2Adapter, type HostConnectConfig } from '../electron/ssh/ssh2-adapter';
 import { createPickedFiles } from '../electron/http/request-files';
 import { registerApiRunnerHandlers } from '../electron/ipc/api-client/runner';
 import { registerApiWebSocketHandlers } from '../electron/ipc/api-client/websocket';
 import { prepareForSend, registerApiExecutionHandlers } from '../electron/ipc/api-client/execute';
+import { registerHostHandlers } from '../electron/ipc/database/hosts';
 import { createTokenStore, registerApiOAuthHandlers } from '../electron/ipc/api-client/oauth';
 import type { HttpRequestConfig } from '../electron/http/types';
 import { registerApiCollectionHandlers } from '../electron/ipc/api-client/collections';
@@ -23,7 +28,7 @@ import { confirmSecretVariables, exportCurl } from '../electron/ipc/api-client/r
 import { setupVaultEnvironmentHandlers } from '../electron/ipc/vault/environments';
 import { registerApiRequestHandlers } from '../electron/ipc/api-client/requests';
 import { cryptoManager } from '../electron/security/crypto';
-import { hostRouteKey, initHostKeyStore } from '../electron/ssh/host-key-store';
+import { hostRouteKey, initHostKeyStore, isRouteCurrent, readPinnedHostRoute } from '../electron/ssh/host-key-store';
 import { sshSessionManager } from '../electron/ssh/session-manager';
 
 function createTestDb(): Kysely<Database> {
@@ -404,15 +409,81 @@ test('folder auth cannot be borrowed by an unrelated request and requires approv
   assert.equal((await sentHeaders(db, config)).headers.Authorization, 'Bearer TOKEN-SECRET');
 });
 
+test('a first API send pins its SSH host before approving credentials and forwarding', async (t) => {
+  const { db, invoke } = await setup();
+  const window = {
+    isDestroyed: () => false,
+    isVisible: () => true,
+    webContents: { isDestroyed: () => false },
+  } as Electron.BrowserWindow;
+  t.mock.method(sshWorkerManager, 'initialize', () => {});
+  setupSSHHandlers(window, db);
+  registerApiExecutionHandlers(db);
+  const hosts = new HostQueries(db);
+  const hostId = 'first-api-ssh';
+  await hosts.create({
+    id: hostId, label: 'API SSH', hostname: 'ssh.test', port: 22, username: 'test',
+    auth_type: 'password', created_at: 0, updated_at: 0,
+  });
+  t.after(async () => {
+    for (const session of sshSessionManager.getAllSessions()) {
+      if (session.hostId === hostId) sshSessionManager.disconnect(session.id);
+    }
+    await db.destroy();
+  });
+
+  BrowserWindow.getAllWindows ??= () => [];
+  t.mock.method(BrowserWindow, 'getAllWindows', () => [window]);
+  const steps: string[] = [];
+  t.mock.method(dialog, 'showMessageBox', async (parentOrOptions, options?: Electron.MessageBoxOptions) => {
+    if (options) {
+      assert.equal(parentOrOptions, window);
+      assert.equal((await hosts.getById(hostId))?.host_key_fingerprint, null);
+      steps.push('host key');
+    } else {
+      const pin = (await hosts.getById(hostId))?.host_key_fingerprint;
+      assert.ok(pin && (parentOrOptions as Electron.MessageBoxOptions).detail?.includes(pin));
+      steps.push('API credentials');
+    }
+    return { response: 1 };
+  });
+  const connect = t.mock.method(SSH2Adapter.prototype, 'connect', async ({ host, port, hostKey }: HostConnectConfig) => {
+    assert.equal(await new Promise<boolean>((resolve) =>
+      createHostVerifier(hostKey, `${host}:${port}`)(Buffer.from('fixture-key'), resolve)
+    ), true);
+  });
+  t.mock.method(SSH2Adapter.prototype, 'isConnected', () => true);
+  t.mock.method(SSH2Adapter.prototype, 'getClient', () => ({
+    forwardOut(_source: string, _sourcePort: number, _destination: string, _port: number, done: (error: Error) => void) {
+      steps.push('forward');
+      done(new Error('test stops at channel open'));
+    },
+  }));
+  const request = await invoke('api:requests:create', {
+    name: 'R', url: 'https://api.test/data', auth_type: 'bearer', network_host_id: hostId,
+    auth_config: '{"token":"TOKEN-SECRET"}',
+  });
+  const config = {
+    ...sendConfig(request, null), authType: 'bearer' as const, authConfig: request.auth_config, networkHostId: hostId,
+  };
+  assert.equal((await invoke('api:requests:execute', config)).errorCode, 'NETWORK_HOST_UNAVAILABLE');
+  assert.equal((await invoke('api:requests:execute', config)).errorCode, 'NETWORK_HOST_UNAVAILABLE');
+  assert.deepEqual(steps, ['host key', 'API credentials', 'forward', 'forward']);
+  assert.equal(connect.mock.callCount(), 1);
+});
+
 test('changing a jump port requires a fresh API approval and checks the route before forwarding', async (t) => {
   const { db, invoke } = await setup();
   t.after(() => db.destroy());
   registerApiExecutionHandlers(db);
   const hosts = new HostQueries(db);
-  initHostKeyStore(hosts);
+  initHostKeyStore(hosts, db);
   const hop = { label: 'API SSH', port: 22, username: 'test', auth_type: 'password' as const, created_at: 0, updated_at: 0 };
   await hosts.create({ ...hop, id: 'jump', hostname: 'jump.test' });
   await hosts.create({ ...hop, id: 'target', hostname: 'ssh.test', jump_host_id: 'jump' });
+  await hosts.update('jump', { host_key_fingerprint: 'SHA256:jump' });
+  await hosts.update('target', { host_key_fingerprint: 'SHA256:target' });
+  const readRoute = () => readPinnedHostRoute(hosts, 'target', db);
   const request = await invoke('api:requests:create', {
     name: 'R', url: '{{baseUrl}}/data', auth_type: 'bearer', network_host_id: 'target',
     auth_config: '{"token":"TOKEN-SECRET"}',
@@ -433,7 +504,7 @@ test('changing a jump port requires a fresh API approval and checks the route be
     done(new Error('test stops at channel open'));
   const forwardOut = t.mock.fn(stopAtChannel);
   const session = {
-    id: 'session', hostId: 'target', route: hostRouteKey(await hosts.getRoute('target')), isWorkerSession: false,
+    id: 'session', hostId: 'target', route: hostRouteKey(await readRoute()), isWorkerSession: false,
     client: { isConnected: () => true, getClient: () => ({ forwardOut }) },
   };
   const sessions = [session];
@@ -443,26 +514,50 @@ test('changing a jump port requires a fresh API approval and checks the route be
 
   assert.equal((await invoke('api:requests:execute', config)).errorCode, 'NETWORK_HOST_UNAVAILABLE');
   assert.equal(forwardOut.mock.callCount(), 1);
-  await hosts.update('jump', { port: 2022 });
+  await hosts.update('jump', { port: 2022, host_key_fingerprint: 'SHA256:jump' });
   allowed = false;
   assert.equal((await invoke('api:requests:execute', config)).errorCode, 'AUTH_DESTINATION_CHANGED');
   assert.match(confirm.mock.calls[1].arguments[0].detail ?? '', /jump\.test:2022/);
   assert.equal(forwardOut.mock.callCount(), 1);
   allowed = true;
-  afterPrompt = () => hosts.update('jump', { port: 3022 });
+  afterPrompt = () => hosts.update('jump', { port: 3022, host_key_fingerprint: 'SHA256:jump' });
   assert.equal((await invoke('api:requests:execute', config)).errorCode, 'SSH_ROUTE_CHANGED');
   await assert.rejects(openHostStream('target', 'api.test', 443, session.route), { code: 'SSH_ROUTE_CHANGED' });
   assert.equal(forwardOut.mock.callCount(), 1);
   afterPrompt = undefined;
   const reconnectedForwardOut = t.mock.fn(stopAtChannel);
   sessions.push({
-    ...session, id: 'reconnected-session', route: hostRouteKey(await hosts.getRoute('target')),
+    ...session, id: 'reconnected-session', route: hostRouteKey(await readRoute()),
     client: { ...session.client, getClient: () => ({ forwardOut: reconnectedForwardOut }) },
   });
   assert.equal((await invoke('api:requests:execute', config)).errorCode, 'NETWORK_HOST_UNAVAILABLE');
   assert.equal(forwardOut.mock.callCount(), 1);
   assert.equal(reconnectedForwardOut.mock.callCount(), 1);
   assert.equal(confirm.mock.callCount(), 4);
+
+  registerHostHandlers(hosts, db);
+  BrowserWindow.fromWebContents ??= () => null;
+  t.mock.method(BrowserWindow, 'fromWebContents', () => ({
+    isDestroyed: () => false,
+    isVisible: () => true,
+    webContents: { isDestroyed: () => false },
+  }));
+  let resetAllowed = false;
+  confirm.mock.mockImplementation(async (_parent, options?: Electron.MessageBoxOptions) => {
+    if (!options) return { response: 0 }; // Deny the subsequent fresh API approval.
+    assert.match(options.detail ?? '', /jump\.test:3022[\s\S]*SHA256:jump/);
+    return { response: Number(resetAllowed) };
+  });
+  const priorRoute = sessions[1].route;
+  assert.deepEqual(await invoke('db:hosts:reset-host-key', 'jump'), { success: false });
+  assert.equal(await isRouteCurrent('target', priorRoute), true);
+  resetAllowed = true;
+  assert.deepEqual(await invoke('db:hosts:reset-host-key', 'jump'), { success: true });
+  assert.equal((await hosts.getById('jump'))?.host_key_fingerprint, null);
+  await hosts.update('jump', { host_key_fingerprint: 'SHA256:jump' });
+  assert.equal(await isRouteCurrent('target', priorRoute), false);
+  assert.equal((await invoke('api:requests:execute', config)).errorCode, 'AUTH_DESTINATION_CHANGED');
+  assert.equal(reconnectedForwardOut.mock.callCount(), 1);
 });
 
 test('folder PKCE approves a saved variable origin and scopes the token to that origin', async (t) => {
@@ -470,17 +565,20 @@ test('folder PKCE approves a saved variable origin and scopes the token to that 
   t.after(() => db.destroy());
   registerApiOAuthHandlers(db);
   const authConfig = JSON.stringify({
-    grantType: 'authorization_code', authUrl: 'https://idp.test/authorize', tokenUrl: 'https://idp.test/token', clientId: 'client',
+    grantType: 'authorization_code', authUrl: '{{issuer}}/authorize', tokenUrl: '{{issuer}}/token', clientId: 'client',
   });
   const folder = await invoke('api:collections:create', { name: 'OAuth', auth_type: 'oauth2', auth_config: authConfig });
   const child = await invoke('api:collections:create', { name: 'Nested', parent_id: folder.id });
   const url = '{{baseUrl}}/data';
-  const variables = JSON.stringify([{ key: 'baseUrl', value: 'https://api.test' }]);
-  const request = await invoke('api:requests:create', { name: 'R', collection_id: child.id, url, variables, auth_type: 'inherit' });
+  const variables = JSON.stringify([
+    { key: 'baseUrl', value: 'https://api.test' },
+    { key: 'issuer', value: 'https://idp.test' },
+  ]);
   const { fetch: realFetch } = globalThis;
   shell.openExternal ??= async () => assert.fail('unexpected browser launch');
   const open = t.mock.method(shell, 'openExternal', async (target: string) => {
     const auth = new URL(target);
+    assert.equal(auth.origin + auth.pathname, 'https://idp.test/authorize');
     assert.equal(auth.searchParams.get('code_challenge_method'), 'S256');
     const callback = new URL(auth.searchParams.get('redirect_uri')!);
     callback.searchParams.set('code', 'test-code');
@@ -494,15 +592,21 @@ test('folder PKCE approves a saved variable origin and scopes the token to that 
   });
   let allowed = false;
   const confirm = t.mock.method(dialog, 'showMessageBox', async (_options: { detail?: string }) => ({ response: Number(allowed) }));
-  const acquire = () => invoke('api:oauth:get-token', {
+  const acquire = (resourceOrigin?: string) => invoke('api:oauth:get-token', {
+    resourceOrigin,
     owner: { type: 'collection', id: folder.id },
-    config: { ...sendConfig(folder, folder.id), url: 'http://localhost', requestId: null, authType: 'oauth2', authConfig },
+    config: { ...sendConfig(folder, folder.id), url: 'http://localhost', requestId: null, authType: 'oauth2', authConfig, variables },
   });
-  assert.equal((await acquire()).errorCode, 'AUTH_DESTINATION_CHANGED');
+  assert.equal((await acquire()).errorCode, 'FOLDER_OAUTH_ORIGIN_CHOICE_REQUIRED');
+  assert.equal((await acquire('https://api.test/path')).errorCode, 'INVALID_FOLDER_OAUTH_ORIGIN');
+  assert.equal((await acquire('https://api.test@other.test')).errorCode, 'INVALID_FOLDER_OAUTH_ORIGIN');
+  assert.equal((await acquire('https://api.test')).errorCode, 'AUTH_DESTINATION_CHANGED');
   assert.equal(open.mock.callCount(), 0);
   assert.match(confirm.mock.calls[0]?.arguments[0].detail ?? '', /^https:\/\/api\.test$/);
   allowed = true;
-  assert.deepEqual(await acquire(), { ok: true });
+  assert.deepEqual(await acquire('https://api.test'), { ok: true });
+  assert.equal(confirm.mock.calls[2].arguments[0].detail, 'https://idp.test/token\nhttps://idp.test/authorize');
+  const request = await invoke('api:requests:create', { name: 'R', collection_id: child.id, url, variables, auth_type: 'inherit' });
   const config = { ...sendConfig(request, child.id), url, variables };
   assert.equal((await sentHeaders(db, config)).headers.Authorization, 'Bearer folder-token');
   assert.equal((await sentHeaders(db, { ...config, variables: variables.replace('https://', 'https:') })).headers.Authorization, 'Bearer folder-token');
@@ -510,8 +614,47 @@ test('folder PKCE approves a saved variable origin and scopes the token to that 
   await invoke('api:requests:create', {
     name: 'Other', collection_id: folder.id, url: 'https://other.test/{{runtimeId}}', auth_type: 'inherit',
   });
-  assert.equal((await acquire()).errorCode, 'FOLDER_OAUTH_ORIGIN_REQUIRED');
-  assert.equal(open.mock.callCount(), 1);
+  assert.equal((await acquire()).errorCode, 'FOLDER_OAUTH_ORIGIN_CHOICE_REQUIRED');
+  assert.deepEqual(await acquire('https://other.test'), { ok: true });
+  await assert.rejects(sentHeaders(db, config), { code: 'OAUTH_TOKEN_REQUIRED' });
+  assert.equal(open.mock.callCount(), 2);
+  assert.equal(fetch.mock.callCount(), 2);
+});
+
+test('a saved OAuth endpoint template needs approval for the resolved URL before credentials are sent', async (t) => {
+  const { db, invoke } = await setup();
+  t.after(() => db.destroy());
+  registerApiOAuthHandlers(db);
+  const request = await invoke('api:requests:create', {
+    name: 'R', url: 'https://api.test/data', auth_type: 'oauth2',
+    auth_config: JSON.stringify({ tokenUrl: '{{endpoint}}', clientId: 'client', clientSecret: 'CLIENT-SECRET' }),
+  });
+  const owner = { type: 'request', id: request.id };
+  const config = (value: string) => ({
+    ...sendConfig(request, null),
+    authType: 'oauth2' as const,
+    // A renderer change to the saved endpoint is ignored while retaining the stored secret.
+    authConfig: JSON.stringify({ tokenUrl: 'https://ignored.test/token', clientId: 'client', hasClientSecret: true }),
+    variables: JSON.stringify([{ key: 'endpoint', value }]),
+  });
+  let allowed = false;
+  const confirm = t.mock.method(dialog, 'showMessageBox', async (_options: { detail?: string }) => ({ response: Number(allowed) }));
+  const fetch = t.mock.method(globalThis, 'fetch', async (_url: URL, init: RequestInit) => {
+    assert.equal(new Headers(init.headers).get('authorization'), 'Basic ' + Buffer.from('client:CLIENT-SECRET').toString('base64'));
+    return new Response(JSON.stringify({ access_token: 'access-token' }));
+  });
+  const endpoint = 'https://idp.test/tenant/token';
+  assert.equal((await invoke('api:oauth:get-token', { owner, config: config(endpoint) })).errorCode, 'AUTH_DESTINATION_CHANGED');
+  assert.equal(confirm.mock.calls[0].arguments[0].detail, endpoint);
+  assert.equal(fetch.mock.callCount(), 0);
+  allowed = true;
+  assert.deepEqual(await invoke('api:oauth:get-token', { owner, config: config(endpoint) }), { ok: true });
+  assert.equal(String(fetch.mock.calls[0].arguments[0]), endpoint);
+  assert.equal((await sentHeaders(db, config(endpoint))).headers.Authorization, 'Bearer access-token');
+  assert.equal(confirm.mock.callCount(), 2);
+  allowed = false;
+  await assert.rejects(sentHeaders(db, config('https://idp.test/another/token')), { code: 'AUTH_DESTINATION_CHANGED' });
+  assert.equal(confirm.mock.calls[2].arguments[0].detail, 'https://idp.test/another/token');
   assert.equal(fetch.mock.callCount(), 1);
 });
 

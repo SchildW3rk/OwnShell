@@ -63,7 +63,7 @@ let pendingHostKeyClaim: ((stored: string | null) => void) | null = null;
 
 function claimHostKeyViaMain(
   fingerprint: string,
-  { signal }: HostKeyClaimContext
+  { signal, keyType }: HostKeyClaimContext
 ): Promise<string | null> {
   return new Promise((resolve) => {
     pendingHostKeyClaim = resolve;
@@ -73,7 +73,7 @@ function claimHostKeyViaMain(
       pendingHostKeyClaim = null;
       resolve(null);
     });
-    parentPort?.postMessage({ type: 'host-key-claim', sessionId, fingerprint });
+    parentPort?.postMessage({ type: 'host-key-claim', sessionId, fingerprint, keyType });
   });
 }
 

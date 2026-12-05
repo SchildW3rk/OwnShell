@@ -16,7 +16,7 @@ import {
 import { guardMongoDestinations } from '../../db-explorer/connection/test-connection';
 import type { TestConnectionConfig } from '../../db-explorer/connection/types';
 import { resolveDestination } from '../../s3/endpoint';
-import { cliTls } from '../../db-explorer/dump/command-builders';
+import { cliTls, pgDatabaseArg } from '../../db-explorer/dump/command-builders';
 import {
   applyUriCredentials,
   assertNoSecretUriOptions,
@@ -202,7 +202,7 @@ export function buildShellLaunch(connection: DBConnectionsTable, caPath?: string
   args: string[];
   env?: Record<string, string>;
   tool?: string;
-  reason?: 'ssh' | 'unsupported' | 'missing-target' | 'missing-tool' | 'read-only';
+  reason?: 'ssh' | 'unsupported' | 'missing-target' | 'missing-tool' | 'read-only' | 'redis-tls-verify';
 } {
   // The raw CLI gets the stored (writable) credentials; read-only is only enforced in OwnShell's
   // own query paths, so no shell for read-only profiles, whatever the renderer asks.
@@ -230,7 +230,7 @@ export function buildShellLaunch(connection: DBConnectionsTable, caPath?: string
       appendArg(args, '-h', host);
       appendArg(args, '-p', getPort(connection, 5432));
       appendArg(args, '-U', connection.username);
-      appendArg(args, '-d', connection.database);
+      if (connection.database) appendArg(args, '-d', pgDatabaseArg(connection.database));
 
       return {
         shell,
@@ -288,6 +288,10 @@ export function buildShellLaunch(connection: DBConnectionsTable, caPath?: string
       const host = getHost(connection);
       if (!host) return { shell: null, args: [], reason: 'missing-target' };
 
+      // redis-cli checks the CA chain but not the host name (no option for it, 8.x included), so
+      // another server with a certificate from the same CA could pose as this one. As for exports.
+      if (resolveSslMode(connection) === 'require') return { shell: null, args: [], reason: 'redis-tls-verify' };
+
       const tool = 'redis-cli';
       const shell = resolveExecutable(tool);
       if (!shell) return { shell: null, args: [], reason: 'missing-tool', tool };
@@ -326,6 +330,14 @@ export function buildShellLaunch(connection: DBConnectionsTable, caPath?: string
 }
 
 /**
+ * A PostgreSQL host that is one absolute path: libpq's Unix socket directory, a local socket that
+ * needs no destination check. A list (`/tmp,db.example.com`) is not: it can also reach a network host.
+ */
+export function isPgSocketDir(connection: Pick<DBConnectionsTable, 'type' | 'host'>): boolean {
+  return connection.type === 'postgres' && /^\/[^,]*$/.test(connection.host?.trim() ?? '');
+}
+
+/**
  * Destination rules for a CLI shell, as for the explorer's own connect. Returns false when the user
  * declined a private MongoDB destination; throws on a metadata destination.
  * shortcut: the CLI resolves and dials hosts itself (mongosh also finds replica set members), so the
@@ -355,7 +367,7 @@ async function checkShellDestination(
     return guard !== null;
   }
   // Throws on a metadata address; private targets are what these shells are mostly for.
-  if (connection.type !== 'sqlite') await resolveDestination(getHost(connection) ?? '');
+  if (connection.type !== 'sqlite' && !isPgSocketDir(connection)) await resolveDestination(getHost(connection) ?? '');
   return true;
 }
 
@@ -440,7 +452,9 @@ export function setupDBConnectionHandlers(
                 ? 'Shell is available for local/direct connections'
                 : result.reason === 'read-only'
                   ? 'Shell is disabled for read-only connections'
-                  : 'Shell command cannot be built for this connection',
+                  : result.reason === 'redis-tls-verify'
+                    ? "redis-cli can't verify the server's host name"
+                    : 'Shell command cannot be built for this connection',
         };
       }
 
@@ -450,15 +464,22 @@ export function setupDBConnectionHandlers(
       if (!allowed) {
         return { success: false, code: 'DESTINATION_NOT_ALLOWED', error: 'The database destination is not allowed' };
       }
-      // Checked after every await: a lock or an edit during the dialog refuses the stale shell.
-      if (!cryptoManager.isUnlocked()) {
-        return { success: false, code: 'APP_LOCKED', error: 'App is locked' };
-      }
-      if (dbConnectionManager.configRevision(params.connectionId) !== revision) {
-        return { success: false, code: 'PROFILE_CHANGED', error: 'The connection profile changed. Try again.' };
-      }
+      // Checked after every await: a lock or an edit during the dialog or the CA write refuses the stale shell.
+      const stale = () =>
+        !cryptoManager.isUnlocked()
+          ? { success: false, code: 'APP_LOCKED', error: 'App is locked' }
+          : dbConnectionManager.configRevision(params.connectionId) !== revision
+            ? { success: false, code: 'PROFILE_CHANGED', error: 'The connection profile changed. Try again.' }
+            : null;
+      const staleBeforeCa = stale();
+      if (staleBeforeCa) return staleBeforeCa;
 
       ca = await writeShellCa(connection);
+      const staleAfterCa = stale();
+      if (staleAfterCa) {
+        if (ca) await fs.rm(ca.dir, { recursive: true, force: true });
+        return staleAfterCa;
+      }
       const launch = ca ? buildShellLaunch(connection, ca.file) : result;
       const pty = localPtyManager.create({
         shell: launch.shell ?? result.shell,

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import dns from 'node:dns/promises';
@@ -127,7 +127,7 @@ test('host list and detail expose password presence only, and an empty edit pres
     getAll: async () => [host],
     getById: async () => host,
     update,
-  } as unknown as HostQueries);
+  } as unknown as HostQueries, {} as never);
   const expected = { ...host, password_encrypted: null, hasPassword: true };
   assert.deepEqual(await invoke('db:hosts:get-all'), [expected]);
   assert.deepEqual(await invoke('db:hosts:get-by-id', host.id), expected);
@@ -379,7 +379,7 @@ test('S3 re-entry and MongoDB URI-option validation return localized error keys'
 test('a DB tunnel or remote SQLite reuses a named SSH session only for the profile SSH host', async (t) => {
   const hop = (id: string, hostname: string) => ({ id, hostname, port: 22, username: 'u', jump_host_id: null });
   const routes: Record<string, object[]> = { 'db-host': [hop('db-host', 'ssh.a.test')], 'other-host': [hop('other-host', 'ssh.b.test')] };
-  initHostKeyStore({ getRoute: async (id: string) => routes[id] } as unknown as HostQueries);
+  initHostKeyStore({ getRouteSnapshot: async (id: string) => routes[id] } as unknown as HostQueries);
   const session = (id: string, hostId: string) =>
     ({ id, hostId, route: hostRouteKey(routes[hostId] as never), isWorkerSession: false, client: { isConnected: () => true } });
   const sessions: Record<string, object> = {
@@ -461,7 +461,7 @@ test('DB CLI shells refuse while locked and metadata targets, and share the expl
 
   let unlocked = false;
   t.mock.method(cryptoManager, 'isUnlocked', () => unlocked);
-  t.mock.method(cryptoManager, 'decryptData', (value: string) => value);
+  const decrypt = t.mock.method(cryptoManager, 'decryptData', (value: string) => value);
   let allow = true;
   const confirm = t.mock.method(dialog, 'showMessageBox', async () => ({ response: Number(allow) }));
   t.mock.method(MongoClient.prototype, 'connect', async () => { throw new Error('stop here'); });
@@ -514,6 +514,32 @@ test('DB CLI shells refuse while locked and metadata targets, and share the expl
   assert.deepEqual(args.slice(0, -1), ['mongodb://10.0.0.6:27017/app', '--tls', '--tlsCAFile']);
   assert.equal(readFileSync(args.at(-1) as string, 'utf8'), 'CA-PEM');
   assert.equal(path.dirname(args.at(-1) as string), cleanupPaths[0]);
+
+  // A lock or a profile edit while the CA file is written: no shell, and the file is removed.
+  const caDirs = () => readdirSync(tmpdir()).filter((name) => name.startsWith('ownshell-ca-')).length;
+  const before = caDirs();
+  let revision = 0;
+  t.mock.method(dbConnectionManager, 'configRevision', () => revision);
+  for (const [during, code] of [[() => { unlocked = false; }, 'APP_LOCKED'], [() => { revision += 1; }, 'PROFILE_CHANGED']] as const) {
+    decrypt.mock.mockImplementation((value: string) => {
+      if (value === 'CA-PEM') during();
+      return value;
+    });
+    assert.equal((await shell('ms')).code, code);
+    unlocked = true;
+  }
+  decrypt.mock.mockImplementation((value: string) => value);
+  assert.equal(created.length, 2);
+  assert.equal(caDirs(), before);
+
+  // A Unix socket directory is local, so no DNS lookup (it reached psql as -h in 2.2.0); a host
+  // list with a socket directory can also reach a network host, so it is checked as before.
+  rows.sock = { id: 'sock', name: 'Socket', type: 'postgres', host: '/var/run/postgresql', port: 5432, database: 'host=evil', connection_mode: 'local', read_only: 0 };
+  assert.equal((await shell('sock')).sessionId, 'pty-3');
+  assert.deepEqual(created[2].args, ['-h', '/var/run/postgresql', '-p', '5432', '-d', "dbname='host=evil'"]);
+  rows.sock.host = '/tmp,169.254.169.254';
+  assert.equal((await shell('sock')).success, false);
+  assert.equal(created.length, 3);
 });
 
 test('the MongoDB connect guard refuses metadata and private DNS changes before dialing', async (t) => {

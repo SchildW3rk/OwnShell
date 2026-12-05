@@ -7,7 +7,12 @@ import type { DbSslMode } from '../connection/ssl-mode';
 import type { DumpCommandOptions } from './types';
 
 /** Stored connection plus the decrypted SSL settings, as the app's own driver uses them. */
-export type DumpConfig = DBConnectionConfig & { sslMode?: DbSslMode; sslCa?: string };
+export type DumpConfig = DBConnectionConfig & {
+  sslMode?: DbSslMode;
+  sslCa?: string;
+  /** Whether the mongodb+srv TXT record sets authSource (looked up by local-runner before the tool runs). */
+  srvTxtAuthSource?: boolean;
+};
 /** The fields the TLS/host helpers read (also satisfied by the clear-command options). */
 type ToolTarget = Pick<DumpConfig, 'type' | 'executionMode' | 'sslMode' | 'sslCa'> & {
   host?: string | null;
@@ -156,6 +161,16 @@ const mysqlClientScript = (tool: 'mysql' | 'mysqldump') =>
  */
 const PSQL_RESTORE_FLAGS = ['-X', '-v', 'ON_ERROR_STOP=1', '-q'];
 
+/**
+ * The database for psql/pg_dump as a conninfo string holding only dbname: libpq reads a database
+ * argument with `=` (or a postgres:// prefix) as a connection string, so a profile value such as
+ * `host=evil sslmode=disable` could replace the checked host and the TLS settings. Quoted, it is
+ * one literal name.
+ */
+export function pgDatabaseArg(database: string): string {
+  return `dbname='${database.replace(/[\\']/g, '\\$&')}'`;
+}
+
 /** An RDB snapshot can only be restored on the server itself (stop Redis, replace dump.rdb). */
 export const REDIS_IMPORT_UNSUPPORTED =
   'Redis import is not supported: restore an RDB snapshot on the server.';
@@ -199,6 +214,11 @@ function secretValue(config: DumpConfig, port: number): string {
 /** The --config file content for a local mongodump/mongorestore, or undefined when no password is needed. */
 export function mongoConfigFile(config: DumpConfig): string | undefined {
   return config.type === 'mongodb' && hasSecret(config) ? `uri: ${JSON.stringify(localMongoUri(config))}\n` : undefined;
+}
+
+/** Whether localMongoUri() uses the stored connection string (else host/port). */
+export function usesMongoUri(config: DumpConfig): boolean {
+  return Boolean(config.connectionUri) && config.connectionMode !== 'ssh' && config.executionMode !== 'docker';
 }
 
 export function dockerSecretFlag(config: SecretTarget): string {
@@ -272,7 +292,7 @@ export function buildDumpCommand(
           cmd += ` -t ${shellQuote(t)}`;
         }
       }
-      cmd += ` ${shellQuote(database || 'postgres')}`;
+      cmd += ` ${shellQuote(pgDatabaseArg(database || 'postgres'))}`;
       break;
     }
 
@@ -328,7 +348,7 @@ export function buildRestoreCommand(config: DumpConfig, port: number, compressed
 
   switch (type) {
     case 'postgres': {
-      dbCmd = `${tls.env}psql -h ${host} -p ${shellQuote(port)} -U ${shellQuote(username || 'postgres')} -d ${shellQuote(database || 'postgres')} ${PSQL_RESTORE_FLAGS.join(' ')}`;
+      dbCmd = `${tls.env}psql -h ${host} -p ${shellQuote(port)} -U ${shellQuote(username || 'postgres')} -d ${shellQuote(pgDatabaseArg(database || 'postgres'))} ${PSQL_RESTORE_FLAGS.join(' ')}`;
       break;
     }
 
@@ -393,7 +413,7 @@ export function buildLocalDumpCommand(
           baseArgs.push('-t', t);
         }
       }
-      baseArgs.push(database || 'postgres');
+      baseArgs.push(pgDatabaseArg(database || 'postgres'));
       break;
     }
 
@@ -481,7 +501,7 @@ export function buildLocalRestoreCommand(
         '-U',
         username || 'postgres',
         '-d',
-        database || 'postgres',
+        pgDatabaseArg(database || 'postgres'),
         ...PSQL_RESTORE_FLAGS,
       ];
       break;
@@ -593,10 +613,8 @@ export function buildMongoURI(config: DBConnectionConfig, port: number): string 
  * container reaches the server on its own loopback). Otherwise host/port.
  */
 function localMongoUri(config: DumpConfig): string {
-  if (!config.connectionUri || config.connectionMode === 'ssh' || config.executionMode === 'docker') {
-    return buildMongoURI(localMongo(config), localMongoPort(config));
-  }
-  return mongoToolUri(config.connectionUri, config);
+  if (!usesMongoUri(config)) return buildMongoURI(localMongo(config), localMongoPort(config));
+  return mongoToolUri(config.connectionUri as string, config);
 }
 
 /**
@@ -604,11 +622,12 @@ function localMongoUri(config: DumpConfig): string {
  * database) and the stored credentials. Without authSource the driver authenticates against the
  * path's database, so moving the path pins a source (SCRAM and the default mechanism only):
  * authSource in the URI wins, then an SRV record's TXT authSource (the tools read it, so nothing
- * is set), then the profile's auth database, then the old path, then admin.
+ * is set; srvTxtAuthSource says whether there is one), then the profile's auth database, then the
+ * old path, then admin.
  */
 export function mongoToolUri(
   uri: string,
-  config: Pick<DBConnectionConfig, 'database' | 'username' | 'password' | 'authDatabase'>
+  config: Pick<DumpConfig, 'database' | 'username' | 'password' | 'authDatabase' | 'srvTxtAuthSource'>
 ): string {
   const parsed = new ConnectionString(uri);
   const pathDb = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
@@ -617,10 +636,12 @@ export function mongoToolUri(
     // Only with a user: the database tools try to log in whenever authSource is set.
     const pin =
       config.username &&
-      !parsed.isSRV &&
       !parsed.searchParams.has('authSource') &&
       (!mechanism || /^SCRAM-/i.test(mechanism));
-    if (pin) {
+    if (pin && parsed.isSRV && config.srvTxtAuthSource === undefined) {
+      throw new Error('The MongoDB SRV record was not looked up.');
+    }
+    if (pin && !(parsed.isSRV && config.srvTxtAuthSource)) {
       parsed.searchParams.set('authSource', config.authDatabase || pathDb || 'admin');
     }
     parsed.pathname = `/${encodeURIComponent(config.database)}`;

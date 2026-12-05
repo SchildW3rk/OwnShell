@@ -15,6 +15,7 @@ export interface HostKeyClaimContext {
   address: string;
   /** Aborted when the handshake ends before the user answered: close the prompt, store nothing. */
   signal: AbortSignal;
+  keyType: string;
 }
 
 export interface HostKeyCheck {
@@ -53,14 +54,15 @@ export function decideHostKey(expected: string | null, seen: string): HostKeyDec
 export async function runHostKeyClaim(
   check: HostKeyCheck,
   fingerprint: string,
-  address: string
+  address: string,
+  keyType: string
 ): Promise<string | null> {
   if (!check.claim) return null;
   const abort = new AbortController();
   let ended!: () => void;
   check.pending = { abort, ended: new Promise<void>((resolve) => (ended = resolve)) };
   try {
-    const stored = await check.claim(fingerprint, { address, signal: abort.signal });
+    const stored = await check.claim(fingerprint, { address, keyType, signal: abort.signal });
     return abort.signal.aborted ? null : stored;
   } catch {
     return null;
@@ -136,7 +138,11 @@ export function createHostVerifier(check: HostKeyCheck, address: string) {
       verify(check.expected !== null && check.expected === seen);
       return;
     }
-    void runHostKeyClaim(check, seen, address).then((stored) => {
+    // The SSH public key blob starts with a length-prefixed key type (RFC 4253).
+    const length = key.length >= 4 ? key.readUInt32BE(0) : 0;
+    const type = length <= 128 && length <= key.length - 4 ? key.toString('ascii', 4, 4 + length) : '';
+    const keyType = /^[a-zA-Z0-9._@+-]+$/.test(type) ? type : '—';
+    void runHostKeyClaim(check, seen, address, keyType).then((stored) => {
       check.expected = stored;
       verify(stored === seen);
     });

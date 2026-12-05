@@ -1,4 +1,6 @@
 import * as fs from 'fs';
+import { promises as dns } from 'dns';
+import { ConnectionString } from 'mongodb-connection-string-url';
 import { spawn } from 'child_process';
 import { createGzip, createGunzip } from 'zlib';
 import * as os from 'os';
@@ -10,6 +12,7 @@ import {
   buildLocalRestoreCommand,
   mongoConfigFile,
   needsCaFile,
+  usesMongoUri,
   type DumpConfig,
 } from './command-builders';
 import { formatBytes, hasInnerGzip } from './format';
@@ -28,6 +31,7 @@ export async function exportLocal(
     throw new Error(`Required tools not found. Please install: ${toolCheck.installHint}`);
   }
 
+  config = await withSrvTxtAuthSource(config);
   const ca = await writeToolFiles(config);
   try {
     const { command, args } = buildLocalDumpCommand(config, options, ca.caPath, ca.mongoConfigPath);
@@ -116,6 +120,7 @@ export async function importLocal(
 
   // Older OwnShell versions gzipped a `mongodump --gzip` archive again; mongorestore gets it plain.
   const layers = !options.compressed ? 0 : config.type === 'mongodb' && (await hasInnerGzip(inputPath)) ? 2 : 1;
+  config = await withSrvTxtAuthSource(config);
   const ca = await writeToolFiles(config);
   try {
     const { command, args, env } = buildLocalRestoreCommand(config, ca.caPath, ca.mongoConfigPath);
@@ -235,6 +240,23 @@ export async function importLocal(
   } finally {
     await ca.cleanup();
   }
+}
+
+/**
+ * For a mongodb+srv string: whether its TXT record sets authSource, so mongoToolUri() knows when to
+ * pin the explorer's auth database itself (the tools read the same record).
+ */
+export async function withSrvTxtAuthSource(config: DumpConfig): Promise<DumpConfig> {
+  if (config.type !== 'mongodb' || !usesMongoUri(config)) return config;
+  const uri = new ConnectionString(config.connectionUri as string);
+  if (!uri.isSRV) return config;
+  const records = await dns.resolveTxt(uri.hosts[0]).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENODATA' || error.code === 'ENOTFOUND') return [];
+    throw error;
+  });
+  // The driver and the tools refuse more than one TXT record.
+  if (records.length > 1) throw new Error('Invalid MongoDB TXT configuration');
+  return { ...config, srvTxtAuthSource: new URLSearchParams(records[0]?.join('')).has('authSource') };
 }
 
 /**

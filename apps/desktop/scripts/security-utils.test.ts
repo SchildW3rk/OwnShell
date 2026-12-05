@@ -640,7 +640,7 @@ function testLocalDumpUsesArgv() {
   });
 
   assert.equal(command.command, 'pg_dump');
-  assert.deepEqual(command.args.slice(-3), ['-t', tableName, 'appdb']);
+  assert.deepEqual(command.args.slice(-3), ['-t', tableName, "dbname='appdb'"]);
   assert.ok(!command.command.includes(tableName));
 }
 
@@ -717,7 +717,7 @@ function testClearDatabaseCommandQuoting() {
 
   assert.ok(postgresCommand);
   assert.ok(postgresCommand.includes("-U 'app'\\''user'"));
-  assert.ok(postgresCommand.includes("-d 'appdb; touch /tmp/db'"));
+  assert.ok(postgresCommand.includes("-d 'dbname='\\''appdb; touch /tmp/db'\\'''"));
 
   const mysqlCommand = buildClearCommand({
     type: 'mysql',

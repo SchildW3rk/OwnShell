@@ -1,6 +1,6 @@
 import type { Duplex } from 'node:stream';
 import { createBackgroundSSHSession, getOrCreateBackgroundSession, getSSHClient } from '../ipc/ssh';
-import { isRouteCurrent } from '../ssh/host-key-store';
+import { hostRouteKey, isRouteCurrent, type PinnedHostRouteHop } from '../ssh/host-key-store';
 import { sshSessionManager } from '../ssh/session-manager';
 import { ApiRequestError } from './prepare-request';
 
@@ -8,6 +8,34 @@ export async function assertApiSshRouteCurrent(hostId: string, routeKey: string 
   if (!(await isRouteCurrent(hostId, routeKey))) {
     throw new ApiRequestError('SSH_ROUTE_CHANGED', 'The SSH route changed. Reconnect and try again.');
   }
+}
+
+/** A first connection can add pins. Use only pins established over the route first read. */
+export async function establishApiSshPins<T extends PinnedHostRouteHop>(
+  hostId: string, route: T[], readRoute: () => Promise<T[]>
+): Promise<T[]> {
+  if (route.every((hop) => hop.host_key_fingerprint)) return route;
+  await assertApiSshRouteCurrent(hostId, hostRouteKey(route));
+  let sessionId: string;
+  try {
+    sessionId = await getOrCreateBackgroundSession(hostId);
+  } catch {
+    throw new ApiRequestError('NETWORK_HOST_UNAVAILABLE', 'The SSH connection could not be established');
+  }
+  const pinned = await readRoute();
+  const existingPins = new Map(route.map((hop) => [hop.id, hop.host_key_fingerprint]));
+  const sameRoute = hostRouteKey(pinned.map((hop) => ({
+    ...hop, host_key_fingerprint: existingPins.get(hop.id),
+  }))) === hostRouteKey(route);
+  const changedPin = pinned.some((hop) => {
+    const expected = existingPins.get(hop.id);
+    return !hop.host_key_fingerprint || (expected && expected !== hop.host_key_fingerprint);
+  });
+  const session = sshSessionManager.getSession(sessionId);
+  if (!sameRoute || changedPin || session?.route !== hostRouteKey(pinned)) {
+    throw new ApiRequestError('SSH_ROUTE_CHANGED', 'The SSH route changed. Reconnect and try again.');
+  }
+  return pinned;
 }
 
 /** Opens a direct-tcpip channel from the SSH host to host:port. */

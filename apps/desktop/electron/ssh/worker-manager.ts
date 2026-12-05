@@ -35,6 +35,7 @@ interface WorkerHostKeyClaimMessage {
   type: 'host-key-claim';
   sessionId: string;
   fingerprint: string;
+  keyType: string;
 }
 
 interface WorkerHostKeyClaimCancelMessage {
@@ -235,7 +236,7 @@ class SSHWorkerManager {
             config: { ...config, hostKey: { hostId, expected } },
           });
         } else if (msg.type === 'host-key-claim' && msg.sessionId === sessionId) {
-          void runHostKeyClaim(config.hostKey, msg.fingerprint, `${config.host}:${config.port}`).then(
+          void runHostKeyClaim(config.hostKey, msg.fingerprint, `${config.host}:${config.port}`, msg.keyType).then(
             (stored) => worker.postMessage({ type: 'host-key-claim-result', stored })
           );
         } else if (msg.type === 'host-key-claim-cancel' && msg.sessionId === sessionId) {

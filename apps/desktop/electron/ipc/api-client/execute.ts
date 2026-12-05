@@ -3,7 +3,7 @@ import { BrowserWindow, dialog, type WebContents } from 'electron';
 import { realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { Kysely } from 'kysely';
-import { openHostStream } from '../../http/host-stream';
+import { establishApiSshPins, openHostStream } from '../../http/host-stream';
 import {
   sendPreparedRequest,
   type EventStreamHooks,
@@ -31,7 +31,7 @@ import { hostRouteKey } from '../../ssh/host-key-store';
 import { safeHandle } from '../safe-ipc';
 import type { TokenStore } from '../../http/oauth';
 import { createCookieJar } from './cookies';
-import { createTokenStore, oauthTokenProvider } from './oauth';
+import { confirmOAuthEndpoints, createTokenStore, oauthTokenProvider } from './oauth';
 import {
   confirmSecretVariables,
   exportCurl,
@@ -169,7 +169,18 @@ export async function prepareForSend(
   const owner = config.requestId ? ({ type: 'request', id: config.requestId } as const) : null;
   const revealed = await revealAuthSecret(db, config, await loadCollectionChain(db, config.collectionId), owner);
   const { savedRequest } = revealed;
-  const sshRoute = config.networkHostId ? await loadRequestSshRoute(db, config.networkHostId) : undefined;
+  const hostId = config.networkHostId;
+  const readRoute = () => loadRequestSshRoute(db, hostId!);
+  let sshRoute = hostId ? await readRoute() : undefined;
+  const assertActive = () => {
+    if (signal.aborted) throw new ApiRequestError('CANCELLED', 'Request cancelled');
+  };
+  const establishPins = async () => {
+    assertActive();
+    if (hostId && sshRoute) sshRoute = await establishApiSshPins(hostId, sshRoute, readRoute);
+    assertActive();
+    return sshRoute;
+  };
   const { scopes, locked } = await loadVariableScopes(db, config, revealed.chain);
   if (options.runtimeVariables) scopes.unshift({ scope: 'runtime', variables: options.runtimeVariables });
   const prepared = await prepareRequest(
@@ -178,15 +189,15 @@ export async function prepareForSend(
       scopes,
       variablesLocked: locked,
       confirmSecretVariables: async (urls, used, direct) => {
-        await confirmSecretVariables(db, config, urls, used, direct, sshRoute);
+        await confirmSecretVariables(db, config, urls, used, direct, direct ? undefined : await establishPins());
         if (!cryptoManager.isUnlocked()) throw new ApiRequestError('VAULT_LOCKED', 'Unlock OwnShell to use secret variables');
         if (signal.aborted) throw new ApiRequestError('CANCELLED', 'Request cancelled');
       },
       authChain: revealed.chain,
       validateAuthDestination: savedRequest && ((url, headers) =>
-        approveSavedAuthDestination(db, savedRequest, config, url, headers, signal, sshRoute)),
+        approveSavedAuthDestination(db, savedRequest, config, url, headers, signal, establishPins)),
       // Token endpoint requests go direct, never through the request's SSH host; Cancel reaches them too.
-      oauthToken: oauthTokenProvider(tokens, owner, { signal }),
+      oauthToken: oauthTokenProvider(tokens, owner, { signal, confirmEndpoints: (urls) => confirmOAuthEndpoints(db, urls) }),
       loadFile: (filePath, maxBytes) => loadRequestFile(filePath, pickedFiles, maxBytes),
       webSocket: options.webSocket,
     }
@@ -194,6 +205,7 @@ export async function prepareForSend(
   if ((savedRequest || prepared.secretVariables?.length) && !cryptoManager.isUnlocked()) {
     throw new ApiRequestError('VAULT_LOCKED', 'Unlock OwnShell to use saved auth');
   }
+  await establishPins();
   return { ...prepared, sshRouteKey: sshRoute?.length ? hostRouteKey(sshRoute) : undefined };
 }
 

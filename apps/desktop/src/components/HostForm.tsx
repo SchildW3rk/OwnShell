@@ -93,7 +93,8 @@ export const HostForm: React.FC<HostFormProps> = ({
     if (!host) return;
     setIsResettingHostKey(true);
     try {
-      await window.electronAPI.hosts.resetHostKey(host.id);
+      const result = await window.electronAPI.hosts.resetHostKey(host.id);
+      if (!result.success) return;
       setHostKeyFingerprint(null);
       await loadHosts();
     } finally {

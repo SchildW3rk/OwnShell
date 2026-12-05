@@ -1083,6 +1083,7 @@
     "openShellConnectFirst": "Connect to the database first",
     "openShellUnsupported": "Shell is available for local/direct connections",
     "openShellReadOnlyUnsupported": "Shell is disabled for read-only connections",
+    "openShellRedisVerifyUnsupported": "redis-cli can't verify the server's host name, only its CA. To open the shell, set the connection's SSL mode to \"Require, don't verify\".",
     "openShellMissingTarget": "Shell command cannot be built for this connection",
     "openShellMissingToolTitle": "{{tool}} is missing",
     "openShellMissingToolDescription": "OwnShell does not bundle this CLI. Install it locally so OwnShell can open the shell for the connected database.",
@@ -1474,6 +1475,7 @@
       }
     },
     "confirmAuthDestination": {
+      "oauthEndpoints": "Allow OAuth to use the resolved endpoints shown below?",
       "direct": "Direct",
       "verifyTls": "TLS certificate verification enabled",
       "skipTlsVerification": "TLS certificate verification disabled",
@@ -1563,6 +1565,8 @@
       },
       "inheritCollection": "This folder uses the authentication of its parent folder. Top-level folders send no authentication.",
       "oauth2": {
+        "resourceOrigin": "Resource origin",
+        "resourceOriginHelp": "Leave blank to use the only origin found in saved requests. Enter an origin if you have no requests yet or the folder uses multiple origins.",
         "grantType": "Grant type",
         "clientCredentials": "Client Credentials",
         "authorizationCode": "Authorization Code (PKCE)",
@@ -1678,6 +1682,8 @@
       "OAUTH_INSECURE_URL": "OAuth token and authorization URLs must use https:// (http:// is only allowed for localhost and 127.0.0.1). Otherwise the client secret and tokens would travel unencrypted.",
       "INVALID_GRAPHQL_VARIABLES": "The GraphQL variables are not valid JSON.",
       "FOLDER_OAUTH_ORIGIN_REQUIRED": "Folder OAuth needs one resource origin. Save a request that inherits this folder’s auth and resolves to that origin. Requests that resolve to different origins need separate OAuth settings.",
+      "FOLDER_OAUTH_ORIGIN_CHOICE_REQUIRED": "Enter a resource origin for this folder in the Authentication dialog.",
+      "INVALID_FOLDER_OAUTH_ORIGIN": "Enter an origin such as https://api.example.com, without a path or credentials.",
       "WS_TOO_MANY": "Too many open WebSocket connections. Close one first.",
       "WS_BACKPRESSURE": "The server stopped reading; the WebSocket connection was closed.",
       "WS_PROTOCOL": "The server broke the WebSocket protocol: {{detail}}",

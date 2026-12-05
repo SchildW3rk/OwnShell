@@ -32,7 +32,7 @@ export function setupDatabaseHandlers(db: Kysely<Database>) {
 
   logger.info('Setting up database IPC handlers');
 
-  registerHostHandlers(hostQueries);
+  registerHostHandlers(hostQueries, db);
   registerKeyHandlers(keyQueries);
   registerSettingsHandlers(settingsQueries);
   registerSidebarFolderHandlers(sidebarFolderQueries);

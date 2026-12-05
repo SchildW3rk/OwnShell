@@ -18,9 +18,11 @@ import {
   mongoToolUri,
   MYSQL_NO_LOGIN_FILE_SHELL,
   mysqlClient,
+  pgDatabaseArg,
   stdinSecret,
   type DumpConfig,
 } from '../electron/db-explorer/dump/command-builders';
+import { withSrvTxtAuthSource } from '../electron/db-explorer/dump/local-runner';
 import { assertSafeSqlDump, SQLFilterTransform, sqlRestoreError, type DumpDialect } from '../electron/db-explorer/dump/sql-filter';
 import { applySqliteScript, SqlImportError, type SqliteHandle } from '../electron/db-explorer/dump/sqlite-runner';
 import { buildClearCommand, mysqlClearList, PG_DROP, PG_TRUNCATE } from '../electron/db-explorer/dump/clear-command-builder';
@@ -939,6 +941,11 @@ test('PostgreSQL clear empties or drops only the listed relations (RESTRICT) and
   assert.match(PG_TRUNCATE, /CASE c\.relkind WHEN 'r' THEN 'ONLY ' ELSE '' END/);
   assert.match(PG_TRUNCATE, /c\.relkind IN \('r', 'p'\).* AND NOT c\.relispartition;/);
   assert.match(PG_TRUNCATE, /EXECUTE 'TRUNCATE TABLE ' \|\| t \|\| ' RESTRICT'/);
+  // Every partition (any depth) of a listed partitioned table must be a user relation, checked
+  // before the TRUNCATE: an extension's partition would be emptied with its parent.
+  assert.match(PG_TRUNCATE, /BEGIN WITH RECURSIVE tree\(rel\) AS \(SELECT c\.oid FROM pg_class c .*c\.relkind IN \('p'\).* AND NOT c\.relispartition UNION ALL SELECT i\.inhrelid FROM pg_inherits i JOIN tree ON i\.inhparent = tree\.rel\)/);
+  assert.match(PG_TRUNCATE, /WHERE NOT \(n\.nspname <> 'information_schema' AND n\.nspname !~ '\^pg_' AND NOT EXISTS \(.*deptype = 'e'\)\); IF blocked IS NOT NULL THEN RAISE EXCEPTION 'nothing was emptied/);
+  assert.ok(PG_TRUNCATE.indexOf('RAISE EXCEPTION') < PG_TRUNCATE.indexOf('TRUNCATE TABLE'));
   // DROP: all tables in one statement, the other kinds one by one, repeated while it makes progress.
   assert.match(PG_DROP, /format\('DROP %s IF EXISTS %s RESTRICT', kind, names\)/);
   assert.match(PG_DROP, /'TABLE' AS kind, string_agg\(format\('%I\.%I', n\.nspname, c\.relname\), ', '\) AS names FROM .*c\.relkind IN \('r', 'p'\)/);
@@ -1017,8 +1024,16 @@ test('MongoDB tools use the stored connection URI the explorer uses, with the ex
   // With a user the source the URI had is kept: an explicit authSource, else (SRV) the TXT record
   // the tools read themselves, else the profile's auth database, else the old path, else admin.
   const user = { database: 'app', username: 'u@x', password: 'p:w/' };
-  assert.equal(mongoToolUri('mongodb+srv://cluster.example.net/?w=majority', user), 'mongodb+srv://u%40x:p%3Aw%2F@cluster.example.net/app?w=majority');
-  assert.equal(mongoToolUri('mongodb+srv://cluster.example.net/users', { ...user, authDatabase: 'x' }), 'mongodb+srv://u%40x:p%3Aw%2F@cluster.example.net/app');
+  const txt = { ...user, srvTxtAuthSource: true };
+  const noTxt = { ...user, srvTxtAuthSource: false };
+  assert.equal(mongoToolUri('mongodb+srv://cluster.example.net/?w=majority', txt), 'mongodb+srv://u%40x:p%3Aw%2F@cluster.example.net/app?w=majority');
+  assert.equal(mongoToolUri('mongodb+srv://cluster.example.net/users', { ...txt, authDatabase: 'x' }), 'mongodb+srv://u%40x:p%3Aw%2F@cluster.example.net/app');
+  // No TXT authSource: the same fallback as a plain string, not the export database.
+  assert.equal(mongoToolUri('mongodb+srv://cluster.example.net/?w=majority', noTxt), 'mongodb+srv://u%40x:p%3Aw%2F@cluster.example.net/app?w=majority&authSource=admin');
+  assert.equal(mongoToolUri('mongodb+srv://cluster.example.net/users', noTxt), 'mongodb+srv://u%40x:p%3Aw%2F@cluster.example.net/app?authSource=users');
+  assert.equal(mongoToolUri('mongodb+srv://cluster.example.net/users', { ...noTxt, authDatabase: 'x' }), 'mongodb+srv://u%40x:p%3Aw%2F@cluster.example.net/app?authSource=x');
+  // Not looked up: refused rather than guessed.
+  assert.throws(() => mongoToolUri('mongodb+srv://cluster.example.net/users', user), /SRV record was not looked up/);
   assert.equal(mongoToolUri('mongodb+srv://cluster.example.net/?authSource=ext', user), 'mongodb+srv://u%40x:p%3Aw%2F@cluster.example.net/app?authSource=ext');
   assert.equal(mongoToolUri('mongodb://h/users', user), 'mongodb://u%40x:p%3Aw%2F@h/app?authSource=users');
   assert.equal(mongoToolUri('mongodb://h/users', { ...user, authDatabase: 'staff' }), 'mongodb://u%40x:p%3Aw%2F@h/app?authSource=staff');
@@ -1178,4 +1193,54 @@ test('a failed clear stops the import before the restore; client text reaches th
     h.restore();
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('psql and pg_dump get the profile database as one quoted dbname, never as a connection string', () => {
+  // libpq expands a database argument with `=` or a URI prefix; quoted inside dbname='…' it stays a name.
+  assert.equal(pgDatabaseArg('app'), "dbname='app'");
+  assert.equal(pgDatabaseArg("host=evil sslmode=disable"), "dbname='host=evil sslmode=disable'");
+  assert.equal(pgDatabaseArg("it's \\ odd"), "dbname='it\\'s \\\\ odd'");
+  const evil = 'host=evil sslmode=disable';
+  // No password: withStdinSecret would wrap (and quote again) the whole command.
+  const pg = mongo({ type: 'postgres', password: undefined, database: evil });
+  const local = { ...pg, connectionMode: 'local' as const };
+  const quoted = shellQuote(pgDatabaseArg(evil));
+  assert.ok(buildDumpCommand(pg, 5432, { compress: false }).includes(` ${quoted}`));
+  assert.ok(buildRestoreCommand(pg, 5432, false).includes(`-d ${quoted} `));
+  assert.ok(buildClearCommand({ type: 'postgres', port: 5432, mode: 'truncate', database: evil })!.includes(`-d ${quoted} `));
+  assert.equal(buildLocalDumpCommand(local, { compress: false }).args.at(-1), pgDatabaseArg(evil));
+  const restore = buildLocalRestoreCommand(local).args;
+  assert.equal(restore[restore.indexOf('-d') + 1], pgDatabaseArg(evil));
+});
+
+test('a mongodb+srv export looks up the TXT record to know whether it sets authSource', async (t) => {
+  const { promises: dns } = await import('node:dns');
+  let records: string[][] = [];
+  let failure: NodeJS.ErrnoException | undefined;
+  const lookup = t.mock.method(dns, 'resolveTxt', async () => {
+    if (failure) throw failure;
+    return records;
+  });
+  const srv = mongo({ connectionMode: 'local', connectionUri: 'mongodb+srv://cluster.example.net/users' });
+  records = [['authSource=admin&replicaSet=rs']];
+  assert.equal((await withSrvTxtAuthSource(srv)).srvTxtAuthSource, true);
+  assert.equal(lookup.mock.calls[0].arguments[0], 'cluster.example.net');
+  records = [['replicaSet=rs']];
+  const noTxt = await withSrvTxtAuthSource(srv);
+  assert.equal(noTxt.srvTxtAuthSource, false);
+  // The original path is the auth source, not the export database.
+  assert.match(mongoConfigFile(noTxt)!, /@cluster\.example\.net\/app\?authSource=users"/);
+  failure = Object.assign(new Error('none'), { code: 'ENODATA' });
+  assert.equal((await withSrvTxtAuthSource(srv)).srvTxtAuthSource, false);
+  failure = Object.assign(new Error('timeout'), { code: 'ETIMEOUT' });
+  await assert.rejects(withSrvTxtAuthSource(srv), /timeout/);
+  failure = undefined;
+  records = [['authSource=a'], ['authSource=b']];
+  await assert.rejects(withSrvTxtAuthSource(srv), /Invalid MongoDB TXT/);
+  // Not an SRV string, over SSH or in Docker: no lookup.
+  const calls = lookup.mock.callCount();
+  await withSrvTxtAuthSource(mongo({ connectionMode: 'local', connectionUri: 'mongodb://h/users' }));
+  await withSrvTxtAuthSource({ ...srv, connectionMode: 'ssh' });
+  await withSrvTxtAuthSource({ ...srv, executionMode: 'docker', dockerContainer: 'm' });
+  assert.equal(lookup.mock.callCount(), calls);
 });

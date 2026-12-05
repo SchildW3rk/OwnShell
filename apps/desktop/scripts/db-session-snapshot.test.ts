@@ -117,7 +117,7 @@ test('a backup restore ends open DB sessions and shells, and refuses imports sta
 test('a DB tunnel that must reuse a session refuses it once the host route changed', async (t) => {
   const hop = (hostname: string) => ({ id: 'h1', hostname, port: 22, username: 'u', jump_host_id: null });
   let route = [hop('ssh.a.test')];
-  initHostKeyStore({ getRoute: async () => route } as unknown as HostQueries);
+  initHostKeyStore({ getRouteSnapshot: async () => route } as unknown as HostQueries);
   const session = {
     id: 'ssh-1', hostId: 'h1', hostname: 'ssh.a.test', route: hostRouteKey(route), isWorkerSession: false,
     client: { isConnected: () => true, getClient: () => null },

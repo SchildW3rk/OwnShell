@@ -8,7 +8,7 @@ import { Kysely, SqliteDialect } from 'kysely';
 import { HostQueries, type Database } from '@ownshell/core';
 import { runIncrementalMigrations } from '../electron/db/incremental-migrations';
 import { createHostVerifier } from '../electron/ssh/host-key';
-import { initHostKeyStore, loadHostKeyCheck, loadHostRoute } from '../electron/ssh/host-key-store';
+import { hostRouteKey, initHostKeyStore, isRouteCurrent, loadHostKeyCheck, loadHostRoute } from '../electron/ssh/host-key-store';
 import { buildJumpChain } from '../electron/ipc/ssh/jump-chain';
 
 function createDb(): Kysely<Database> {
@@ -120,19 +120,7 @@ test('an edit sent during the check-and-write waits for it, then clears the pin'
 
 test('host edited after the user trusted the key, before the write: key not stored', async () => {
   const queries = await setup();
-  const prompts: { requestId: string }[] = [];
-  (electron.BrowserWindow as unknown as { getAllWindows: () => unknown[] }).getAllWindows = () => [
-    {
-      isDestroyed: () => false,
-      isVisible: () => true,
-      webContents: {
-        isDestroyed: () => false,
-        send: (channel: string, payload: { requestId: string }) => {
-          if (channel === 'ssh:host-key:prompt') prompts.push(payload);
-        },
-      },
-    },
-  ];
+  const { prompts, trust } = showPrompts();
   const claim = queries.claimHostKey.bind(queries);
   // Edit lands after every check in the store, right before the write.
   queries.claimHostKey = async (...args) => {
@@ -146,40 +134,26 @@ test('host edited after the user trusted the key, before the write: key not stor
   );
   await new Promise((resolve) => setTimeout(resolve, 10));
   assert.equal(prompts.length, 1);
-  const handlers = (electron as unknown as { __testIpcMainHandlers: Map<string, Function> })
-    .__testIpcMainHandlers;
-  const frame = { url: 'ownshell://app/index.html' };
-  await handlers.get('ssh:host-key:answer')!(
-    { senderFrame: frame, sender: { mainFrame: frame } },
-    { requestId: prompts[0].requestId, trust: true }
-  );
+  trust();
   assert.equal(await verified, false);
   assert.equal(await fingerprint(queries), null);
 });
 
 function showPrompts() {
-  const prompts: { requestId: string; address: string }[] = [];
-  (electron.BrowserWindow as unknown as { getAllWindows: () => unknown[] }).getAllWindows = () => [
-    {
-      isDestroyed: () => false,
-      isVisible: () => true,
-      webContents: {
-        isDestroyed: () => false,
-        send: (channel: string, payload: { requestId: string; address: string }) => {
-          if (channel === 'ssh:host-key:prompt') prompts.push(payload);
-        },
-      },
-    },
-  ];
-  const handlers = (electron as unknown as { __testIpcMainHandlers: Map<string, Function> })
-    .__testIpcMainHandlers;
-  const frame = { url: 'ownshell://app/index.html' };
-  const trust = (requestId: string) =>
-    handlers.get('ssh:host-key:answer')!(
-      { senderFrame: frame, sender: { mainFrame: frame } },
-      { requestId, trust: true }
-    );
-  return { prompts, trust };
+  const prompts: Electron.MessageBoxOptions[] = [];
+  electron.BrowserWindow.getAllWindows = () => [{
+    isDestroyed: () => false,
+    isVisible: () => true,
+    webContents: { isDestroyed: () => false },
+  } as Electron.BrowserWindow];
+  let trust!: () => void;
+  electron.dialog.showMessageBox = (async (_parent: Electron.BrowserWindow, options: Electron.MessageBoxOptions) => {
+    prompts.push(options);
+    return new Promise((resolve) => {
+      trust = () => resolve({ response: 1, checkboxChecked: false });
+    });
+  }) as typeof electron.dialog.showMessageBox;
+  return { prompts, trust: () => trust() };
 }
 const noKeys = async () => null;
 
@@ -219,7 +193,7 @@ test('jump host edited after its key was trusted, before the write: key not stor
   );
   await new Promise((resolve) => setTimeout(resolve, 10));
   assert.equal(prompts.length, 1);
-  await trust(prompts[0].requestId);
+  trust();
   assert.equal(await verified, false);
   assert.equal(await fingerprint(queries, 'j1'), null);
 });
@@ -227,15 +201,20 @@ test('jump host edited after its key was trusted, before the write: key not stor
 test('unchanged route: the jump host key is stored after the user trusts it', async () => {
   const queries = await setup();
   initHostKeyStore(queries);
-  const [hop] = await buildJumpChain(await loadHostRoute('h1'), noKeys);
-  const { prompts, trust } = showPrompts();
+  const route = await loadHostRoute('h1');
+  const [hop] = await buildJumpChain(route, noKeys);
+  const { trust } = showPrompts();
   const verified = new Promise<boolean>((resolve) =>
     createHostVerifier(hop.hostKey, 'bastion.example:22')(Buffer.from('real'), resolve)
   );
   await new Promise((resolve) => setTimeout(resolve, 10));
-  await trust(prompts[0].requestId);
+  trust();
   assert.equal(await verified, true);
   assert.ok(await fingerprint(queries, 'j1'));
+  const sessionRoute = hostRouteKey(route, [hop.hostKey]);
+  assert.equal(await isRouteCurrent('h1', sessionRoute), true);
+  await queries.update('j1', { host_key_fingerprint: 'SHA256:different' });
+  assert.equal(await isRouteCurrent('h1', sessionRoute), false);
 });
 
 test('route snapshot refuses a looping jump host or an unknown host', async () => {

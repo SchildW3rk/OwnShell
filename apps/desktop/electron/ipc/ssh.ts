@@ -227,7 +227,7 @@ export async function getOrCreateBackgroundSession(hostId: string): Promise<stri
   const cached = backgroundConnectionCache.get(hostId);
   if (cached) {
     const sessionId = await cached; // a failed attempt fails every waiter; the creator evicts it
-    if (isSessionConnected(sessionId)) {
+    if (isSessionConnected(sessionId) && await isSessionRouteCurrent(sessionId)) {
       return sessionId;
     }
     // Only drop the entry if nobody replaced it meanwhile.
@@ -262,7 +262,7 @@ export function setupSSHHandlers(mainWindow: BrowserWindow, db: Kysely<Database>
   // Store references for module-level functions
   moduleHostQueries = hostQueries;
   moduleKeyQueries = keyQueries;
-  initHostKeyStore(hostQueries);
+  initHostKeyStore(hostQueries, db);
 
   const ctx = {
     mainWindow,
@@ -443,8 +443,7 @@ export async function createBackgroundSSHSession(hostId: string): Promise<string
   const client = new SSH2Adapter();
 
   // Register session in SessionManager (no stream handler for background session)
-  sshSessionManager.createSession(sessionId, client, hostId, host.hostname, host.username).route =
-    hostRouteKey(route);
+  const session = sshSessionManager.createSession(sessionId, client, hostId, host.hostname, host.username);
 
   // Connect to SSH server
   const connectionConfig = {
@@ -466,6 +465,7 @@ export async function createBackgroundSSHSession(hostId: string): Promise<string
       await client.connect(connectionConfig);
     }
 
+    session.route = hostRouteKey(route, [connectionConfig.hostKey, ...jumpChain.map((hop) => hop.hostKey)]);
     logger.info('Background SSH session established', {
       sessionId,
       hostId,

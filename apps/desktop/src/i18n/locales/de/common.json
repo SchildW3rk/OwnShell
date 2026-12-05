@@ -1083,6 +1083,7 @@
     "openShellConnectFirst": "Verbinde zuerst die Datenbank",
     "openShellUnsupported": "Shell ist für lokale/direkte Verbindungen verfügbar",
     "openShellReadOnlyUnsupported": "Shell ist für Read-only-Verbindungen deaktiviert",
+    "openShellRedisVerifyUnsupported": "redis-cli kann den Hostnamen des Servers nicht prüfen, nur seine CA. Um die Shell zu öffnen, stelle den SSL-Modus der Verbindung auf „Erforderlich, nicht prüfen“.",
     "openShellMissingTarget": "Shell-Befehl kann für diese Verbindung nicht erstellt werden",
     "openShellMissingToolTitle": "{{tool}} fehlt",
     "openShellMissingToolDescription": "OwnShell bündelt diese CLI bewusst nicht. Installiere sie lokal, damit OwnShell die Shell für die verbundene Datenbank öffnen kann.",
@@ -1474,6 +1475,7 @@
       }
     },
     "confirmAuthDestination": {
+      "oauthEndpoints": "OAuth für die unten angezeigten aufgelösten Endpunkte erlauben?",
       "direct": "Direkt",
       "verifyTls": "TLS-Zertifikatsprüfung aktiviert",
       "skipTlsVerification": "TLS-Zertifikatsprüfung deaktiviert",
@@ -1563,6 +1565,8 @@
       },
       "inheritCollection": "Dieser Ordner nutzt die Authentifizierung seines übergeordneten Ordners. Ordner auf oberster Ebene senden keine Authentifizierung.",
       "oauth2": {
+        "resourceOrigin": "Ressourcen-Origin",
+        "resourceOriginHelp": "Leer lassen, wenn die gespeicherten Requests genau einen Origin verwenden. Ohne Requests oder bei mehreren Origins einen Origin eingeben.",
         "grantType": "Grant-Typ",
         "clientCredentials": "Client Credentials",
         "authorizationCode": "Authorization Code (PKCE)",
@@ -1678,6 +1682,8 @@
       "OAUTH_INSECURE_URL": "OAuth-Token- und Autorisierungs-URLs müssen https:// verwenden (http:// ist nur für localhost und 127.0.0.1 erlaubt). Sonst würden Client-Secret und Tokens unverschlüsselt übertragen.",
       "INVALID_GRAPHQL_VARIABLES": "Die GraphQL-Variablen sind kein gültiges JSON.",
       "FOLDER_OAUTH_ORIGIN_REQUIRED": "Ordner-OAuth braucht genau einen Ressourcen-Origin. Speichere einen Request, der die Auth dieses Ordners erbt und sich zu diesem Origin auflösen lässt. Requests mit verschiedenen Origins brauchen eigene OAuth-Einstellungen.",
+      "FOLDER_OAUTH_ORIGIN_CHOICE_REQUIRED": "Gib im Authentifizierungsdialog einen Ressourcen-Origin für diesen Ordner ein.",
+      "INVALID_FOLDER_OAUTH_ORIGIN": "Gib einen Origin wie https://api.example.com ohne Pfad oder Zugangsdaten ein.",
       "WS_TOO_MANY": "Zu viele offene WebSocket-Verbindungen. Schließe zuerst eine.",
       "WS_BACKPRESSURE": "Der Server liest nicht mehr; die WebSocket-Verbindung wurde geschlossen.",
       "WS_PROTOCOL": "Der Server hat das WebSocket-Protokoll verletzt: {{detail}}",

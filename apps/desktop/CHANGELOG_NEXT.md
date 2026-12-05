@@ -20,9 +20,9 @@ Security release. An independent review found 21 issues; this release addresses 
 - MongoDB backups and restores no longer put the password in the process list (needs MongoDB Database Tools 100.3 or newer when a password is set). The MongoDB shell (`mongosh`) now asks for the password itself instead of receiving it on the command line.
 
 ### SSH
-- The first time you connect to a server, OwnShell shows its fingerprint and waits (up to two minutes) for you to confirm before it sends a password or key. This applies to terminals, file transfer, tunnels, Docker, databases over SSH and every jump host.
+- The first time you connect to a server, OwnShell shows its fingerprint in a system dialog and waits (up to two minutes) for you to confirm before it sends a password or key. This applies to terminals, file transfer, tunnels, Docker, databases over SSH and every jump host.
 - The system terminal now checks the server key OwnShell stored (needs OpenSSH 8.5+, included in macOS 12 and later). Shared connections (`ControlMaster`) can no longer skip that check. Keys stored by older versions stay valid.
-- The confirmed server address, the connection and the stored key always use the same host and jump-host settings, even if you edit a host while connecting. Changing a host's address or port resets its stored key.
+- The confirmed server address, the connection and the stored key always use the same host and jump-host settings, even if you edit a host while connecting. Changing a host's address or port resets its stored key. Resetting a stored key is also confirmed in a system dialog, and it ends approvals and reused sessions that relied on the old key.
 - The built-in SSH no longer offers outdated algorithms (SHA-1 key exchange, DSA keys, CBC ciphers). Very old servers that need them get a clear message.
 
 ### Read-only database connections
@@ -45,9 +45,9 @@ Security release. An independent review found 21 issues; this release addresses 
 - MongoDB connections in the database explorer need an unlocked app; cloud metadata addresses are refused for the start addresses and for members found by name, and a member given as such an IP address ends the connection. Private, local or SSH-tunnelled servers need a confirmation once per app start, which also covers private replica-set members. Proxy options and the AWS, Kerberos and OIDC authentication mechanisms are not supported for MongoDB.
 - Saved API credentials work with a variable base URL such as `{{baseUrl}}/invoices`: OwnShell asks once for the server the variable points to and asks again when it changes.
 - Database tunnels reuse an open SSH connection only if the host's address and jump hosts have not changed; the same applies to API requests sent through an SSH host.
-- Folder OAuth (“Get new token”) works with a variable base URL; you confirm the server once and the token is bound to it.
-- Database shells (`psql`, `mysql`, `mongosh`, `redis-cli`, `sqlite3`) need an unlocked app, refuse cloud metadata addresses, share MongoDB's private-address confirmation and use the profile's TLS mode and CA certificate. MongoDB exports and imports use them too.
-- Compressed MongoDB exports can be restored again (older OwnShell archives too). PostgreSQL “drop and recreate” no longer removes dependent objects outside the cleared tables: if a function, type or extension table depends on them, clearing stops with a message naming it and nothing is changed.
+- Folder OAuth (“Get new token”) works with a variable base URL; you confirm the server once and the token is bound to it. If a folder has no requests yet or several servers, you enter the server the token is for. OAuth endpoints that use variables are confirmed in a system dialog before credentials are sent.
+- Database shells (`psql`, `mysql`, `mongosh`, `redis-cli`, `sqlite3`) need an unlocked app, refuse cloud metadata addresses, share MongoDB's private-address confirmation and use the profile's TLS mode and CA certificate (`redis-cli` cannot check the server name, so its shell needs **Require, don't verify**). MongoDB exports and imports use them too. `psql` and `pg_dump` take the database name only as a name, so it cannot change the server or TLS settings. PostgreSQL shells over a Unix socket work as before.
+- Compressed MongoDB exports can be restored again (older OwnShell archives too). PostgreSQL “drop and recreate” no longer removes dependent objects outside the cleared tables: if a function, type or extension table depends on them, clearing stops with a message naming it and nothing is changed. The same applies to partitions that belong to an extension.
 - Security dialogs from the background process (server key, private addresses, secret variables) use your system language when you have not chosen one.
 - Locking clears cached S3 connections, stops pending OAuth sign-ins and clears loaded data from the window; views reload after unlocking. Open terminals and connections stay open.
 

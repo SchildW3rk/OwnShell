@@ -13,6 +13,7 @@ import {
   invalidateOAuthAcquisitions,
   storedAuthConfig,
   type ResolvedOAuth,
+  type ObtainOptions,
   type TokenStore,
 } from '../../http/oauth';
 import { ApiRequestError, prepareRequest, resolveAuth } from '../../http/prepare-request';
@@ -123,7 +124,7 @@ export function createTokenStore(db: Kysely<Database>): TokenStore & {
 export function oauthTokenProvider(
   store: TokenStore,
   requestOwner: AuthOwner | null,
-  options: { force?: boolean; openUrl?: (url: string) => Promise<void>; signal?: AbortSignal } = {}
+  options: Pick<ObtainOptions, 'force' | 'openUrl' | 'signal' | 'confirmEndpoints'> = {}
 ) {
   return async (config: ResolvedOAuth, sourceId: string | undefined, url?: string): Promise<string | undefined> => {
     const owner = sourceId ? { type: 'collection' as const, id: sourceId } : requestOwner;
@@ -177,22 +178,40 @@ async function resolveFolderOAuthOrigin(db: Kysely<Database>, folderId: string):
     }
   }
   if (origins.size !== 1) {
-    throw new ApiRequestError('FOLDER_OAUTH_ORIGIN_REQUIRED', 'Folder OAuth requires one saved resource origin');
+    throw new ApiRequestError('FOLDER_OAUTH_ORIGIN_CHOICE_REQUIRED', 'Enter a resource origin for folder OAuth');
   }
   return [...origins][0];
 }
 
+function explicitFolderOrigin(text: string): string {
+  const url = URL.parse(text);
+  if (!url || !/^(?:https?|wss?):\/\/[^/\\?#@\s]+\/?$/i.test(text) ||
+      url.username || url.password || url.pathname !== '/') {
+    throw new ApiRequestError('INVALID_FOLDER_OAUTH_ORIGIN', 'Enter a valid resource origin');
+  }
+  return url.origin;
+}
+
 /** "Get new token": prepares like a send (variables, inheritance) with a forced token request. */
-async function fetchNewToken(db: Kysely<Database>, store: TokenStore, config: HttpRequestConfig, owner: AuthOwner) {
+async function fetchNewToken(
+  db: Kysely<Database>, store: TokenStore, config: HttpRequestConfig, owner: AuthOwner, resourceOrigin?: string
+) {
   const chain = await loadCollectionChain(db, owner.type === 'collection' ? owner.id : config.collectionId);
   const revealed = await revealAuthSecret(db, config, chain, owner, 'token');
   const { scopes, locked } = await loadVariableScopes(db, config, chain);
-  const folderOrigin = owner.type === 'collection' ? await resolveFolderOAuthOrigin(db, owner.id) : undefined;
+  const folderOrigin = owner.type === 'collection'
+    ? resourceOrigin ? explicitFolderOrigin(resourceOrigin) : await resolveFolderOAuthOrigin(db, owner.id)
+    : undefined;
   let obtained = false;
-  const provider = oauthTokenProvider(store, owner, { force: true, openUrl: openInBrowser });
+  const provider = oauthTokenProvider(store, owner, {
+    force: true,
+    openUrl: openInBrowser,
+    confirmEndpoints: (urls) => confirmOAuthEndpoints(db, urls),
+  });
   await prepareRequest(
-    { ...config, authConfig: revealed.authConfig },
+    { ...config, url: folderOrigin ?? config.url, authConfig: revealed.authConfig },
     {
+      webSocket: folderOrigin?.startsWith('ws'),
       scopes,
       variablesLocked: locked,
       confirmSecretVariables: async (urls, used, direct) => {
@@ -223,6 +242,11 @@ async function fetchNewToken(db: Kysely<Database>, store: TokenStore, config: Ht
   if (!obtained) throw new ApiRequestError('OAUTH_FAILED', 'This request does not use OAuth 2.0', 'not_oauth');
 }
 
+export async function confirmOAuthEndpoints(db: Kysely<Database>, urls: URL[]): Promise<void> {
+  await confirmAuthDestination(db, undefined, false, undefined, urls);
+  if (!cryptoManager.isUnlocked()) throw new ApiRequestError('VAULT_LOCKED', 'Unlock OwnShell to obtain an OAuth token');
+}
+
 export function registerApiOAuthHandlers(db: Kysely<Database>): void {
   const store = createTokenStore(db);
 
@@ -242,10 +266,10 @@ export function registerApiOAuthHandlers(db: Kysely<Database>): void {
 
   safeHandle(
     'api:oauth:get-token',
-    z.object({ config: executeRequestSchema, owner: authOwnerSchema }),
-    async (_event, { config, owner }) => {
+    z.object({ config: executeRequestSchema, owner: authOwnerSchema, resourceOrigin: z.string().trim().max(2048).optional() }),
+    async (_event, { config, owner, resourceOrigin }) => {
       try {
-        await fetchNewToken(db, store, config, owner);
+        await fetchNewToken(db, store, config, owner, resourceOrigin);
         logger.info('OAuth token obtained', { owner: owner.type });
         return { ok: true as const };
       } catch (error) {

@@ -1,4 +1,8 @@
-import { HostQueries, HostUpdate, NewHost } from '@ownshell/core';
+import { HostQueries, HostUpdate, NewHost, SettingsQueries, type Database } from '@ownshell/core';
+import { BrowserWindow } from 'electron';
+import type { Kysely } from 'kysely';
+import { confirmHostKeyReset } from '../../ssh/host-key-prompt';
+import { hostKeyResetSetting } from '../../ssh/host-key-store';
 import { v4 as uuidv4 } from 'uuid';
 import { logger } from '../../logger';
 import { cryptoManager } from '../../security/crypto';
@@ -15,7 +19,7 @@ function publicHost<T extends Pick<NewHost, 'password_encrypted'>>(host: T) {
   return { ...host, password_encrypted: null, hasPassword: !!host.password_encrypted };
 }
 
-export function registerHostHandlers(hostQueries: HostQueries): void {
+export function registerHostHandlers(hostQueries: HostQueries, db: Kysely<Database>): void {
   safeHandle('db:hosts:get-all', noPayloadSchema, async () => {
     try {
       logger.debug('IPC: db:hosts:get-all');
@@ -147,10 +151,34 @@ export function registerHostHandlers(hostQueries: HostQueries): void {
     }
   });
 
-  safeHandle('db:hosts:reset-host-key', idSchema, async (_event, id) => {
-    logger.info('IPC: db:hosts:reset-host-key', { id });
-    await hostQueries.update(id, { host_key_fingerprint: null, updated_at: Date.now() });
-    return { success: true };
+  safeHandle('db:hosts:reset-host-key', idSchema, async (event, id) => {
+    if (!cryptoManager.isUnlocked()) return { success: false };
+    const host = await hostQueries.getById(id);
+    if (!host?.host_key_fingerprint) return { success: false };
+    const settings = new SettingsQueries(db);
+    const key = hostKeyResetSetting(id);
+    const marker = await settings.get(key);
+    const confirmed = await confirmHostKeyReset({
+      label: host.label,
+      address: `${host.hostname}:${host.port}`,
+      fingerprint: host.host_key_fingerprint,
+    }, settings, BrowserWindow.fromWebContents(event.sender));
+    if (!confirmed || !cryptoManager.isUnlocked()) return { success: false };
+
+    return db.transaction().execute(async (trx) => {
+      const currentSettings = new SettingsQueries(trx);
+      if (await currentSettings.get(key) !== marker || !cryptoManager.isUnlocked()) return { success: false };
+      const updated_at = Date.now();
+      const result = await trx.updateTable('hosts').set({ host_key_fingerprint: null, updated_at })
+        .where('id', '=', id)
+        .where('hostname', '=', host.hostname)
+        .where('port', '=', host.port)
+        .where('host_key_fingerprint', '=', host.host_key_fingerprint!)
+        .executeTakeFirst();
+      if (result.numUpdatedRows !== 1n) return { success: false };
+      await currentSettings.set({ key, value: uuidv4(), updated_at });
+      return { success: true };
+    });
   });
 
   safeHandle('db:hosts:validate-jump-chain', jumpChainSchema, async (_event, params) => {

@@ -136,7 +136,6 @@ export function setupSSHConnectionHandlers(ctx: SSHIPCContext) {
             null, // streamHandler added later
             false // not a worker session
           );
-          managedSession.route = hostRouteKey(route);
 
           // Connect to SSH server (with or without jump hosts)
           if (jumpChain.length > 0) {
@@ -145,6 +144,7 @@ export function setupSSHConnectionHandlers(ctx: SSHIPCContext) {
             await client.connect(connectionConfig);
           }
 
+          managedSession.route = hostRouteKey(route, [connectionConfig.hostKey, ...jumpChain.map((hop) => hop.hostKey)]);
           logger.info('SSH client connected, opening shell', { sessionId });
 
           // Open interactive shell

@@ -30,7 +30,8 @@ export type ApiRequestErrorCode =
   | 'OAUTH_FAILED'
   | 'OAUTH_TOKEN_REQUIRED'
   | 'OAUTH_INSECURE_URL'
-  | 'FOLDER_OAUTH_ORIGIN_REQUIRED'
+  | 'FOLDER_OAUTH_ORIGIN_CHOICE_REQUIRED'
+  | 'INVALID_FOLDER_OAUTH_ORIGIN'
   | 'INVALID_GRAPHQL_VARIABLES';
 
 /** Error with a stable code the renderer can translate; `detail` is safe to show (names only, no values). */
@@ -495,6 +496,7 @@ async function assembleRequest(
         grantType: auth.config.grantType === 'authorization_code' ? 'authorization_code' : 'client_credentials',
         tokenUrl,
         authUrl,
+        variableEndpoints: [auth.config.tokenUrl, auth.config.authUrl].some((url) => url?.includes('{{')),
         clientId: interpolate(auth.config.clientId ?? '').trim(),
         clientSecret: interpolate(auth.config.clientSecret ?? ''),
         scopes: interpolate(auth.config.scopes ?? '').trim(),

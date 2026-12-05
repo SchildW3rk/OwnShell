@@ -27,6 +27,7 @@ export interface ResolvedOAuth {
   scopes: string;
   audience: string;
   clientAuth: OAuthClientAuth;
+  variableEndpoints?: boolean;
   variableSources?: Array<[string, string, string | undefined]>;
 }
 
@@ -97,7 +98,7 @@ function httpUrl(text: string, field: string): URL {
   } catch {
     throw oauthError(field);
   }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw oauthError(field);
+  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.username || url.password) throw oauthError(field);
   if (isInsecureOAuthUrl(url)) throw new ApiRequestError('OAUTH_INSECURE_URL', `OAuth ${field} must use https`, field);
   return url;
 }
@@ -276,6 +277,7 @@ export interface ObtainOptions {
   force?: boolean;
   /** Allowed to open the browser (manual "Get new token" only, never on send). */
   openUrl?: (url: string) => Promise<void>;
+  confirmEndpoints?: (endpoints: URL[]) => Promise<void>;
   fetch?: typeof fetch;
   now?: () => number;
   /** The send's Cancel; on a token request shared with other sends it only detaches this caller. */
@@ -327,7 +329,7 @@ export async function obtainAccessToken(config: ResolvedOAuth, options: ObtainOp
   const callerSignal = options.signal ? AbortSignal.any([options.signal, sessionSignal]) : sessionSignal;
   // "Get new token" may open the browser and is never shared with sends.
   if (!options.ownerKey || options.force) return acquireForOwner(config, options, callerSignal);
-  const key = `${options.ownerKey}\n${tokenFingerprint(config, options.resourceOrigin)}`;
+  const key = `${options.ownerKey}\n${tokenFingerprint(config, options.resourceOrigin)}\n${!!config.variableEndpoints}`;
   let flight = inFlight.get(key);
   if (!flight) {
     const controller = new AbortController();
@@ -389,21 +391,29 @@ async function acquireToken(config: ResolvedOAuth, options: ObtainOptions, signa
     return token.access_token;
   };
 
-  if (current) {
-    if (current.expiresAt === null || current.expiresAt - EXPIRY_SKEW_MS > now()) return current.accessToken;
-    if (current.refreshToken) {
-      try {
-        const refreshed = await requestToken(
-          config,
-          { grant_type: 'refresh_token', refresh_token: current.refreshToken },
-          fetchImpl,
-          signal
-        );
-        return await save(refreshed, current.refreshToken);
-      } catch {
-        if (signal?.aborted) throw cancelled();
-        // Refresh token expired or revoked: fall back to a new grant below.
-      }
+  if (current && (current.expiresAt === null || current.expiresAt - EXPIRY_SKEW_MS > now())) {
+    return current.accessToken;
+  }
+  if (config.variableEndpoints &&
+      (current?.refreshToken || config.grantType === 'client_credentials' || options.openUrl)) {
+    const endpoints = [httpUrl(config.tokenUrl, 'tokenUrl')];
+    if (config.grantType === 'authorization_code') endpoints.push(httpUrl(config.authUrl, 'authUrl'));
+    if (!options.confirmEndpoints) throw new ApiRequestError('AUTH_DESTINATION_CHANGED', 'OAuth endpoints require confirmation');
+    await options.confirmEndpoints(endpoints);
+    if (signal?.aborted) throw cancelled();
+  }
+  if (current?.refreshToken) {
+    try {
+      const refreshed = await requestToken(
+        config,
+        { grant_type: 'refresh_token', refresh_token: current.refreshToken },
+        fetchImpl,
+        signal
+      );
+      return await save(refreshed, current.refreshToken);
+    } catch {
+      if (signal?.aborted) throw cancelled();
+      // Refresh token expired or revoked: fall back to a new grant below.
     }
   }
 

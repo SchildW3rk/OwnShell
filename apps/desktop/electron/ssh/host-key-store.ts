@@ -4,26 +4,58 @@
 
 import {
   SSHConnectionError,
+  SettingsQueries,
+  type Database,
   toHostRoute,
   type HostQueries,
   type HostRouteHop,
   type HostsTable,
 } from '@ownshell/core';
+import type { Kysely } from 'kysely';
 import { logger } from '../logger';
 import type { HostKeyCheck } from './host-key';
-import { confirmHostKey, registerHostKeyPromptHandler } from './host-key-prompt';
+import { confirmHostKey } from './host-key-prompt';
 
 let hostQueries: HostQueries | null = null;
 
-export function initHostKeyStore(queries: HostQueries): void {
+let database: Kysely<Database> | undefined;
+const resetKeyPrefix = 'ssh.hostKeyReset.';
+export const hostKeyResetSetting = (hostId: string) => resetKeyPrefix + hostId;
+
+export function initHostKeyStore(queries: HostQueries, db?: Kysely<Database>): void {
   hostQueries = queries;
-  registerHostKeyPromptHandler();
+  database = db;
+}
+
+export type PinnedHostRouteHop = HostRouteHop & {
+  host_key_fingerprint?: string | null;
+  resetMarker?: string;
+};
+
+export async function readPinnedHostRoute(queries: HostQueries, hostId: string, db?: Kysely<Database>) {
+  const readResets = async () => new Map(db ? (await db.selectFrom('app_settings').select(['key', 'value'])
+    .where('key', 'like', resetKeyPrefix + '%').execute()).map(({ key, value }) => [key, value]) : []);
+  const before = await readResets();
+  const route = await queries.getRouteSnapshot(hostId);
+  const after = await readResets();
+  return route.map((hop) => {
+    const key = hostKeyResetSetting(hop.id);
+    const resetMarker = before.get(key);
+    if (resetMarker !== after.get(key)) throw new SSHConnectionError('SSH host key changed during route lookup');
+    return { ...hop, resetMarker };
+  });
 }
 
 const sameRoute = (a: HostRouteHop[], b: HostRouteHop[]) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Fingerprint of a route (target and jump hops) to store on a session opened over it. */
-export const hostRouteKey = (route: HostRouteHop[]): string => JSON.stringify(toHostRoute(route));
+export function hostRouteKey(route: PinnedHostRouteHop[], checks?: HostKeyCheck[]): string {
+  return JSON.stringify(toHostRoute(route).map((hop, i) => ({
+    ...hop,
+    fingerprint: checks?.find((check) => check.hostId === hop.id)?.seen ?? route[i].host_key_fingerprint ?? null,
+    reset: route[i].resetMarker ?? null,
+  })));
+}
 
 /**
  * True while `hostId` is still stored with the route `key` was taken from. An edited address,
@@ -32,7 +64,7 @@ export const hostRouteKey = (route: HostRouteHop[]): string => JSON.stringify(to
 export async function isRouteCurrent(hostId: string, key: string | undefined): Promise<boolean> {
   if (!key) return false;
   try {
-    return key === hostRouteKey(await store().getRoute(hostId));
+    return key === hostRouteKey(await readPinnedHostRoute(store(), hostId, database));
   } catch {
     return false;
   }
@@ -49,8 +81,8 @@ function store(): HostQueries {
  * The host and its jump hosts (target first) from one read. A connection is built from this
  * snapshot only, and each hop's host key check gets its part of it (loadHostKeyCheck).
  */
-export async function loadHostRoute(hostId: string): Promise<HostsTable[]> {
-  const route = await store().getRouteSnapshot(hostId);
+export async function loadHostRoute(hostId: string) {
+  const route = await readPinnedHostRoute(store(), hostId, database);
   const last = route[route.length - 1];
   if (!last) throw new SSHConnectionError('SSH host not found');
   if (last.jump_host_id) {
@@ -73,7 +105,7 @@ export function loadHostKeyCheck(route: HostsTable[]): HostKeyCheck {
   return {
     hostId,
     expected: host.host_key_fingerprint ?? null,
-    claim: async (fingerprint, { address, signal }) => {
+    claim: async (fingerprint, { address, keyType, signal }) => {
       try {
         // Another connection may have stored a key while this one was handshaking.
         const current = await queries.getById(hostId);
@@ -86,8 +118,9 @@ export function loadHostKeyCheck(route: HostsTable[]): HostKeyCheck {
           return null;
         }
         const trusted = await confirmHostKey(
-          { hostId, label: current.label || current.hostname, address, fingerprint },
-          signal
+          { hostId, label: current.label || current.hostname, address, keyType, fingerprint },
+          signal,
+          database && new SettingsQueries(database)
         );
         if (!trusted) {
           logger.warn('SSH host key not confirmed; connection refused', { hostId, fingerprint });

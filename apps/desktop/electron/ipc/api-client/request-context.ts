@@ -24,7 +24,7 @@ import {
 import type { HttpRequestConfig, HttpResponse } from '../../http/types';
 import { logger } from '../../logger';
 import { cryptoManager } from '../../security/crypto';
-import { hostRouteKey } from '../../ssh/host-key-store';
+import { hostRouteKey, readPinnedHostRoute, type PinnedHostRouteHop } from '../../ssh/host-key-store';
 import { nativeDialogLanguage } from '../dialog-language';
 
 async function getDecryptedVariables(
@@ -137,14 +137,15 @@ export async function confirmAuthDestination(
   db: Kysely<Database>,
   origin?: string,
   importing = false,
-  route?: { sshRoute?: string; verifyTls: boolean }
+  route?: { sshRoute?: string; verifyTls: boolean },
+  oauthEndpoints?: URL[]
 ): Promise<void> {
   const language = await nativeDialogLanguage(new SettingsQueries(db));
   const labels = (language === 'de' ? de : en).confirmAuthDestination;
   const { response } = await dialog.showMessageBox({
     type: 'warning',
-    message: importing ? labels.messageForImport : origin ? labels.message : labels.messageForFolder,
-    detail: route ? [
+    message: oauthEndpoints ? labels.oauthEndpoints : importing ? labels.messageForImport : origin ? labels.message : labels.messageForFolder,
+    detail: oauthEndpoints ? oauthEndpoints.map((url) => url.href).join('\n') : route ? [
       origin,
       route.sshRoute ? `SSH: ${JSON.stringify(route.sshRoute)}` : labels.direct,
       route.verifyTls ? labels.verifyTls : labels.skipTlsVerification,
@@ -159,12 +160,14 @@ export async function confirmAuthDestination(
   }
 }
 
-export async function loadRequestSshRoute(db: Kysely<Database>, hostId: string): Promise<HostRouteHop[]> {
-  return db.transaction().execute((trx) => new HostQueries(db).getRoute(hostId, trx));
+export async function loadRequestSshRoute(db: Kysely<Database>, hostId: string) {
+  return readPinnedHostRoute(new HostQueries(db), hostId, db);
 }
 
-function displaySshRoute(route: HostRouteHop[]): string {
-  return route.slice().reverse().map(({ username, hostname, port }) => `${username}@${hostname}:${port}`).join(' → ');
+function displaySshRoute(route: PinnedHostRouteHop[]): string {
+  return route.slice().reverse().map(({ username, hostname, port, host_key_fingerprint }) =>
+    `${username}@${hostname}:${port}${host_key_fingerprint ? ` (${host_key_fingerprint})` : ''}`
+  ).join(' → ');
 }
 
 /** This approval applies only to the assembled send, never to a renderer-saved route. */
@@ -213,17 +216,11 @@ export async function confirmVariableAuth(
   let destination = origin;
   if (type === 'oauth2') {
     const { tokenUrl, authUrl } = resolveAuth(type, config).config;
-    assertLiteralOAuthEndpoints(tokenUrl, authUrl);
+    // The resolved endpoints and variable sources are confirmed before token acquisition.
+    if ([tokenUrl, authUrl].some((url) => typeof url === 'string' && url.includes('{{'))) return;
     destination = [origin, tokenUrl, authUrl].filter(Boolean).join('\n');
   }
   await confirmAuthDestination(db, destination);
-}
-
-function assertLiteralOAuthEndpoints(tokenUrl: unknown, authUrl: unknown): void {
-  if (typeof tokenUrl !== 'string' || !tokenUrl || tokenUrl.includes('{{') ||
-      (authUrl !== undefined && (typeof authUrl !== 'string' || authUrl.includes('{{')))) {
-    throw new ApiRequestError('OAUTH_FAILED', 'Saved OAuth endpoints must be literal URLs', 'tokenUrl');
-  }
 }
 
 type SavedRequest = Pick<ApiRequestsTable, 'id' | 'url' | 'collection_id' | 'network_host_id' | 'verify_tls'> & {
@@ -237,7 +234,7 @@ export async function approveSavedAuthDestination(
   url: URL,
   headers: Record<string, string>,
   signal?: AbortSignal,
-  sshRoute?: HostRouteHop[]
+  sshRoute?: () => Promise<PinnedHostRouteHop[] | undefined>
 ): Promise<void> {
   const assertActive = () => {
     if (!cryptoManager.isUnlocked()) throw new ApiRequestError('VAULT_LOCKED', 'Unlock OwnShell to use saved auth');
@@ -256,7 +253,7 @@ export async function approveSavedAuthDestination(
   const hostId = request.network_host_id;
   if (savedOrigin && !hostId) return;
 
-  const route = hostId ? sshRoute ?? await loadRequestSshRoute(db, hostId) : undefined;
+  const route = hostId ? await sshRoute?.() ?? await loadRequestSshRoute(db, hostId) : undefined;
   const routeKey = route?.length ? hostRouteKey(route) : undefined;
   if (hostId) await assertApiSshRouteCurrent(hostId, routeKey);
 
@@ -330,7 +327,6 @@ export async function revealAuthSecret(
   }
   if (mode !== 'export' && auth.type === 'oauth2' && protectedAuth) {
     const { tokenUrl, authUrl } = resolveAuth('oauth2', stored!.auth_config).config;
-    assertLiteralOAuthEndpoints(tokenUrl, authUrl);
     revealed = JSON.stringify({ ...JSON.parse(revealed), tokenUrl, authUrl });
   }
 
