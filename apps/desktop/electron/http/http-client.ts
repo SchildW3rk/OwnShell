@@ -354,7 +354,7 @@ async function sendViaHost(
         })
       );
     } catch (error) {
-      if (signal.aborted) throw error;
+      if (signal.aborted || error instanceof ApiRequestError) throw error;
       const reason = error instanceof Error ? error.message : String(error);
       throw new ApiRequestError(
         'NETWORK_HOST_UNAVAILABLE',

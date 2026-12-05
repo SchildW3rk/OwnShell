@@ -68,7 +68,7 @@ Zwei Grants werden unterstützt: **Client Credentials** und **Authorization Code
 - Ein Token wird bis 30 Sekunden vor seinem Ablauf wiederverwendet und dann mit dem Refresh-Token erneuert. Schlägt das fehl, läuft ein neuer Grant (Client Credentials) oder du wirst aufgefordert, ein neues Token zu holen.
 - Token- und Autorisierungs-URLs müssen `https` nutzen (einfaches `http` nur für `localhost`, `127.x.x.x` und `[::1]`). Token-Requests laufen immer **direkt von deinem Mac**, nie über einen SSH-Host, mit aktiver TLS-Prüfung.
 - Der Request muss gespeichert sein, bevor du ein Token holen kannst. **Token löschen** löscht das zwischengespeicherte Token.
-- Mit *Erben* wird das Token am Ordner zwischengespeichert und von seinen Requests geteilt.
+- Für geerbtes OAuth rufst du das Token im Dialog **Authentifizierung** des Ordners ab. OwnShell löst die gespeicherten URLs der erbenden Requests mit deren gespeicherten Variablen und Umgebungen auf. Die auflösbaren URLs müssen zu genau einem Ressourcen-Origin führen. Bestätige diesen Origin im nativen Dialog. Nur Requests an diesen Origin können die gespeicherten Access- und Refresh-Tokens des Ordners verwenden.
 
 ::: tip Was verschlüsselt wird
 Das OAuth-Client-Secret, Bearer-Tokens, Basic-Passwörter, API-Key-Werte sowie OAuth-Access- und Refresh-Tokens werden mit deinem Master-Passwort verschlüsselt und nie wieder angezeigt: Das Feld zeigt, dass ein Wert gespeichert ist. Lass es leer, um ihn zu behalten, tippe einen neuen Wert ein, um ihn zu ersetzen, oder nutze **Gespeichertes Secret entfernen**. Ein Wert, der nur auf Variablen verweist, etwa `{{TOKEN}}`, enthält selbst kein Secret und bleibt sichtbar. Von älteren Versionen gespeicherte Werte werden verschlüsselt, sobald du den API-Client nach dem Entsperren zum ersten Mal öffnest.
@@ -92,6 +92,8 @@ Von der höchsten zur niedrigsten:
 Ordner-, Collection- und globale Variablen bearbeitest du über **Variablen …** in den Menüs der Seitenleiste. Ordner- und globale Variablen lassen sich als **geheim** markieren: Der Wert wird verschlüsselt gespeichert und nie wieder angezeigt. Request-Variablen sind Klartext. Werte aus Vault-Umgebungen sind immer verschlüsselt (siehe [Vault & Umgebungen](/de/features/vault)).
 
 Eine unbekannte Variable stoppt den Request, bevor etwas gesendet wird, und listet die durchsuchten Geltungsbereiche auf.
+
+Wenn ein gespeicherter Request gespeicherte Zugangsdaten verwendet und eine Variable den Origin bestimmt, etwa `{{baseUrl}}/users`, bestätige den aufgelösten Origin im nativen Dialog. Der Origin umfasst Schema, Host und Port. Bei einem anderen Origin musst du erneut bestätigen. Bei gespeicherten Zugangsdaten über SSH zeigt der Dialog auch die SSH-Route und die Einstellung für die TLS-Prüfung. Ändert sich Adresse, Port oder Benutzer des Zielhosts oder eines Jump-Hosts, sind eine Verbindung über die neue Route und eine erneute Bestätigung erforderlich.
 
 ### Integrierte Variablen
 

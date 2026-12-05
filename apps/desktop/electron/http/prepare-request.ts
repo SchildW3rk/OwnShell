@@ -24,11 +24,13 @@ export type ApiRequestErrorCode =
   | 'FILE_ERROR'
   | 'BODY_TOO_LARGE'
   | 'NETWORK_HOST_UNAVAILABLE'
+  | 'SSH_ROUTE_CHANGED'
   | 'TIMEOUT'
   | 'CANCELLED'
   | 'OAUTH_FAILED'
   | 'OAUTH_TOKEN_REQUIRED'
   | 'OAUTH_INSECURE_URL'
+  | 'FOLDER_OAUTH_ORIGIN_REQUIRED'
   | 'INVALID_GRAPHQL_VARIABLES';
 
 /** Error with a stable code the renderer can translate; `detail` is safe to show (names only, no values). */
@@ -511,10 +513,9 @@ async function assembleRequest(
         await approveSecretVariables(context, urls as URL[], oauthSecrets, true);
         resolved.variableSources = oauthSecrets.map(({ scope, scopeId, name }) => [scope, name, scopeId]);
       }
-      if (context.validateAuthDestination) {
-        await context.validateAuthDestination(parseRequestUrl(urlText, context.webSocket), headers);
-      }
-      const token = context.oauthToken ? await context.oauthToken(resolved, auth.sourceId, urlText) : undefined;
+      const requestUrl = parseRequestUrl(urlText, context.webSocket);
+      await context.validateAuthDestination?.(requestUrl, headers);
+      const token = context.oauthToken ? await context.oauthToken(resolved, auth.sourceId, requestUrl.href) : undefined;
       headers['Authorization'] = `${prefix} ${token ?? '{{oauthAccessToken}}'}`;
       break;
     }

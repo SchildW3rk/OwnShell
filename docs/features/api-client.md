@@ -68,7 +68,7 @@ Two grants are supported: **Client Credentials** and **Authorization Code (PKCE)
 - A token is reused until 30 seconds before it expires, then refreshed with the refresh token. If that fails, a new grant runs (Client Credentials) or you are asked to get a new token.
 - Token and authorization URLs must use `https` (plain `http` only for `localhost`, `127.x.x.x` and `[::1]`). Token requests always go **directly from your Mac**, never through an SSH host, with TLS verification on.
 - The request must be saved before you can fetch a token. **Clear token** deletes the cached token.
-- With *Inherit*, the token is cached on the folder and shared by its requests.
+- For inherited OAuth, open the folder’s **Authentication** dialog to get a token. OwnShell resolves the saved URLs of inheriting requests with their saved variables and environments. The resolvable URLs must identify a single resource origin. Approve that origin in the native dialog to continue. Only requests to that origin can reuse the folder’s cached access and refresh tokens.
 
 ::: tip What is encrypted
 The OAuth client secret, bearer tokens, Basic passwords, API key values and the OAuth access and refresh tokens are encrypted with your master password and never shown again: the field says the value is stored, leave it empty to keep it, type to replace it or use **Remove stored secret**. A value that only references variables, like `{{TOKEN}}`, holds no secret itself and stays visible. Values saved by older versions are encrypted the first time you open the API client after unlocking.
@@ -92,6 +92,8 @@ From highest to lowest:
 Folder, collection and global variables are edited with **Variables…** in the sidebar menus. Folder and global variables can be marked **secret**: the value is stored encrypted and never shown again. Request variables are plain text. Vault environment values are always encrypted (see [Vault & environments](/features/vault)).
 
 An unknown variable stops the request before anything is sent and lists the scopes that were searched.
+
+When a saved request uses saved authentication and a variable selects the origin, for example `{{baseUrl}}/users`, approve the resolved origin in the native dialog. The origin includes the scheme, host and port. Changing the origin requires a new approval. For saved authentication over SSH, the dialog also shows the SSH route and TLS verification setting. Changing the target or any jump host’s address, port or user requires a connection over the new route and a new approval.
 
 ### Built-in variables
 

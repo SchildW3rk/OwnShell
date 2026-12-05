@@ -12,7 +12,7 @@ import {
   needsCaFile,
   type DumpConfig,
 } from './command-builders';
-import { formatBytes } from './format';
+import { formatBytes, hasInnerGzip } from './format';
 import { SQLFilterTransform, sqlRestoreError } from './sql-filter';
 import { checkLocalTools } from './tool-checker';
 import { ClientOutputError, type DumpCommandOptions, type ProgressCallback } from './types';
@@ -58,7 +58,8 @@ export async function exportLocal(
         });
       });
 
-      if (options.compress) {
+      // mongodump --gzip already wrote the one gzip layer.
+      if (options.compress && config.type !== 'mongodb') {
         const gzip = createGzip();
         child.stdout.pipe(gzip).pipe(writeStream);
       } else {
@@ -113,6 +114,8 @@ export async function importLocal(
     throw new Error(`Required tools not found. Please install: ${toolCheck.installHint}`);
   }
 
+  // Older OwnShell versions gzipped a `mongodump --gzip` archive again; mongorestore gets it plain.
+  const layers = !options.compressed ? 0 : config.type === 'mongodb' && (await hasInnerGzip(inputPath)) ? 2 : 1;
   const ca = await writeToolFiles(config);
   try {
     const { command, args, env } = buildLocalRestoreCommand(config, ca.caPath, ca.mongoConfigPath);
@@ -185,24 +188,17 @@ export async function importLocal(
         });
       }
 
-      if (options.compressed) {
+      let source: NodeJS.ReadableStream = readStream;
+      for (let i = 0; i < layers; i++) {
         const gunzip = createGunzip();
         gunzip.on('error', (err) => {
           logger.error('Gunzip error during import', { error: err.message });
           child.kill();
           reject(new Error(`Failed to decompress import file: ${err.message}`));
         });
-
-        if (sqlFilter) {
-          readStream.pipe(gunzip).pipe(sqlFilter).pipe(child.stdin);
-        } else {
-          readStream.pipe(gunzip).pipe(child.stdin);
-        }
-      } else if (sqlFilter) {
-        readStream.pipe(sqlFilter).pipe(child.stdin);
-      } else {
-        readStream.pipe(child.stdin);
+        source = source.pipe(gunzip);
       }
+      (sqlFilter ? source.pipe(sqlFilter) : source).pipe(child.stdin);
 
       child.stdin.on('error', (err) => {
         if ((err as NodeJS.ErrnoException).code !== 'EPIPE') {

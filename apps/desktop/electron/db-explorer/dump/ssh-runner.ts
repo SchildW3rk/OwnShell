@@ -9,7 +9,7 @@ import {
   redactCommand,
   stdinSecret,
 } from './command-builders';
-import { formatBytes } from './format';
+import { formatBytes, hasInnerGzip } from './format';
 import { SQLFilterTransform, sqlRestoreError } from './sql-filter';
 import { ClientOutputError, type DumpCommandOptions, type ProgressCallback } from './types';
 
@@ -95,7 +95,11 @@ export async function importViaSSH(
   // The remote client must only ever see filtered SQL; gzip again so the transfer stays small.
   const filter =
     config.type === 'postgres' || config.type === 'mysql' ? new SQLFilterTransform(config.type) : undefined;
-  const transforms = !filter ? [] : options.compressed ? [createGunzip(), filter, createGzip({ level: 1 })] : [filter];
+  // MongoDB: mongorestore --gzip takes one gzip layer; older OwnShell archives have a second one.
+  const outerGzip = config.type === 'mongodb' && options.compressed && (await hasInnerGzip(inputPath));
+  const transforms = filter
+    ? options.compressed ? [createGunzip(), filter, createGzip({ level: 1 })] : [filter]
+    : outerGzip ? [createGunzip()] : [];
 
   const result = await sshClient.execFromFile(
     command,

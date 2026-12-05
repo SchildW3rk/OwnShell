@@ -42,7 +42,7 @@ No analytics, no usage tracking, no automatic crash or diagnostics reports. Bugs
 
 ### How does OwnShell verify SSH host keys?
 
-On the first connection OwnShell's built-in SSH client shows the server's key fingerprint and connects only after you confirm it; later connections are refused if the key changes. The native terminal accepts only the key stored in OwnShell, or, when none is stored, relies on OpenSSH's `known_hosts` and asks for unknown servers. See [Host key verification](/features/ssh#host-key-verification).
+On the first connection OwnShell's built-in SSH client shows the server's key fingerprint and connects only after you confirm it; later connections are refused if the key changes. The native terminal accepts only the key stored in OwnShell, or, when none is stored, relies on OpenSSH's `known_hosts` and asks for unknown servers; a shared connection (`ControlMaster`) your config already opened is reused without a new check. See [Host key verification](/features/ssh#host-key-verification).
 
 ## Connections
 

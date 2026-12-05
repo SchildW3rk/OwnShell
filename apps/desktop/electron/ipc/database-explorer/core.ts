@@ -15,6 +15,23 @@ import { DBExplorerHandlerContext } from './context';
 /** MongoDB destinations the user allowed, per profile, until the app quits. */
 const approvedMongoDestinations = new Set<string>();
 
+/**
+ * Asks once per profile and destination whether a private MongoDB destination is allowed; the
+ * explorer and the mongosh shell share the answer. A target changed by an edit is a new string.
+ */
+export async function confirmMongoDestination(
+  profileId: string,
+  destination: string,
+  settings: Pick<SettingsQueries, 'get'> | undefined,
+  window: BrowserWindow | null | undefined
+): Promise<boolean> {
+  const key = `${profileId}\n${destination}`;
+  if (approvedMongoDestinations.has(key)) return true;
+  const allowed = await confirmPrivateDestination('mongodb', destination, settings, window);
+  if (allowed) approvedMongoDestinations.add(key);
+  return allowed;
+}
+
 export function setupDBExplorerCoreHandlers(
   ctx: DBExplorerHandlerContext,
   settings?: Pick<SettingsQueries, 'get'>
@@ -90,16 +107,9 @@ export function setupDBExplorerCoreHandlers(
         }
 
         // Connect
-        // A target changed by an edit is a new string, so it is asked again.
-        const confirmDestination = async (destination: string) => {
-          const key = `${stored.id}\n${destination}`;
-          if (approvedMongoDestinations.has(key)) return true;
-          const allowed = await confirmPrivateDestination(
-            'mongodb', destination, settings, BrowserWindow.fromWebContents?.(event.sender)
-          );
-          if (allowed) approvedMongoDestinations.add(key);
-          return allowed;
-        };
+        const confirmDestination = (destination: string) => confirmMongoDestination(
+          stored.id, destination, settings, BrowserWindow.fromWebContents?.(event.sender)
+        );
         const connectionId = await dbConnectionManager.connect(
           config, params.sshSessionId, revision, confirmDestination
         );

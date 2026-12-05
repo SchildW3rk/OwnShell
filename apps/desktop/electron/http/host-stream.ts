@@ -1,15 +1,32 @@
 import type { Duplex } from 'node:stream';
-import { findSessionByHostId, getOrCreateBackgroundSession, getSSHClient } from '../ipc/ssh';
+import { createBackgroundSSHSession, getOrCreateBackgroundSession, getSSHClient } from '../ipc/ssh';
+import { isRouteCurrent } from '../ssh/host-key-store';
+import { sshSessionManager } from '../ssh/session-manager';
+import { ApiRequestError } from './prepare-request';
 
-async function getHostSessionId(hostId: string): Promise<string> {
-  const existing = findSessionByHostId(hostId);
-  if (existing && getSSHClient(existing)) return existing;
-  return getOrCreateBackgroundSession(hostId);
+export async function assertApiSshRouteCurrent(hostId: string, routeKey: string | undefined): Promise<void> {
+  if (!(await isRouteCurrent(hostId, routeKey))) {
+    throw new ApiRequestError('SSH_ROUTE_CHANGED', 'The SSH route changed. Reconnect and try again.');
+  }
 }
 
 /** Opens a direct-tcpip channel from the SSH host to host:port. */
-export async function openHostStream(hostId: string, host: string, port: number): Promise<Duplex> {
-  const client = getSSHClient(await getHostSessionId(hostId));
+export async function openHostStream(hostId: string, host: string, port: number, routeKey: string | undefined): Promise<Duplex> {
+  await assertApiSshRouteCurrent(hostId, routeKey);
+  const matchesRoute = (session: ReturnType<typeof sshSessionManager.getSession>) =>
+    !!routeKey && session?.hostId === hostId && session.route === routeKey && session.client?.isConnected();
+  const existing = sshSessionManager.getAllSessions().find(matchesRoute);
+  let sessionId = existing?.id ?? await getOrCreateBackgroundSession(hostId);
+  // The shared background cache is keyed by host ID and can still hold the old route.
+  if (!matchesRoute(sshSessionManager.getSession(sessionId))) {
+    await assertApiSshRouteCurrent(hostId, routeKey);
+    sessionId = await createBackgroundSSHSession(hostId);
+  }
+  await assertApiSshRouteCurrent(hostId, routeKey);
+  if (!matchesRoute(sshSessionManager.getSession(sessionId))) {
+    throw new ApiRequestError('SSH_ROUTE_CHANGED', 'The SSH route changed. Reconnect and try again.');
+  }
+  const client = getSSHClient(sessionId);
   if (!client) throw new Error('SSH session is not available');
   return new Promise((resolve, reject) => {
     client.forwardOut('127.0.0.1', 0, host, port, (error, stream) =>

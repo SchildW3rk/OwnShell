@@ -475,3 +475,25 @@ test('one database file that cannot be restricted is reported and does not stop 
   assert.equal(statSync(dbPath).mode & 0o777, 0o600);
   assert.equal(statSync(dir).mode & 0o777, 0o700);
 });
+
+test('psql, mysql and redis-cli shells use the profile TLS settings', async () => {
+  const { buildShellLaunch } = await import('../electron/ipc/database-explorer/connections');
+  const launch = (extra: object, ca?: string) => buildShellLaunch({
+    id: 'c2', name: 'x', host: 'db.internal', port: 5432, database: 'app', username: 'u',
+    connection_mode: 'local', read_only: 0, password_encrypted: null, ...extra,
+  } as unknown as Parameters<typeof buildShellLaunch>[0], ca);
+  const pg = launch({ type: 'postgres', ssl_mode: 'require' }, '/tmp/ca.pem');
+  if (pg.shell) {
+    assert.equal(pg.env?.PGSSLMODE, 'verify-full');
+    assert.equal(pg.env?.PGSSLROOTCERT, '/tmp/ca.pem');
+    assert.equal(launch({ type: 'postgres', ssl_mode: 'require-no-verify' }).env?.PGSSLMODE, 'require');
+    assert.equal(launch({ type: 'postgres', ssl_mode: 'disabled' }).env?.PGSSLMODE, undefined);
+  }
+  const my = launch({ type: 'mysql', ssl_mode: 'require' }, '/tmp/ca.pem');
+  if (my.shell) {
+    assert.ok(my.args.includes('--loose-ssl-mode=VERIFY_IDENTITY') && my.args.includes('--ssl-ca=/tmp/ca.pem'), my.args.join(' '));
+    assert.equal(my.args.at(-1), 'app'); // the database stays the last, positional argument
+  }
+  const redis = launch({ type: 'redis', ssl_mode: 'require-no-verify', database: '0' });
+  if (redis.shell) assert.ok(redis.args.includes('--tls') && redis.args.includes('--insecure'), redis.args.join(' '));
+});

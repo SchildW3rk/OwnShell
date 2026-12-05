@@ -173,7 +173,7 @@ test('edits and deletes refuse connects in flight before the row changes, and en
   t.after(() => { process.env.PATH = previousPath; rmSync(bin, { recursive: true, force: true }); });
 
   const rows: Record<string, Record<string, unknown>> = {
-    p7: { id: 'p7', name: 'Shell', type: 'postgres', host: 'db.test', port: 5432, read_only: 0, connection_mode: 'local' },
+    p7: { id: 'p7', name: 'Shell', type: 'postgres', host: '10.0.0.1', port: 5432, read_only: 0, connection_mode: 'local' },
   };
   const revisionAtWrite: Array<[string, number]> = [];
   setupDBConnectionHandlers({
@@ -193,15 +193,16 @@ test('edits and deletes refuse connects in flight before the row changes, and en
   let ptys = 0;
   t.mock.method(localPtyManager, 'create', () => ({ sessionId: `pty-${++ptys}`, pid: 1 }));
   const kill = t.mock.method(localPtyManager, 'kill', () => undefined);
+  t.mock.method(cryptoManager, 'isUnlocked', () => true);
 
   const start = dbConnectionManager.configRevision('p7');
   assert.equal((await call('db:dbconnections:create-shell-pty', { connectionId: 'p7' })).sessionId, 'pty-1');
   // Cosmetic edit: no new revision, the shell stays.
-  assert.deepEqual(await call('db:dbconnections:update', 'p7', { name: 'Renamed', host: 'db.test' }), { success: true });
+  assert.deepEqual(await call('db:dbconnections:update', 'p7', { name: 'Renamed', host: '10.0.0.1' }), { success: true });
   assert.equal(kill.mock.callCount(), 0);
   assert.equal(dbConnectionManager.configRevision('p7'), start);
   // A target change bumps the revision before the row is written, and again after it.
-  assert.deepEqual(await call('db:dbconnections:update', 'p7', { host: 'other.test' }), { success: true });
+  assert.deepEqual(await call('db:dbconnections:update', 'p7', { host: '10.0.0.2' }), { success: true });
   assert.deepEqual(kill.mock.calls.map(({ arguments: [id] }) => id), ['pty-1']);
   assert.equal(dbConnectionManager.configRevision('p7'), start + 2);
 

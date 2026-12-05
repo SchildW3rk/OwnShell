@@ -24,6 +24,8 @@ import {
 import { assertSafeSqlDump, SQLFilterTransform, sqlRestoreError, type DumpDialect } from '../electron/db-explorer/dump/sql-filter';
 import { applySqliteScript, SqlImportError, type SqliteHandle } from '../electron/db-explorer/dump/sqlite-runner';
 import { buildClearCommand, mysqlClearList, PG_DROP, PG_TRUNCATE } from '../electron/db-explorer/dump/clear-command-builder';
+import { clearError } from '../electron/db-explorer/dump/clear-database';
+import { hasInnerGzip } from '../electron/db-explorer/dump/format';
 import { shellQuote } from '../electron/utils/shell-quote';
 import { ClientOutputError, logSafeError } from '../electron/db-explorer/dump/types';
 
@@ -676,6 +678,17 @@ test('SSH restores send only filtered SQL, gzipped again when the file was gzipp
     fs.writeFileSync(bad, `${'SELECT 1;\n'.repeat(5000)}\\! touch /tmp/x\n`);
     await assert.rejects(importViaSSH(config, 's', 5432, bad, { compressed: false, totalBytes: 1 }), SqlImportError);
     assert.ok(!sent.toString().includes('touch'));
+
+    // MongoDB: mongorestore --gzip gets exactly one gzip layer, also from an old double-gzipped archive.
+    const mongoConfig = { ...config, type: 'mongodb', port: 27017, password: undefined } as DBConnectionConfig;
+    const single = gzipSync(Buffer.from('ARCHIVE'));
+    for (const body of [single, gzipSync(single)]) {
+      const file = path.join(dir, 'm.archive');
+      fs.writeFileSync(file, body);
+      await importViaSSH(mongoConfig, 's', 27017, file, { compressed: true, totalBytes: 1 });
+      assert.match(command, /mongorestore --uri=\S+ --archive --gzip$/);
+      assert.deepEqual(sent, single);
+    }
   } finally {
     sshSessionManager.getSession = original;
     fs.rmSync(dir, { recursive: true, force: true });
@@ -754,6 +767,83 @@ test('the private import copy is owner-only and independent of the original', { 
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('MongoDB archives carry one gzip layer on every path; old double-gzipped archives are recognised', async () => {
+  const ssh = mongo({ password: undefined });
+  // SSH: mongodump --gzip compresses the whole archive, no gzip pipe after it.
+  assert.equal(buildDumpCommand(ssh, 27017, { compress: true }), "mongodump --uri='mongodb://db.internal:27017/app' --archive --gzip");
+  assert.equal(buildRestoreCommand(ssh, 27017, true), "mongorestore --uri='mongodb://db.internal:27017/app' --archive --gzip");
+  // SSH + Docker: the tool runs in the container against its loopback, like every other engine.
+  const sshDocker = mongo({ executionMode: 'docker', dockerContainer: 'm' });
+  const dumped = buildDumpCommand(sshDocker, 27017, { compress: true });
+  assert.match(dumped, /docker exec -e OWNSHELL_MONGO_CONFIG .*mongodump --config "\$f" --archive --gzip/);
+  assert.doesNotMatch(dumped, /\{ gzip; \}/);
+  assert.match(buildDumpCommand(mongo({ type: 'postgres' }), 5432, { compress: true }), /\{ gzip; \}/);
+  assert.match(stdinSecret(sshDocker, 27017)!, /@127\.0\.0\.1:27017\/app/);
+  // Local: mongodump --gzip, and local-runner adds no second layer (it strips what it finds on import).
+  assert.deepEqual(buildLocalDumpCommand(mongo({ password: undefined, connectionMode: 'local' }), { compress: true }).args, [
+    '--uri', 'mongodb://db.internal:27017/app', '--archive', '--gzip',
+  ]);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ownshell-mongo-gz-'));
+  try {
+    const write = (name: string, body: Buffer) => (fs.writeFileSync(path.join(dir, name), body), path.join(dir, name));
+    const archive = Buffer.from('\x6d\xe2\x99\x81archive', 'latin1');
+    assert.equal(await hasInnerGzip(write('plain', archive)), false);
+    assert.equal(await hasInnerGzip(write('one', gzipSync(archive))), false);
+    assert.equal(await hasInnerGzip(write('two', gzipSync(gzipSync(archive)))), true);
+    assert.equal(await hasInnerGzip(write('broken', Buffer.from([0x1f, 0x8b, 1, 2]))), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("MongoDB tools follow the connection's SSL mode and CA", () => {
+  const ca = '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----';
+  const verify = mongo({ password: undefined, sslMode: 'require', sslCa: ca });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ownshell-fake-mongo-tls-'));
+  try {
+    // The fake tool prints its arguments, and the CA file's content and mode.
+    for (const tool of ['mongodump', 'mongorestore']) {
+      fs.writeFileSync(
+        path.join(dir, tool),
+        `#!/bin/sh\nfor a; do echo "$a"; case "$a" in --sslCAFile=*) f=\${a#--sslCAFile=}; cat "$f"; echo; ls -l "$f" | cut -c1-10; echo "$f" > "${dir}/ca.path";; esac; done\n`,
+        { mode: 0o755 }
+      );
+    }
+    const run = (cmd: string, input = '') => {
+      const args = execFileSync('/bin/sh', ['-c', cmd], { input, env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } })
+        .toString()
+        .split('\n');
+      return args.slice(args[0].startsWith('--uri=') ? 1 : 2); // after the target (--uri=… or --config <file>)
+    };
+    // SSH: the CA goes into a temp file the shell removes; the tool verifies CA and host name.
+    for (const cmd of [buildDumpCommand(verify, 27017, { compress: false }), buildRestoreCommand(verify, 27017, false)]) {
+      const out = run(cmd);
+      assert.deepEqual(out.slice(0, 2), ['--archive', '--ssl']);
+      assert.match(out[2], /^--sslCAFile=\S+$/);
+      assert.equal(out.slice(3, 7).join('\n'), `${ca}\n-rw-------`);
+      assert.equal(fs.existsSync(fs.readFileSync(path.join(dir, 'ca.path'), 'utf8').trim()), false);
+    }
+    // Verify without a CA: the system trust store.
+    assert.deepEqual(run(buildDumpCommand(mongo({ password: undefined, sslMode: 'require' }), 27017, { compress: false })), ['--archive', '--ssl', '']);
+    // "Require, don't verify" is the only mode that skips the checks; its CA is not needed.
+    const noVerify = mongo({ password: undefined, sslMode: 'require-no-verify', sslCa: ca });
+    assert.deepEqual(run(buildDumpCommand(noVerify, 27017, { compress: true })), ['--archive', '--gzip', '--ssl', '--tlsInsecure', '']);
+    // With a password the flags reach the tool inside the --config script.
+    const secret = mongo({ sslMode: 'require-no-verify' });
+    assert.deepEqual(run(buildDumpCommand(secret, 27017, { compress: false }), stdinSecret(secret, 27017)), ['--archive', '--ssl', '--tlsInsecure', '']);
+    assert.deepEqual(run(buildDumpCommand(mongo({ password: undefined, sslMode: 'disabled', sslCa: ca }), 27017, { compress: false })), ['--archive', '']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  // Local: the CA file local-runner wrote (owner-only temp dir); none for Docker or SSL off.
+  const local = { ...verify, connectionMode: 'local' } as DumpConfig;
+  assert.deepEqual(buildLocalDumpCommand(local, { compress: true }, '/tmp/t/ca.pem').args.slice(2), ['--ssl', '--sslCAFile=/tmp/t/ca.pem', '--archive', '--gzip']);
+  assert.deepEqual(buildLocalRestoreCommand(local, '/tmp/t/ca.pem').args.slice(2), ['--ssl', '--sslCAFile=/tmp/t/ca.pem', '--archive']);
+  const docker = { ...local, executionMode: 'docker', dockerContainer: 'm' } as DumpConfig;
+  assert.ok(!buildLocalDumpCommand(docker, { compress: false }).args.some((a) => a.startsWith('--ssl')));
+  assert.ok(!buildLocalDumpCommand({ ...local, sslMode: 'disabled' }, { compress: false }).args.some((a) => a.startsWith('--ssl')));
 });
 
 test('a killed remote mongodump/mongorestore shell still removes its --config file', () => {
@@ -838,12 +928,40 @@ test('PostgreSQL clear reaches every user schema, but not system schemas or exte
     assert.doesNotMatch(sql, /'public'/);
     assert.match(sql, /n\.nspname <> 'information_schema' AND n\.nspname !~ '\^pg_'/);
     assert.match(sql, /NOT EXISTS \(SELECT 1 FROM pg_depend d WHERE d\.classid = 'pg_class'::regclass AND d\.objid = c\.oid AND d\.deptype = 'e'\)/);
-    assert.match(sql, /format\('%I\.%I'|%I\.%I CASCADE/);
+    // Nothing outside the listed relations: a dependent object fails the clear instead.
+    assert.doesNotMatch(sql, /CASCADE/);
   }
-  // One TRUNCATE over all tables; DROP covers every relation kind a dump recreates.
-  assert.match(PG_TRUNCATE, /c\.relkind IN \('r', 'p'\).*EXECUTE 'TRUNCATE TABLE ' \|\| t \|\| ' CASCADE'/);
-  assert.match(PG_DROP, /c\.relkind IN \('r', 'p', 'f', 'v', 'm', 'S'\)/);
-  assert.match(PG_DROP, /DROP %s IF EXISTS %I\.%I CASCADE/);
+});
+
+test('PostgreSQL clear empties or drops only the listed relations (RESTRICT) and names what blocks it', () => {
+  // One TRUNCATE: ONLY plain tables (inheritance cannot reach an extension's child), partitioned
+  // parents without ONLY (they cover their partitions, which are not listed again).
+  assert.match(PG_TRUNCATE, /CASE c\.relkind WHEN 'r' THEN 'ONLY ' ELSE '' END/);
+  assert.match(PG_TRUNCATE, /c\.relkind IN \('r', 'p'\).* AND NOT c\.relispartition;/);
+  assert.match(PG_TRUNCATE, /EXECUTE 'TRUNCATE TABLE ' \|\| t \|\| ' RESTRICT'/);
+  // DROP: all tables in one statement, the other kinds one by one, repeated while it makes progress.
+  assert.match(PG_DROP, /format\('DROP %s IF EXISTS %s RESTRICT', kind, names\)/);
+  assert.match(PG_DROP, /'TABLE' AS kind, string_agg\(format\('%I\.%I', n\.nspname, c\.relname\), ', '\) AS names FROM .*c\.relkind IN \('r', 'p'\)/);
+  assert.match(PG_DROP, /c\.relkind IN \('v', 'm', 'f', 'S'\)/);
+  assert.match(PG_DROP, /EXCEPTION WHEN dependent_objects_still_exist THEN pending := true;/);
+  assert.match(PG_DROP, /EXIT WHEN NOT pending; IF done THEN RAISE EXCEPTION USING ERRCODE = 'dependent_objects_still_exist'.*DETAIL = array_to_string\(blockers, E'\\n'\)/);
+
+  // psql's DETAIL (the blocker) reaches the user; the CASCADE hint and context lines do not.
+  const stderr = [
+    'NOTICE:  sequence "s_seq" does not exist, skipping',
+    'ERROR:  cannot truncate a table referenced in a foreign key constraint',
+    'DETAIL:  Table "t" references "a".',
+    'HINT:  Truncate table "t" at the same time, or use TRUNCATE ... CASCADE.',
+    'CONTEXT:  SQL statement "TRUNCATE TABLE ONLY public.a RESTRICT"',
+    'PL/pgSQL function inline_code_block line 1 at EXECUTE',
+    '',
+  ].join('\n');
+  assert.equal(
+    clearError(stderr, 1).message,
+    'Failed to clear database: ERROR:  cannot truncate a table referenced in a foreign key constraint\nDETAIL:  Table "t" references "a".'
+  );
+  assert.equal(clearError(stderr, 1).logMessage, 'Failed to clear database (exit code 1)');
+  assert.equal(clearError('ERROR 1451 (23000) at line 1: Cannot delete', 1).message, 'Failed to clear database: ERROR 1451 (23000) at line 1: Cannot delete');
 });
 
 test('MySQL tools: the old client name where it exists, MariaDB 11 names otherwise; --no-defaults stays first', () => {
@@ -896,12 +1014,19 @@ test('MongoDB tools use the stored connection URI the explorer uses, with the ex
   ]);
   // Without a user nothing pins authSource (the tools would then try to log in).
   assert.equal(mongoToolUri('mongodb+srv://cluster.example.net/admin?retryWrites=true', plain), 'mongodb+srv://cluster.example.net/app?retryWrites=true');
-  // With a user the source the URI had is kept: its path database, or admin, or an explicit authSource.
+  // With a user the source the URI had is kept: an explicit authSource, else (SRV) the TXT record
+  // the tools read themselves, else the profile's auth database, else the old path, else admin.
   const user = { database: 'app', username: 'u@x', password: 'p:w/' };
-  assert.equal(mongoToolUri('mongodb+srv://cluster.example.net/?w=majority', user), 'mongodb+srv://u%40x:p%3Aw%2F@cluster.example.net/app?w=majority&authSource=admin');
+  assert.equal(mongoToolUri('mongodb+srv://cluster.example.net/?w=majority', user), 'mongodb+srv://u%40x:p%3Aw%2F@cluster.example.net/app?w=majority');
+  assert.equal(mongoToolUri('mongodb+srv://cluster.example.net/users', { ...user, authDatabase: 'x' }), 'mongodb+srv://u%40x:p%3Aw%2F@cluster.example.net/app');
+  assert.equal(mongoToolUri('mongodb+srv://cluster.example.net/?authSource=ext', user), 'mongodb+srv://u%40x:p%3Aw%2F@cluster.example.net/app?authSource=ext');
   assert.equal(mongoToolUri('mongodb://h/users', user), 'mongodb://u%40x:p%3Aw%2F@h/app?authSource=users');
-  assert.equal(mongoToolUri('mongodb://h/x?authSource=ext', user), 'mongodb://u%40x:p%3Aw%2F@h/app?authSource=ext');
-  assert.equal(mongoToolUri('mongodb://h/app', user), 'mongodb://u%40x:p%3Aw%2F@h/app');
+  assert.equal(mongoToolUri('mongodb://h/users', { ...user, authDatabase: 'staff' }), 'mongodb://u%40x:p%3Aw%2F@h/app?authSource=staff');
+  assert.equal(mongoToolUri('mongodb://h/?w=1', user), 'mongodb://u%40x:p%3Aw%2F@h/app?w=1&authSource=admin');
+  assert.equal(mongoToolUri('mongodb://h/x?authSource=ext', { ...user, authDatabase: 'staff' }), 'mongodb://u%40x:p%3Aw%2F@h/app?authSource=ext');
+  assert.equal(mongoToolUri('mongodb://h/x?authMechanism=MONGODB-X509', { ...user, authDatabase: 'staff' }), 'mongodb://u%40x:p%3Aw%2F@h/app?authMechanism=MONGODB-X509');
+  // The path stays: nothing to pin, even with a profile auth database.
+  assert.equal(mongoToolUri('mongodb://h/app', { ...user, authDatabase: 'staff' }), 'mongodb://u%40x:p%3Aw%2F@h/app');
   // The URI with the password goes into the --config file, never onto the command line.
   const secret = mongo({ connectionMode: 'local', connectionUri: 'mongodb://h1,h2/?replicaSet=rs0' });
   assert.equal(mongoConfigFile(secret), `uri: "mongodb://admin:${encodeURIComponent("p@ss'word $(id)")}@h1,h2/app?replicaSet=rs0&authSource=admin"\n`);

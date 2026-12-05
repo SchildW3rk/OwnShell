@@ -2,14 +2,21 @@ import { v4 as uuidv4 } from 'uuid';
 import type { Database, DBConnectionsTable, SettingsQueries } from '@ownshell/core';
 import type { Kysely } from 'kysely';
 import { promises as fs } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { BrowserWindow, dialog } from 'electron';
 import { z } from 'zod';
 import { dbConnectionManager } from '../../db-explorer/connection-manager';
 import {
   caCertificateFingerprint,
   MAX_CA_PEM_LENGTH,
+  resolveSslMode,
   type DbSslMode,
 } from '../../db-explorer/connection/tls-options';
+import { guardMongoDestinations } from '../../db-explorer/connection/test-connection';
+import type { TestConnectionConfig } from '../../db-explorer/connection/types';
+import { resolveDestination } from '../../s3/endpoint';
+import { cliTls } from '../../db-explorer/dump/command-builders';
 import {
   applyUriCredentials,
   assertNoSecretUriOptions,
@@ -26,6 +33,7 @@ import { safeHandle, safeHandleArgs } from '../safe-ipc';
 import { confirmPrivateDestination } from '../s3/private-destination';
 import { idSchema, noPayloadSchema, dbConnectionBaseSchema, dbConnectionUpdateArgsSchema, dbConnectionTestSchema } from '../schemas/database-explorer';
 import { DBExplorerHandlerContext } from './context';
+import { confirmMongoDestination } from './core';
 
 const createDbShellPtySchema = z.object({
   connectionId: idSchema,
@@ -189,7 +197,7 @@ function buildMongoUri(connection: DBConnectionsTable): string {
   return `mongodb://${auth}${host}:${port}${uriPath}${uriQuery}`;
 }
 
-export function buildShellLaunch(connection: DBConnectionsTable): {
+export function buildShellLaunch(connection: DBConnectionsTable, caPath?: string): {
   shell: string | null;
   args: string[];
   env?: Record<string, string>;
@@ -206,6 +214,8 @@ export function buildShellLaunch(connection: DBConnectionsTable): {
   }
 
   const password = getStoredPassword(connection);
+  // The profile's TLS settings, as the dump tools use them (cliTls); the CA file comes from the handler.
+  const tls = cliTls({ type: connection.type, sslMode: resolveSslMode(connection) } as Parameters<typeof cliTls>[0], caPath);
 
   switch (connection.type) {
     case 'postgres': {
@@ -226,7 +236,7 @@ export function buildShellLaunch(connection: DBConnectionsTable): {
         shell,
         args,
         tool,
-        env: password ? { PGPASSWORD: password } : undefined,
+        env: { ...tls.env, ...(password ? { PGPASSWORD: password } : {}) },
       };
     }
 
@@ -242,6 +252,7 @@ export function buildShellLaunch(connection: DBConnectionsTable): {
       appendArg(args, '-h', host);
       appendArg(args, '-P', getPort(connection, 3306));
       appendArg(args, '-u', connection.username);
+      args.push(...tls.args);
       if (connection.database) {
         args.push(connection.database);
       }
@@ -264,7 +275,13 @@ export function buildShellLaunch(connection: DBConnectionsTable): {
 
       // mongosh takes a password only in its arguments or the URI, which every local process can
       // read (ps). So it gets the URI with the user name only and asks for the password itself.
-      return { shell, args: [buildMongoUri(connection)], tool };
+      // TLS as the explorer's driver uses it; the CA file is added by the handler (--tlsCAFile).
+      const args = [buildMongoUri(connection)];
+      const sslMode = resolveSslMode(connection);
+      if (sslMode !== 'disabled') args.push('--tls');
+      if (sslMode === 'require-no-verify') args.push('--tlsAllowInvalidCertificates');
+      if (sslMode === 'require' && caPath) args.push('--tlsCAFile', caPath);
+      return { shell, args, tool };
     }
 
     case 'redis': {
@@ -278,6 +295,7 @@ export function buildShellLaunch(connection: DBConnectionsTable): {
       const args: string[] = [];
       appendArg(args, '-h', host);
       appendArg(args, '-p', getPort(connection, 6379));
+      args.push(...tls.args);
 
       const dbIndex = Number(connection.database);
       if (Number.isInteger(dbIndex) && dbIndex >= 0) {
@@ -305,6 +323,49 @@ export function buildShellLaunch(connection: DBConnectionsTable): {
     default:
       return { shell: null, args: [], reason: 'unsupported' };
   }
+}
+
+/**
+ * Destination rules for a CLI shell, as for the explorer's own connect. Returns false when the user
+ * declined a private MongoDB destination; throws on a metadata destination.
+ * shortcut: the CLI resolves and dials hosts itself (mongosh also finds replica set members), so the
+ * explorer's per-socket lookup hook cannot apply: a DNS answer that changes after this check, or a
+ * member the server announces, is not checked. Upgrade only by proxying the CLI's traffic.
+ */
+async function checkShellDestination(
+  connection: DBConnectionsTable,
+  confirm: (destination: string) => Promise<boolean>
+): Promise<boolean> {
+  if (connection.type === 'mongodb') {
+    const guard = await guardMongoDestinations({
+      type: 'mongodb',
+      host: getHost(connection) ?? '',
+      port: getPort(connection, 27017),
+      database: connection.database || undefined,
+      username: connection.username || undefined,
+      connectionUri: connection.connection_uri || undefined,
+      authDatabase: connection.auth_database || undefined,
+      replicaSet: connection.replica_set || undefined,
+      directConnection: connection.direct_connection === 1,
+      readPreference: connection.read_preference || undefined,
+      // mongosh dials the saved URI (or host) directly, also for profiles with a tunnel.
+      connectionMode: 'local',
+      sshTunnelEnabled: false,
+    } satisfies TestConnectionConfig, confirm);
+    return guard !== null;
+  }
+  // Throws on a metadata address; private targets are what these shells are mostly for.
+  if (connection.type !== 'sqlite') await resolveDestination(getHost(connection) ?? '');
+  return true;
+}
+
+/** The profile's CA in a private temp dir for the shell's CA option, or null when it needs none. */
+async function writeShellCa(connection: DBConnectionsTable): Promise<{ dir: string; file: string } | null> {
+  if (connection.type === 'sqlite' || !connection.ssl_ca_encrypted || resolveSslMode(connection) !== 'require') return null;
+  const dir = await fs.mkdtemp(path.join(tmpdir(), 'ownshell-ca-'));
+  const file = path.join(dir, 'ca.pem');
+  await fs.writeFile(file, cryptoManager.decryptData(connection.ssl_ca_encrypted), { mode: 0o600 });
+  return { dir, file };
 }
 
 export function setupDBConnectionHandlers(
@@ -353,16 +414,17 @@ export function setupDBConnectionHandlers(
    * Secrets are decrypted in the main process and passed via environment variables,
    * so credentials do not get typed into terminal history.
    */
-  safeHandle('db:dbconnections:create-shell-pty', createDbShellPtySchema, async (_event, params) => {
+  safeHandle('db:dbconnections:create-shell-pty', createDbShellPtySchema, async (event, params) => {
+    let ca: { dir: string; file: string } | null = null;
     try {
+      // Same as dbexplorer:connect, also for profiles without a stored password.
+      if (!cryptoManager.isUnlocked()) {
+        return { success: false, code: 'APP_LOCKED', error: 'App is locked' };
+      }
       const revision = dbConnectionManager.configRevision(params.connectionId);
       const connection = await dbConnectionQueries.getById(params.connectionId);
       if (!connection) {
         return { success: false, error: 'Connection configuration not found' };
-      }
-      // The profile changed while it was read: the update already ended its shells, so no stale one.
-      if (dbConnectionManager.configRevision(params.connectionId) !== revision) {
-        return { success: false, code: 'PROFILE_CHANGED', error: 'The connection profile changed. Try again.' };
       }
 
       const result = buildShellLaunch(connection);
@@ -382,19 +444,38 @@ export function setupDBConnectionHandlers(
         };
       }
 
+      const allowed = await checkShellDestination(connection, (destination) => confirmMongoDestination(
+        connection.id, destination, settings, BrowserWindow.fromWebContents?.(event.sender)
+      ));
+      if (!allowed) {
+        return { success: false, code: 'DESTINATION_NOT_ALLOWED', error: 'The database destination is not allowed' };
+      }
+      // Checked after every await: a lock or an edit during the dialog refuses the stale shell.
+      if (!cryptoManager.isUnlocked()) {
+        return { success: false, code: 'APP_LOCKED', error: 'App is locked' };
+      }
+      if (dbConnectionManager.configRevision(params.connectionId) !== revision) {
+        return { success: false, code: 'PROFILE_CHANGED', error: 'The connection profile changed. Try again.' };
+      }
+
+      ca = await writeShellCa(connection);
+      const launch = ca ? buildShellLaunch(connection, ca.file) : result;
       const pty = localPtyManager.create({
-        shell: result.shell,
-        args: result.args,
+        shell: launch.shell ?? result.shell,
+        args: launch.args,
         cols: params.cols,
         rows: params.rows,
-        env: result.env,
+        env: launch.env,
+        cleanupPaths: ca ? [ca.dir] : undefined,
       });
+      ca = null;
 
       const sessions = shellSessions.get(connection.id) ?? new Set<string>();
       shellSessions.set(connection.id, sessions.add(pty.sessionId));
 
       return { success: true, sessionId: pty.sessionId, pid: pty.pid, tool: result.tool };
     } catch (error) {
+      if (ca) await fs.rm(ca.dir, { recursive: true, force: true });
       logger.error('Failed to create database shell PTY', {
         connectionId: params.connectionId,
         error,

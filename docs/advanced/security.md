@@ -40,7 +40,11 @@ SFTP transfers read and write only local files and folders you picked in a file 
 
 ## Connections and connection tests
 
-Testing S3 or MongoDB connections needs an unlocked app, and errors do not reveal details about other machines. Cloud metadata addresses (`169.254.169.254` and similar) are blocked for S3 and MongoDB, also for replica-set members the driver finds later; if such a member is given as an IP address, OwnShell disconnects as soon as the driver tries to reach it. Proxy options and external authentication mechanisms are not supported for MongoDB. Before MongoDB reaches a private or local address, or a server through an SSH tunnel, OwnShell asks once per app start. Before a saved connection reaches a private or local address for the first time (for example MinIO on your network), OwnShell asks you; the answer is remembered until the address changes. Testing a new, unsaved S3 endpoint needs HTTPS; plain HTTP works only for saved connections to private addresses you confirmed.
+Testing S3 or MongoDB connections needs an unlocked app, and errors do not reveal details about other machines.
+
+- **S3:** cloud metadata addresses (`169.254.169.254` and similar) are always blocked. Before a saved connection reaches a private or local address for the first time (for example MinIO on your network), OwnShell asks you; the answer is remembered until the addresses the name resolves to change. Testing a new, unsaved endpoint needs HTTPS; plain HTTP works only for saved connections to private addresses you confirmed.
+- **MongoDB in the database explorer:** connecting needs an unlocked app. Metadata addresses are refused for the start addresses (also after `mongodb+srv` lookup) and for replica-set members found by name; if a member is given as such an IP address, OwnShell ends the connection as soon as the driver tries to reach it. Private, local or SSH-tunnelled servers need a confirmation once per app start; it also covers private members of that replica set. Through an SSH tunnel, the SSH server resolves host names, so OwnShell can only check addresses and known names. Proxy options and external authentication mechanisms (AWS, Kerberos, OIDC) are not supported.
+- **MongoDB tools** (`mongosh`, `mongodump`, `mongorestore`) open their own connections; OwnShell checks the start addresses before it launches them.
 
 ## What OwnShell does not do
 

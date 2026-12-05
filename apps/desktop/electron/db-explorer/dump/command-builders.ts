@@ -17,8 +17,8 @@ type ToolTarget = Pick<DumpConfig, 'type' | 'executionMode' | 'sslMode' | 'sslCa
 const CA_REF = '"$ca"';
 
 /**
- * TLS for psql/pg_dump/mysql/mysqldump, mirroring the app's connection: verify the
- * certificate and host name in 'require', encrypt only in 'require-no-verify'.
+ * TLS for psql/pg_dump/mysql/mysqldump/redis-cli/mongodump/mongorestore, mirroring the app's
+ * connection: verify the certificate and host name in 'require', encrypt only in 'require-no-verify'.
  * Off (or Docker mode, where the tool talks to the database over the container's own
  * loopback) keeps the tool defaults.
  */
@@ -45,6 +45,13 @@ export function cliTls(
     if (verify && caPath) args.push(`--ssl-ca=${caPath}`);
     return { env: {}, args };
   }
+  if (config.type === 'mongodb') {
+    // Database Tools 100.x names (mongosh: --tls, --tlsCAFile, --tlsAllowInvalidCertificates and
+    // --tlsAllowInvalidHostnames). --tlsInsecure skips the CA and host name checks. A URI with
+    // tls=false and --ssl together make the tools refuse to start, so TLS is never dropped.
+    if (!verify) return { env: {}, args: ['--ssl', '--tlsInsecure'] };
+    return { env: {}, args: caPath ? ['--ssl', `--sslCAFile=${caPath}`] : ['--ssl'] };
+  }
   if (config.type === 'redis') {
     const args = ['--tls'];
     if (!verify) args.push('--insecure');
@@ -60,7 +67,7 @@ export function needsCaFile(config: ToolTarget): boolean {
     Boolean(config.sslCa) &&
     config.sslMode === 'require' &&
     config.executionMode !== 'docker' &&
-    (config.type === 'postgres' || config.type === 'mysql' || config.type === 'redis')
+    ['postgres', 'mysql', 'redis', 'mongodb'].includes(config.type)
   );
 }
 
@@ -185,7 +192,7 @@ function hasSecret(config: SecretTarget): boolean {
 /** The secret value for secretVar(): the password, or the mongodump/mongorestore --config line. */
 function secretValue(config: DumpConfig, port: number): string {
   return config.type === 'mongodb'
-    ? `uri: ${JSON.stringify(buildMongoURI(config, port))}`
+    ? `uri: ${JSON.stringify(buildMongoURI({ ...config, host: toolHost(config) }, port))}`
     : (config.password as string);
 }
 
@@ -204,7 +211,10 @@ export function dockerSecretFlag(config: SecretTarget): string {
  */
 function mongoTool(tool: string, config: DumpConfig, port: number, flags: string): string {
   // With a secret, withStdinSecret (or docker's sh -c) runs this as a shell script.
-  return hasSecret(config) ? mongoScript(tool, flags) : `${tool} --uri=${shellQuote(buildMongoURI(config, port))} ${flags}`;
+  const all = `${flags}${shellTls(config).args}`;
+  return hasSecret(config)
+    ? mongoScript(tool, all)
+    : `${tool} --uri=${shellQuote(buildMongoURI({ ...config, host: toolHost(config) }, port))} ${all}`;
 }
 
 // The signal traps turn a kill into an exit, so the EXIT trap still removes the file.
@@ -281,10 +291,9 @@ export function buildDumpCommand(
     }
 
     case 'mongodb':
-      return withStdinSecret(
-        config,
-        mongoTool('mongodump', config, port, options.compress ? '--archive --gzip' : '--archive')
-      );
+      // --gzip compresses the whole archive stream: the one gzip layer, so no gzip below.
+      cmd = mongoTool('mongodump', config, port, options.compress ? '--archive --gzip' : '--archive');
+      break;
 
     case 'redis': {
       assertRedisExportTls(config);
@@ -303,7 +312,7 @@ export function buildDumpCommand(
   }
   cmd = withCaFile(config, cmd);
 
-  if (options.compress) {
+  if (options.compress && type !== 'mongodb') {
     cmd = strictPipe(cmd, 'gzip');
   }
 
@@ -413,7 +422,8 @@ export function buildLocalDumpCommand(
       ({ command: baseCommand, args: baseArgs } = localMongoTool(
         'mongodump',
         config,
-        options.compress ? ['--archive', '--gzip'] : ['--archive'],
+        // --gzip compresses the whole archive stream; local-runner adds no second layer.
+        [...cliTls(config, caPath).args, ...(options.compress ? ['--archive', '--gzip'] : ['--archive'])],
         mongoConfigPath
       ));
       break;
@@ -494,7 +504,13 @@ export function buildLocalRestoreCommand(
       break;
 
     case 'mongodb':
-      ({ command: baseCommand, args: baseArgs } = localMongoTool('mongorestore', config, ['--archive'], mongoConfigPath));
+      ({ command: baseCommand, args: baseArgs } = localMongoTool(
+        'mongorestore',
+        config,
+        // local-runner strips the gzip layers itself.
+        [...cliTls(config, caPath).args, '--archive'],
+        mongoConfigPath
+      ));
       break;
 
     case 'redis':
@@ -585,18 +601,27 @@ function localMongoUri(config: DumpConfig): string {
 
 /**
  * The stored URI with the explorer's database as its path (the tools dump and restore the path's
- * database) and the stored credentials. The driver authenticates against the path's database
- * unless authSource is set, so moving the path pins the source it had (SCRAM and the default).
+ * database) and the stored credentials. Without authSource the driver authenticates against the
+ * path's database, so moving the path pins a source (SCRAM and the default mechanism only):
+ * authSource in the URI wins, then an SRV record's TXT authSource (the tools read it, so nothing
+ * is set), then the profile's auth database, then the old path, then admin.
  */
-export function mongoToolUri(uri: string, config: Pick<DBConnectionConfig, 'database' | 'username' | 'password'>): string {
+export function mongoToolUri(
+  uri: string,
+  config: Pick<DBConnectionConfig, 'database' | 'username' | 'password' | 'authDatabase'>
+): string {
   const parsed = new ConnectionString(uri);
   const pathDb = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
   if (config.database && pathDb !== config.database) {
     const mechanism = parsed.searchParams.get('authMechanism');
     // Only with a user: the database tools try to log in whenever authSource is set.
-    const pin = config.username && !parsed.searchParams.has('authSource') && (!mechanism || /^SCRAM-/i.test(mechanism));
+    const pin =
+      config.username &&
+      !parsed.isSRV &&
+      !parsed.searchParams.has('authSource') &&
+      (!mechanism || /^SCRAM-/i.test(mechanism));
     if (pin) {
-      parsed.searchParams.set('authSource', pathDb || 'admin');
+      parsed.searchParams.set('authSource', config.authDatabase || pathDb || 'admin');
     }
     parsed.pathname = `/${encodeURIComponent(config.database)}`;
   }

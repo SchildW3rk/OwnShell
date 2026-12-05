@@ -83,7 +83,8 @@ test('a backup restore ends open DB sessions and shells, and refuses imports sta
   t.after(() => { process.env.PATH = previousPath; rmSync(bin, { recursive: true, force: true }); });
 
   setupDBConnectionHandlers({
-    dbConnectionQueries: { getById: async (id: string) => (id === 'p1' ? { ...row } : undefined) },
+    // An IP literal: the shell resolves its target before it starts.
+    dbConnectionQueries: { getById: async (id: string) => (id === 'p1' ? { ...row, host: '10.0.0.1' } : undefined) },
   } as unknown as DBExplorerHandlerContext);
   setupDatabaseImportExportHandlers({} as DBExplorerHandlerContext);
   t.mock.method(localPtyManager, 'create', () => ({ sessionId: 'pty-1', pid: 1 }));

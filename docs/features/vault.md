@@ -43,6 +43,6 @@ OwnShell does not inject environment variables into terminal sessions.
 
 ## Encryption
 
-Vault secrets are encrypted with AES-256-GCM using a key derived from your master password (see [Install & first launch](/getting-started#how-your-data-is-protected)). The vault locks together with the app.
+Vault secrets are encrypted with AES-256-GCM. The data key is random and protected by a key derived from your master password with scrypt; vaults upgraded from 2.2.0 or older keep their existing data key under the new protection (see [Install & first launch](/getting-started#how-your-data-is-protected)). The vault locks together with the app.
 
 ::::

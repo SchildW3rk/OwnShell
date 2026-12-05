@@ -27,6 +27,7 @@ import {
 } from '../../http/request-files';
 import { logger } from '../../logger';
 import { cryptoManager } from '../../security/crypto';
+import { hostRouteKey } from '../../ssh/host-key-store';
 import { safeHandle } from '../safe-ipc';
 import type { TokenStore } from '../../http/oauth';
 import { createCookieJar } from './cookies';
@@ -35,6 +36,7 @@ import {
   confirmSecretVariables,
   exportCurl,
   loadCollectionChain,
+  loadRequestSshRoute,
   loadVariableScopes,
   revealAuthSecret,
   saveHistory,
@@ -163,10 +165,11 @@ export async function prepareForSend(
   config: HttpRequestConfig,
   signal: AbortSignal,
   options: ExecuteOptions & { webSocket?: boolean } = {}
-): Promise<PreparedRequest> {
+): Promise<PreparedRequest & { sshRouteKey?: string }> {
   const owner = config.requestId ? ({ type: 'request', id: config.requestId } as const) : null;
   const revealed = await revealAuthSecret(db, config, await loadCollectionChain(db, config.collectionId), owner);
   const { savedRequest } = revealed;
+  const sshRoute = config.networkHostId ? await loadRequestSshRoute(db, config.networkHostId) : undefined;
   const { scopes, locked } = await loadVariableScopes(db, config, revealed.chain);
   if (options.runtimeVariables) scopes.unshift({ scope: 'runtime', variables: options.runtimeVariables });
   const prepared = await prepareRequest(
@@ -175,13 +178,13 @@ export async function prepareForSend(
       scopes,
       variablesLocked: locked,
       confirmSecretVariables: async (urls, used, direct) => {
-        await confirmSecretVariables(db, config, urls, used, direct);
+        await confirmSecretVariables(db, config, urls, used, direct, sshRoute);
         if (!cryptoManager.isUnlocked()) throw new ApiRequestError('VAULT_LOCKED', 'Unlock OwnShell to use secret variables');
         if (signal.aborted) throw new ApiRequestError('CANCELLED', 'Request cancelled');
       },
       authChain: revealed.chain,
       validateAuthDestination: savedRequest && ((url, headers) =>
-        approveSavedAuthDestination(db, savedRequest, config, url, headers, signal)),
+        approveSavedAuthDestination(db, savedRequest, config, url, headers, signal, sshRoute)),
       // Token endpoint requests go direct, never through the request's SSH host; Cancel reaches them too.
       oauthToken: oauthTokenProvider(tokens, owner, { signal }),
       loadFile: (filePath, maxBytes) => loadRequestFile(filePath, pickedFiles, maxBytes),
@@ -191,7 +194,7 @@ export async function prepareForSend(
   if ((savedRequest || prepared.secretVariables?.length) && !cryptoManager.isUnlocked()) {
     throw new ApiRequestError('VAULT_LOCKED', 'Unlock OwnShell to use saved auth');
   }
-  return prepared;
+  return { ...prepared, sshRouteKey: sshRoute?.length ? hostRouteKey(sshRoute) : undefined };
 }
 
 export async function handleExecuteRequest(
@@ -210,7 +213,7 @@ export async function handleExecuteRequest(
     const prepareMs = performance.now() - started;
 
     const sent = await sendPreparedRequest(prepared, config.networkHostId, {
-      openHostStream,
+      openHostStream: (id, hostname, port) => openHostStream(id, hostname, port, prepared.sshRouteKey),
       timeoutMs: (config.timeoutSeconds ?? 30) * 1000,
       followRedirects: config.followRedirects,
       verifyTls: config.verifyTls,

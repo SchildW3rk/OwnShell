@@ -72,11 +72,20 @@ function clearLocally(clearCommand: string, config: DumpConfig): void {
   }
 }
 
-/** The client's text (it can quote table names) goes to the user only; the log gets the exit code. */
-function clearError(stderr: string, exitCode: number | null): ClientOutputError {
+/**
+ * The client's text (it can quote table names) goes to the user only; the log gets the exit code.
+ * DETAIL stays: it names what blocks a TRUNCATE/DROP … RESTRICT. HINT would suggest CASCADE, and
+ * NOTICE/CONTEXT (with their continuation lines) are noise. German psql uses its own tags.
+ */
+export function clearError(stderr: string, exitCode: number | null): ClientOutputError {
+  let keep = true;
   const lines = stderr
     .split('\n')
-    .filter((line) => !/^(NOTICE|HINWEIS|HINT|DETAIL|CONTEXT|KONTEXT):/.test(line) && line.trim() !== '')
+    .filter((line) => {
+      const tag = /^([A-ZÄÖÜ]+):/.exec(line)?.[1];
+      if (tag) keep = !['NOTICE', 'HINWEIS', 'HINT', 'TIPP', 'CONTEXT', 'KONTEXT'].includes(tag);
+      return keep && line.trim() !== '';
+    })
     .join('\n')
     .trim();
   return new ClientOutputError(

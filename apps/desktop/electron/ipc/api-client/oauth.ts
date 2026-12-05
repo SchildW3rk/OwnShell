@@ -22,6 +22,7 @@ import { cryptoManager } from '../../security/crypto';
 import { safeHandle } from '../safe-ipc';
 import {
   approveSavedAuthDestination,
+  confirmAuthDestination,
   confirmSecretVariables,
   loadCollectionChain,
   loadVariableScopes,
@@ -138,29 +139,55 @@ async function openInBrowser(url: string): Promise<void> {
   await shell.openExternal(url);
 }
 
+/** Use the saved inheriting requests' variable scopes, without acquiring auth or sending a request. */
+async function resolveFolderOAuthOrigin(db: Kysely<Database>, folderId: string): Promise<string> {
+  const requests = await db.selectFrom('api_requests')
+    .select(['url', 'collection_id', 'environment_id', 'variables', 'kind'])
+    .where('auth_type', '=', 'inherit').execute();
+  const origins = new Set<string>();
+  for (const request of requests) {
+    const parents = await loadCollectionChain(db, request.collection_id);
+    if (resolveAuth('inherit', '{}', parents).sourceId !== folderId) continue;
+    // A literal authority is already known, even if a path variable is available only at send time.
+    const literalOrigin = savedRequestOrigin(request.url);
+    const literalUrl = literalOrigin && URL.parse(request.url);
+    const protocol = request.kind === 'websocket' ? /^wss?:$/ : /^https?:$/;
+    if (literalUrl && literalUrl.origin === literalOrigin && protocol.test(literalUrl.protocol) &&
+        !literalUrl.username && !literalUrl.password) {
+      origins.add(literalOrigin);
+      continue;
+    }
+    const { scopes, locked } = await loadVariableScopes(db, {
+      variables: request.variables ?? undefined,
+      environmentId: request.environment_id,
+    }, parents);
+    try {
+      const { url } = await prepareRequest({
+        method: 'GET', url: request.url, params: '[]', headers: '[]', body: '', bodyType: 'none',
+        authType: 'none', authConfig: '{}',
+      }, {
+        scopes, variablesLocked: locked, webSocket: request.kind === 'websocket',
+        // URL resolution checks for secrets in the authority. Only the origin leaves this helper.
+        confirmSecretVariables: async () => {},
+        loadFile: async () => { throw new Error('Origin resolution cannot read files'); },
+      });
+      if (!url.username && !url.password) origins.add(url.origin);
+    } catch (error) {
+      if (!(error instanceof ApiRequestError)) throw error;
+    }
+  }
+  if (origins.size !== 1) {
+    throw new ApiRequestError('FOLDER_OAUTH_ORIGIN_REQUIRED', 'Folder OAuth requires one saved resource origin');
+  }
+  return [...origins][0];
+}
+
 /** "Get new token": prepares like a send (variables, inheritance) with a forced token request. */
 async function fetchNewToken(db: Kysely<Database>, store: TokenStore, config: HttpRequestConfig, owner: AuthOwner) {
-  const chain = await loadCollectionChain(db, config.collectionId);
+  const chain = await loadCollectionChain(db, owner.type === 'collection' ? owner.id : config.collectionId);
   const revealed = await revealAuthSecret(db, config, chain, owner, 'token');
   const { scopes, locked } = await loadVariableScopes(db, config, chain);
-  // The folder editor has no resource URL. A folder token can only be obtained
-  // there when its saved inheriting requests identify one resource origin.
-  let folderOrigin: string | undefined;
-  if (owner.type === 'collection') {
-    const requests = await db.selectFrom('api_requests').select(['url', 'collection_id'])
-      .where('auth_type', '=', 'inherit').execute();
-    const origins = new Set<string>();
-    for (const request of requests) {
-      const parents = await loadCollectionChain(db, request.collection_id);
-      if (resolveAuth('inherit', '{}', parents).sourceId !== owner.id) continue;
-      const origin = savedRequestOrigin(request.url);
-      if (origin) origins.add(origin);
-    }
-    if (origins.size !== 1) {
-      throw new ApiRequestError('AUTH_DESTINATION_CHANGED', 'Folder OAuth requires one saved resource origin');
-    }
-    [folderOrigin] = origins;
-  }
+  const folderOrigin = owner.type === 'collection' ? await resolveFolderOAuthOrigin(db, owner.id) : undefined;
   let obtained = false;
   const provider = oauthTokenProvider(store, owner, { force: true, openUrl: openInBrowser });
   await prepareRequest(
@@ -177,6 +204,11 @@ async function fetchNewToken(db: Kysely<Database>, store: TokenStore, config: Ht
         approveSavedAuthDestination(db, revealed.savedRequest!, config, url, headers)),
       oauthToken: async (resolved, sourceId, url) => {
         if (!cryptoManager.isUnlocked()) throw new ApiRequestError('VAULT_LOCKED', 'Unlock OwnShell to obtain an OAuth token');
+        if (folderOrigin) {
+          if (sourceId) throw new ApiRequestError('OAUTH_FAILED', 'Select OAuth 2.0 on this folder', 'not_oauth');
+          await confirmAuthDestination(db, folderOrigin);
+          if (!cryptoManager.isUnlocked()) throw new ApiRequestError('VAULT_LOCKED', 'Unlock OwnShell to obtain an OAuth token');
+        }
         const token = await provider(resolved, sourceId, folderOrigin ?? url);
         obtained = true;
         return token;

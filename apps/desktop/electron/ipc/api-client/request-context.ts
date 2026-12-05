@@ -3,7 +3,7 @@
  * variables), every variable scope in lookup order, and the history entry afterwards.
  */
 
-import { SettingsQueries, type ApiCollectionsTable, type ApiRequestsTable, type Database } from '@ownshell/core';
+import { HostQueries, SettingsQueries, type ApiCollectionsTable, type ApiRequestsTable, type Database, type HostRouteHop } from '@ownshell/core';
 import { createHash } from 'node:crypto';
 import { BrowserWindow, dialog, type MessageBoxOptions } from 'electron';
 import { api as de } from '../../../src/i18n/locales/de/common.json';
@@ -12,6 +12,7 @@ import type { Kysely } from 'kysely';
 import { recordHistory } from '../../http/api-history';
 import { GLOBAL_VARIABLES_SETTING, resolveVariableMap } from '../../http/api-variables';
 import { toCurlCommand } from '../../http/curl-export';
+import { assertApiSshRouteCurrent } from '../../http/host-stream';
 import { AUTH_SECRET_FIELDS, authSecretUsesVariables, publicAuthConfig, retainsStoredSecret, revealAuthSecrets } from '../../http/oauth';
 import {
   ApiRequestError,
@@ -23,6 +24,7 @@ import {
 import type { HttpRequestConfig, HttpResponse } from '../../http/types';
 import { logger } from '../../logger';
 import { cryptoManager } from '../../security/crypto';
+import { hostRouteKey } from '../../ssh/host-key-store';
 import { nativeDialogLanguage } from '../dialog-language';
 
 async function getDecryptedVariables(
@@ -135,7 +137,7 @@ export async function confirmAuthDestination(
   db: Kysely<Database>,
   origin?: string,
   importing = false,
-  route?: { hostname?: string; verifyTls: boolean }
+  route?: { sshRoute?: string; verifyTls: boolean }
 ): Promise<void> {
   const language = await nativeDialogLanguage(new SettingsQueries(db));
   const labels = (language === 'de' ? de : en).confirmAuthDestination;
@@ -144,7 +146,7 @@ export async function confirmAuthDestination(
     message: importing ? labels.messageForImport : origin ? labels.message : labels.messageForFolder,
     detail: route ? [
       origin,
-      route.hostname ? `SSH: ${JSON.stringify(route.hostname)}` : labels.direct,
+      route.sshRoute ? `SSH: ${JSON.stringify(route.sshRoute)}` : labels.direct,
       route.verifyTls ? labels.verifyTls : labels.skipTlsVerification,
     ].join('\n') : origin,
     buttons: [labels.cancel, labels.allow],
@@ -157,25 +159,34 @@ export async function confirmAuthDestination(
   }
 }
 
+export async function loadRequestSshRoute(db: Kysely<Database>, hostId: string): Promise<HostRouteHop[]> {
+  return db.transaction().execute((trx) => new HostQueries(db).getRoute(hostId, trx));
+}
+
+function displaySshRoute(route: HostRouteHop[]): string {
+  return route.slice().reverse().map(({ username, hostname, port }) => `${username}@${hostname}:${port}`).join(' → ');
+}
+
 /** This approval applies only to the assembled send, never to a renderer-saved route. */
 export async function confirmSecretVariables(
   db: Kysely<Database>,
   config: HttpRequestConfig,
   urls: URL[],
   used: SecretVariableUse[],
-  direct = false
+  direct = false,
+  sshRoute?: HostRouteHop[]
 ): Promise<void> {
   const settings = new SettingsQueries(db);
   const language = await nativeDialogLanguage(settings);
   const labels = (language === 'de' ? de : en).confirmSecretVariables;
   const hostId = direct ? null : config.networkHostId;
-  const host = hostId && await db.selectFrom('hosts').select('hostname').where('id', '=', hostId).executeTakeFirst();
+  const route = hostId ? sshRoute ?? await loadRequestSshRoute(db, hostId) : undefined;
   const options: MessageBoxOptions = {
     type: 'warning',
     message: labels.message,
     detail: [
       ...new Set(urls.map((url) => url.origin)),
-      hostId ? `SSH: ${host && host.hostname || hostId}` : labels.direct,
+      hostId ? `SSH: ${JSON.stringify((route && displaySshRoute(route)) || hostId)}` : labels.direct,
       ...(!direct && config.verifyTls === false ? [labels.insecure] : []),
       ...new Set(used.map(({ name, scope, scopeId, scopeLabel }) => [
         labels.scopes[scope],
@@ -225,7 +236,8 @@ export async function approveSavedAuthDestination(
   config: HttpRequestConfig,
   url: URL,
   headers: Record<string, string>,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  sshRoute?: HostRouteHop[]
 ): Promise<void> {
   const assertActive = () => {
     if (!cryptoManager.isUnlocked()) throw new ApiRequestError('VAULT_LOCKED', 'Unlock OwnShell to use saved auth');
@@ -241,23 +253,27 @@ export async function approveSavedAuthDestination(
       Object.keys(headers).some((name) => name.toLowerCase() === 'host')) {
     throw new ApiRequestError('AUTH_DESTINATION_CHANGED', 'Stored auth requires its saved origin and route');
   }
-  if (savedOrigin) return;
+  const hostId = request.network_host_id;
+  if (savedOrigin && !hostId) return;
+
+  const route = hostId ? sshRoute ?? await loadRequestSshRoute(db, hostId) : undefined;
+  const routeKey = route?.length ? hostRouteKey(route) : undefined;
+  if (hostId) await assertApiSshRouteCurrent(hostId, routeKey);
 
   // This setting is main-process-only and is excluded from external formats and backups.
   const key = `api.savedAuthDestination.${request.id}`;
-  const binding = JSON.stringify([url.origin, request.authSource, request.network_host_id, verifyTls]);
+  const binding = JSON.stringify([url.origin, request.authSource, hostId, verifyTls, ...(routeKey ? [routeKey] : [])]);
   const settings = new SettingsQueries(db);
   if (await settings.get(key) === binding) {
     assertActive();
     return;
   }
-  const route = request.network_host_id && await db.selectFrom('hosts').select('hostname')
-    .where('id', '=', request.network_host_id).executeTakeFirst();
   assertActive();
   await confirmAuthDestination(db, url.origin, false, {
-    hostname: request.network_host_id ? (route && route.hostname) || request.network_host_id : undefined,
+    sshRoute: route && displaySshRoute(route),
     verifyTls,
   });
+  if (hostId) await assertApiSshRouteCurrent(hostId, routeKey);
   assertActive();
   await settings.set({ key, value: binding, updated_at: Date.now() });
   assertActive();
@@ -341,7 +357,7 @@ export async function revealAuthSecret(
 /** Every variable scope in lookup order (see VariableScopeName for the precedence). */
 export async function loadVariableScopes(
   db: Kysely<Database>,
-  config: HttpRequestConfig,
+  config: Pick<HttpRequestConfig, 'variables' | 'environmentId'>,
   chain: ChainEntry[],
   publicOnly = false
 ): Promise<{ scopes: VariableScope[]; locked: boolean }> {

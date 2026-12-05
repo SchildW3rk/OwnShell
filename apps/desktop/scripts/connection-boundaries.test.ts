@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import dns from 'node:dns/promises';
 import { MongoClient } from 'mongodb';
 import { createServer } from 'node:http';
@@ -26,6 +28,7 @@ import { setupCryptoHandlers } from '../electron/ipc/crypto';
 import { sshSessionManager } from '../electron/ssh/session-manager';
 import { hostRouteKey, initHostKeyStore } from '../electron/ssh/host-key-store';
 import { cryptoManager } from '../electron/security/crypto';
+import { localPtyManager, type CreateLocalPtyParams } from '../electron/pty/local-pty-manager';
 import { obtainAccessToken } from '../electron/http/oauth';
 
 const frame = { url: 'ownshell://app/index.html' };
@@ -446,6 +449,71 @@ test('a saved MongoDB profile connects only when unlocked and after the destinat
   assert.equal(confirm.mock.callCount(), 2);
   assert.equal(connect.mock.callCount(), 2);
   assert.ok(lookups.every((lookup) => typeof lookup === 'function'), 'the driver resolves every host through the guard');
+});
+
+test('DB CLI shells refuse while locked and metadata targets, and share the explorer approval', async (t) => {
+  // Fake CLIs, so the launch does not depend on the machine.
+  const bin = mkdtempSync(path.join(tmpdir(), 'ownshell-bin-'));
+  for (const tool of ['mongosh', 'psql']) writeFileSync(path.join(bin, tool), '#!/bin/sh\n', { mode: 0o755 });
+  const previousPath = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${previousPath}`;
+  t.after(() => { process.env.PATH = previousPath; rmSync(bin, { recursive: true, force: true }); });
+
+  let unlocked = false;
+  t.mock.method(cryptoManager, 'isUnlocked', () => unlocked);
+  t.mock.method(cryptoManager, 'decryptData', (value: string) => value);
+  let allow = true;
+  const confirm = t.mock.method(dialog, 'showMessageBox', async () => ({ response: Number(allow) }));
+  t.mock.method(MongoClient.prototype, 'connect', async () => { throw new Error('stop here'); });
+  const created: CreateLocalPtyParams[] = [];
+  t.mock.method(localPtyManager, 'create', (params: CreateLocalPtyParams) => {
+    created.push(params);
+    return { sessionId: `pty-${created.length}`, pid: 1 };
+  });
+  const rows: Record<string, Record<string, unknown>> = {
+    ms: { id: 'ms', name: 'Mongo shell', type: 'mongodb', host: '10.0.0.5', port: 27017, database: 'app', connection_mode: 'local', read_only: 0 },
+    pg: { id: 'pg', name: 'Metadata', type: 'postgres', host: '169.254.169.254', port: 5432, connection_mode: 'local', read_only: 0 },
+    lite: { id: 'lite', name: 'Lite', type: 'sqlite', file_path: '/srv/app.db', connection_mode: 'local', read_only: 0 },
+  };
+  const ctx = { dbConnectionQueries: { getById: async (id: string) => rows[id] && { ...rows[id] } } } as unknown as DBExplorerHandlerContext;
+  setupDBConnectionHandlers(ctx);
+  setupDBExplorerCoreHandlers(ctx);
+  const shell = (connectionId: string) => invoke('db:dbconnections:create-shell-pty', { connectionId });
+
+  // No stored password, nothing to decrypt: still refused while locked.
+  for (const id of ['ms', 'lite']) assert.equal((await shell(id)).code, 'APP_LOCKED');
+  unlocked = true;
+
+  assert.match((await shell('pg')).error, /Invalid network destination/);
+  for (const target of [{ host: '169.254.169.254' }, { connection_uri: 'mongodb://10.0.0.5:27017,[::ffff:a9fe:a9fe]:27017/app' }]) {
+    Object.assign(rows.ms, target);
+    assert.equal((await shell('ms')).success, false);
+    Object.assign(rows.ms, { host: '10.0.0.5', connection_uri: null });
+  }
+  assert.equal(confirm.mock.callCount(), 0);
+  assert.equal(created.length, 0);
+
+  // Approved in the explorer: the shell is not asked again.
+  assert.equal((await invoke('dbexplorer:connect', { configId: 'ms' })).success, false);
+  assert.equal(confirm.mock.callCount(), 1);
+  assert.equal((await shell('ms')).sessionId, 'pty-1');
+  assert.equal(confirm.mock.callCount(), 1);
+
+  allow = false;
+  rows.ms.host = '10.0.0.6';
+  assert.equal((await shell('ms')).code, 'DESTINATION_NOT_ALLOWED');
+  assert.equal(confirm.mock.callCount(), 2);
+  assert.equal(created.length, 1);
+
+  // The profile's TLS and CA, as the explorer's driver uses them.
+  allow = true;
+  Object.assign(rows.ms, { ssl_mode: 'require', ssl_ca_encrypted: 'CA-PEM' });
+  assert.equal((await shell('ms')).sessionId, 'pty-2');
+  const { args = [], cleanupPaths = [] } = created[1];
+  t.after(() => rmSync(cleanupPaths[0], { recursive: true, force: true }));
+  assert.deepEqual(args.slice(0, -1), ['mongodb://10.0.0.6:27017/app', '--tls', '--tlsCAFile']);
+  assert.equal(readFileSync(args.at(-1) as string, 'utf8'), 'CA-PEM');
+  assert.equal(path.dirname(args.at(-1) as string), cleanupPaths[0]);
 });
 
 test('the MongoDB connect guard refuses metadata and private DNS changes before dialing', async (t) => {

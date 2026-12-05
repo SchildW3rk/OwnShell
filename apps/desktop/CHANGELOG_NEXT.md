@@ -11,7 +11,7 @@ Security release. An independent review found 21 issues; this release addresses 
 - MySQL dumps with a column named `sql_mode` import normally.
 - SQLite dumps with `PRAGMA writable_schema` (the `sqlite3` tool writes it for full-text search tables) are refused, with a message that says why.
 - MySQL and MariaDB imports ignore client option files (`~/.my.cnf`, `~/.mylogin.cnf`), so they cannot switch the safety options off.
-- Imports and exports always use the open connection's own profile, and stop if that profile changes or the connection becomes read-only.
+- Imports and exports always use the open connection's own profile. Before each step OwnShell checks that the profile has not changed; imports also need a writable connection (exports work on read-only connections).
 - “Clear before import” for MySQL and MariaDB works with any table name (spaces, backticks, accents) and stops the import if clearing fails. For PostgreSQL, clearing now covers tables in all schemas of the database (not only `public`), except system and extension objects, in one transaction; the import dialog says exactly what is removed.
 - Imports and exports use exactly the settings of the open connection. Restoring a vault backup closes open database connections and shells.
 - MariaDB 11 servers in Docker mode work for export, clear and import (OwnShell falls back to `mariadb` and `mariadb-dump` when `mysql` is missing). PostgreSQL data-only exports work again. MongoDB exports use the saved connection string (replica set, `mongodb+srv`) and the right authentication database.
@@ -42,9 +42,12 @@ Security release. An independent review found 21 issues; this release addresses 
 - Host passwords are no longer handed to the app window; they stay in the background process and are used only to connect.
 - Testing S3 and MongoDB connections needs an unlocked app. Cloud metadata addresses are always blocked. The first time a saved connection reaches a private or local address (for example MinIO on your network), OwnShell asks you; plain HTTP works only for such saved connections. The answer is tied to the addresses the name resolved to; if they change, OwnShell asks again.
 - SFTP transfers only read and write local files and folders you picked in a dialog or dragged into the window. Transfers still queued after a restart pause and ask you to pick the files again.
-- MongoDB connections get the same checks as connection tests: the app must be unlocked, cloud metadata addresses are blocked (also for replica-set members), and private, local or SSH-tunnelled servers need a confirmation once per app start. Proxy options and the AWS, Kerberos and OIDC authentication mechanisms are not supported for MongoDB.
+- MongoDB connections in the database explorer need an unlocked app; cloud metadata addresses are refused for the start addresses and for members found by name, and a member given as such an IP address ends the connection. Private, local or SSH-tunnelled servers need a confirmation once per app start, which also covers private replica-set members. Proxy options and the AWS, Kerberos and OIDC authentication mechanisms are not supported for MongoDB.
 - Saved API credentials work with a variable base URL such as `{{baseUrl}}/invoices`: OwnShell asks once for the server the variable points to and asks again when it changes.
-- Database tunnels reuse an open SSH connection only if the host's address and jump hosts have not changed.
+- Database tunnels reuse an open SSH connection only if the host's address and jump hosts have not changed; the same applies to API requests sent through an SSH host.
+- Folder OAuth (“Get new token”) works with a variable base URL; you confirm the server once and the token is bound to it.
+- Database shells (`psql`, `mysql`, `mongosh`, `redis-cli`, `sqlite3`) need an unlocked app, refuse cloud metadata addresses, share MongoDB's private-address confirmation and use the profile's TLS mode and CA certificate. MongoDB exports and imports use them too.
+- Compressed MongoDB exports can be restored again (older OwnShell archives too). PostgreSQL “drop and recreate” no longer removes dependent objects outside the cleared tables: if a function, type or extension table depends on them, clearing stops with a message naming it and nothing is changed.
 - Security dialogs from the background process (server key, private addresses, secret variables) use your system language when you have not chosen one.
 - Locking clears cached S3 connections, stops pending OAuth sign-ins and clears loaded data from the window; views reload after unlocking. Open terminals and connections stay open.
 
