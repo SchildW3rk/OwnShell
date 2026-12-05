@@ -938,26 +938,27 @@ test('PostgreSQL clear reaches every user schema, but not system schemas or exte
 test('PostgreSQL clear empties or drops only the listed relations (RESTRICT) and names what blocks it', () => {
   // One TRUNCATE: ONLY plain tables (inheritance cannot reach an extension's child), partitioned
   // parents without ONLY (they cover their partitions, which are not listed again).
-  assert.match(PG_TRUNCATE, /CASE c\.relkind WHEN 'r' THEN 'ONLY ' ELSE '' END/);
-  assert.match(PG_TRUNCATE, /c\.relkind IN \('r', 'p'\).* AND NOT c\.relispartition;/);
+  assert.match(PG_TRUNCATE, /CASE c\.relkind WHEN 'r' THEN 'ONLY ' ELSE '' END .*WHERE c\.oid = ANY \(targets\) AND NOT c\.relispartition\);/);
   assert.match(PG_TRUNCATE, /EXECUTE 'TRUNCATE TABLE ' \|\| t \|\| ' RESTRICT'/);
-  // Every partition (any depth) of a listed partitioned table must be a user relation, checked
-  // before the TRUNCATE or DROP (an extension's partition would go with its parent) and after the
-  // listed tables are locked, so no partition can be attached between the check and the clear.
+  // The tables are listed once, locked, and only that list is checked and cleared: a table created
+  // meanwhile is never touched, and a partition created in a listed table fails the clear.
   for (const sql of [PG_TRUNCATE, PG_DROP]) {
-    assert.match(sql, /BEGIN SELECT string_agg\('ONLY ' \|\| format\('%I\.%I', n\.nspname, c\.relname\), ', '\) INTO t FROM .*c\.relkind IN \('r', 'p'\)/);
-    assert.match(sql, /EXECUTE 'LOCK TABLE ' \|\| t \|\| ' IN ACCESS EXCLUSIVE MODE'; END IF; WITH RECURSIVE/);
+    assert.equal(sql.match(/c\.relkind IN \('r', 'p'\)/g)?.length, 1);
+    assert.match(sql, /BEGIN SELECT coalesce\(array_agg\(c\.oid\), '\{\}'\) INTO targets FROM .*c\.relkind IN \('r', 'p'\)/);
+    assert.match(sql, /EXECUTE 'LOCK TABLE ' \|\| t \|\| ' IN ACCESS EXCLUSIVE MODE'; IF t IS DISTINCT FROM/);
     assert.ok(sql.indexOf('LOCK TABLE') < sql.indexOf('WITH RECURSIVE'));
-    assert.ok(sql.indexOf('IF blocked IS NOT NULL') < sql.search(/TRUNCATE TABLE|DROP %s/));
+    // Every partition (any depth) of every listed partitioned table must be listed too.
+    assert.match(sql, /WITH RECURSIVE tree\(rel\) AS \(SELECT c\.oid FROM pg_class c WHERE c\.oid = ANY \(targets\) AND c\.relkind = 'p' UNION SELECT i\.inhrelid FROM pg_inherits i JOIN tree ON i\.inhparent = tree\.rel\).* WHERE NOT c\.oid = ANY \(targets\); IF blocked IS NOT NULL/);
+    // A listed partition of an unlisted parent: dropping or emptying it would change that parent.
+    assert.match(sql, /c\.relispartition AND EXISTS \(SELECT 1 FROM pg_inherits i WHERE i\.inhrelid = c\.oid AND NOT i\.inhparent = ANY \(targets\)\)/);
+    assert.ok(sql.lastIndexOf('IF blocked IS NOT NULL') < sql.search(/TRUNCATE TABLE|DROP %s/));
   }
   assert.match(PG_DROP, /RAISE EXCEPTION 'nothing was dropped: the partitions %/);
-  assert.match(PG_TRUNCATE, /WITH RECURSIVE tree\(rel\) AS \(SELECT c\.oid FROM pg_class c .*c\.relkind IN \('p'\).* AND NOT c\.relispartition UNION ALL SELECT i\.inhrelid FROM pg_inherits i JOIN tree ON i\.inhparent = tree\.rel\)/);
-  assert.match(PG_TRUNCATE, /WHERE NOT \(n\.nspname <> 'information_schema' AND n\.nspname !~ '\^pg_' AND NOT EXISTS \(.*deptype = 'e'\)\); IF blocked IS NOT NULL THEN RAISE EXCEPTION 'nothing was emptied/);
-  assert.ok(PG_TRUNCATE.indexOf('RAISE EXCEPTION') < PG_TRUNCATE.indexOf('TRUNCATE TABLE'));
+  assert.match(PG_TRUNCATE, /RAISE EXCEPTION 'nothing was emptied: the tables % are partitions of a table that is not cleared/);
   // DROP: all tables in one statement, the other kinds one by one, repeated while it makes progress.
   assert.match(PG_DROP, /format\('DROP %s IF EXISTS %s RESTRICT', kind, names\)/);
-  assert.match(PG_DROP, /'TABLE' AS kind, string_agg\(format\('%I\.%I', n\.nspname, c\.relname\), ', '\) AS names FROM .*c\.relkind IN \('r', 'p'\)/);
-  assert.match(PG_DROP, /c\.relkind IN \('v', 'm', 'f', 'S'\)/);
+  assert.match(PG_DROP, /'TABLE' AS kind, \(SELECT string_agg\('' \|\| format\('%I\.%I', n\.nspname, c\.relname\), ', ' ORDER BY c\.oid\) FROM .*WHERE c\.oid = ANY \(targets\)\) AS names/);
+  assert.match(PG_DROP, /INTO others FROM .*c\.relkind IN \('v', 'm', 'f', 'S'\).* WHERE c\.oid = ANY \(others\)\) s WHERE names IS NOT NULL/);
   assert.match(PG_DROP, /EXCEPTION WHEN dependent_objects_still_exist THEN pending := true;/);
   assert.match(PG_DROP, /EXIT WHEN NOT pending; IF done THEN RAISE EXCEPTION USING ERRCODE = 'dependent_objects_still_exist'.*DETAIL = array_to_string\(blockers, E'\\n'\)/);
 

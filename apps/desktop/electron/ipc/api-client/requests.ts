@@ -250,10 +250,8 @@ async function handleUpdateRequest(
         const previousChain = existing.auth_type === 'inherit'
           ? await loadCollectionChain(db, existing.collection_id) : [];
         const { type, sourceId } = resolveAuth(existing.auth_type, existing.auth_config, previousChain);
-        if (type === 'oauth2') {
-          const key = sourceId ? `collection:${sourceId}` : `request:${id}`;
-          await clearOAuthTokens(db, key);
-        }
+        // A folder's tokens are per origin and bound to it, and serve its other requests: keep them.
+        if (type === 'oauth2' && !sourceId) await clearOAuthTokens(db, `request:${id}`);
       }
       if (destinationChanged || authOwnerChanged ||
           (update.auth_config !== undefined && next.auth_config !== existing.auth_config)) {

@@ -623,6 +623,13 @@ test('folder PKCE approves a saved variable origin and scopes the token to that 
   assert.equal((await sentHeaders(db, otherConfig)).headers.Authorization, 'Bearer other-token');
   assert.equal(open.mock.callCount(), 2);
   assert.equal(fetch.mock.callCount(), 2);
+  // Editing one request (inherited auth to No Auth) keeps the folder's tokens, other origins' included.
+  await invoke('api:requests:update', request.id, { auth_type: 'none' });
+  const other = (await db.selectFrom('api_requests').select('id').where('name', '=', 'Other').executeTakeFirstOrThrow());
+  const otherSend = { ...sendConfig(other, folder.id), url: 'https://other.test/x', variables };
+  assert.equal((await sentHeaders(db, otherSend)).headers.Authorization, 'Bearer other-token');
+  assert.equal((await db.selectFrom('api_oauth_tokens').select('owner_key').execute()).length, 2);
+  await invoke('api:requests:update', request.id, { auth_type: 'inherit' });
   // A token cached once per folder by an older version still serves the origin it was issued for.
   const ownerKey = `collection:${folder.id}`;
   await db.deleteFrom('api_oauth_tokens').where('owner_key', '=', `${ownerKey}\nhttps://other.test`).execute();
