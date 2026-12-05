@@ -948,7 +948,9 @@ test('PostgreSQL clear empties or drops only the listed relations (RESTRICT) and
     assert.match(sql, /EXECUTE 'LOCK TABLE ' \|\| t \|\| ' IN ACCESS EXCLUSIVE MODE'; IF t IS DISTINCT FROM/);
     assert.ok(sql.indexOf('LOCK TABLE') < sql.indexOf('WITH RECURSIVE'));
     // Every partition (any depth) of every listed partitioned table must be listed too.
-    assert.match(sql, /WITH RECURSIVE tree\(rel\) AS \(SELECT c\.oid FROM pg_class c WHERE c\.oid = ANY \(targets\) AND c\.relkind = 'p' UNION SELECT i\.inhrelid FROM pg_inherits i JOIN tree ON i\.inhparent = tree\.rel\).* WHERE NOT c\.oid = ANY \(targets\); IF blocked IS NOT NULL/);
+    assert.match(sql, /WITH RECURSIVE tree\(rel\) AS \(SELECT c\.oid FROM pg_class c WHERE c\.oid = ANY \(targets\) AND c\.relkind = 'p' UNION SELECT i\.inhrelid FROM pg_inherits i JOIN tree ON i\.inhparent = tree\.rel\).* WHERE NOT c\.oid = ANY \(targets \|\| foreigns\); IF blocked IS NOT NULL/);
+    // User foreign tables (postgres_fdw partitions) go with their partitioned table, as in 2.2.0.
+    assert.match(sql, /INTO foreigns FROM .*c\.relkind IN \('f'\)/);
     // A listed partition of an unlisted parent: dropping or emptying it would change that parent.
     assert.match(sql, /c\.relispartition AND EXISTS \(SELECT 1 FROM pg_inherits i WHERE i\.inhrelid = c\.oid AND NOT i\.inhparent = ANY \(targets\)\)/);
     assert.ok(sql.lastIndexOf('IF blocked IS NOT NULL') < sql.search(/TRUNCATE TABLE|DROP %s/));
