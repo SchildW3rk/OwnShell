@@ -588,7 +588,8 @@ test('folder PKCE approves a saved variable origin and scopes the token to that 
   const fetch = t.mock.method(globalThis, 'fetch', async (endpoint: URL, init: RequestInit) => {
     assert.equal(String(endpoint), 'https://idp.test/token');
     assert.equal(new URLSearchParams(String(init.body)).get('grant_type'), 'authorization_code');
-    return new Response(JSON.stringify({ access_token: 'folder-token', refresh_token: 'refresh-token' }));
+    const token = fetch.mock.callCount() ? 'other-token' : 'folder-token';
+    return new Response(JSON.stringify({ access_token: token, refresh_token: 'refresh-token' }));
   });
   let allowed = false;
   const confirm = t.mock.method(dialog, 'showMessageBox', async (_options: { detail?: string }) => ({ response: Number(allowed) }));
@@ -616,9 +617,21 @@ test('folder PKCE approves a saved variable origin and scopes the token to that 
   });
   assert.equal((await acquire()).errorCode, 'FOLDER_OAUTH_ORIGIN_CHOICE_REQUIRED');
   assert.deepEqual(await acquire('https://other.test'), { ok: true });
-  await assert.rejects(sentHeaders(db, config), { code: 'OAUTH_TOKEN_REQUIRED' });
+  // Each approved origin keeps its own token: a run over both origins needs no new sign-in.
+  assert.equal((await sentHeaders(db, config)).headers.Authorization, 'Bearer folder-token');
+  const otherConfig = { ...config, variables: variables.replace('api.test', 'other.test') };
+  assert.equal((await sentHeaders(db, otherConfig)).headers.Authorization, 'Bearer other-token');
   assert.equal(open.mock.callCount(), 2);
   assert.equal(fetch.mock.callCount(), 2);
+  // A token cached once per folder by an older version still serves the origin it was issued for.
+  const ownerKey = `collection:${folder.id}`;
+  await db.deleteFrom('api_oauth_tokens').where('owner_key', '=', `${ownerKey}\nhttps://other.test`).execute();
+  await db.updateTable('api_oauth_tokens').set({ owner_key: ownerKey }).where('owner_key', '=', `${ownerKey}\nhttps://api.test`).execute();
+  assert.equal((await sentHeaders(db, config)).headers.Authorization, 'Bearer folder-token');
+  await assert.rejects(sentHeaders(db, otherConfig), { code: 'OAUTH_TOKEN_REQUIRED' });
+  assert.equal((await invoke('api:oauth:status', { type: 'collection', id: folder.id })).hasToken, true);
+  await invoke('api:oauth:clear-token', { type: 'collection', id: folder.id });
+  assert.equal((await db.selectFrom('api_oauth_tokens').select('owner_key').execute()).length, 0);
 });
 
 test('a saved OAuth endpoint template needs approval for the resolved URL before credentials are sent', async (t) => {

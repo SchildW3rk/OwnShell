@@ -622,12 +622,12 @@ function localMongoUri(config: DumpConfig): string {
  * database) and the stored credentials. Without authSource the driver authenticates against the
  * path's database, so moving the path pins a source (SCRAM and the default mechanism only):
  * authSource in the URI wins, then an SRV record's TXT authSource (the tools read it, so nothing
- * is set; srvTxtAuthSource says whether there is one), then the profile's auth database, then the
- * old path, then admin.
+ * is set; srvTxtAuthSource says whether there is one), then the old path, then admin: the
+ * explorer's order, which ignores the profile's auth database for a stored URI.
  */
 export function mongoToolUri(
   uri: string,
-  config: Pick<DumpConfig, 'database' | 'username' | 'password' | 'authDatabase' | 'srvTxtAuthSource'>
+  config: Pick<DumpConfig, 'database' | 'username' | 'password' | 'srvTxtAuthSource'>
 ): string {
   const parsed = new ConnectionString(uri);
   const pathDb = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
@@ -642,7 +642,7 @@ export function mongoToolUri(
       throw new Error('The MongoDB SRV record was not looked up.');
     }
     if (pin && !(parsed.isSRV && config.srvTxtAuthSource)) {
-      parsed.searchParams.set('authSource', config.authDatabase || pathDb || 'admin');
+      parsed.searchParams.set('authSource', pathDb || 'admin');
     }
     parsed.pathname = `/${encodeURIComponent(config.database)}`;
   }

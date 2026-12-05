@@ -20,7 +20,7 @@ import { confirmAuthDestination, confirmVariableAuth, hasStoredAuth, loadCollect
 import { logger } from '../../logger';
 import { cryptoManager } from '../../security/crypto';
 import { safeHandle, safeHandleArgs } from '../safe-ipc';
-import { encryptLegacyAuthSecrets, encryptSecret } from './oauth';
+import { clearOAuthTokens, encryptLegacyAuthSecrets, encryptSecret } from './oauth';
 import {
   collectionSchema,
   collectionUpdateArgsSchema,
@@ -248,7 +248,7 @@ async function handleDeleteCollection(
 ) {
   try {
     await db.deleteFrom('api_collections').where('id', '=', id).execute();
-    await db.deleteFrom('api_oauth_tokens').where('owner_key', '=', `collection:${id}`).execute();
+    await clearOAuthTokens(db, `collection:${id}`);
     logger.info('API collection deleted', { id });
   } catch (error) {
     logger.error('Failed to delete API collection', { id, error });

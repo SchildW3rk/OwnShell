@@ -942,8 +942,16 @@ test('PostgreSQL clear empties or drops only the listed relations (RESTRICT) and
   assert.match(PG_TRUNCATE, /c\.relkind IN \('r', 'p'\).* AND NOT c\.relispartition;/);
   assert.match(PG_TRUNCATE, /EXECUTE 'TRUNCATE TABLE ' \|\| t \|\| ' RESTRICT'/);
   // Every partition (any depth) of a listed partitioned table must be a user relation, checked
-  // before the TRUNCATE: an extension's partition would be emptied with its parent.
-  assert.match(PG_TRUNCATE, /BEGIN WITH RECURSIVE tree\(rel\) AS \(SELECT c\.oid FROM pg_class c .*c\.relkind IN \('p'\).* AND NOT c\.relispartition UNION ALL SELECT i\.inhrelid FROM pg_inherits i JOIN tree ON i\.inhparent = tree\.rel\)/);
+  // before the TRUNCATE or DROP (an extension's partition would go with its parent) and after the
+  // listed tables are locked, so no partition can be attached between the check and the clear.
+  for (const sql of [PG_TRUNCATE, PG_DROP]) {
+    assert.match(sql, /BEGIN SELECT string_agg\('ONLY ' \|\| format\('%I\.%I', n\.nspname, c\.relname\), ', '\) INTO t FROM .*c\.relkind IN \('r', 'p'\)/);
+    assert.match(sql, /EXECUTE 'LOCK TABLE ' \|\| t \|\| ' IN ACCESS EXCLUSIVE MODE'; END IF; WITH RECURSIVE/);
+    assert.ok(sql.indexOf('LOCK TABLE') < sql.indexOf('WITH RECURSIVE'));
+    assert.ok(sql.indexOf('IF blocked IS NOT NULL') < sql.search(/TRUNCATE TABLE|DROP %s/));
+  }
+  assert.match(PG_DROP, /RAISE EXCEPTION 'nothing was dropped: the partitions %/);
+  assert.match(PG_TRUNCATE, /WITH RECURSIVE tree\(rel\) AS \(SELECT c\.oid FROM pg_class c .*c\.relkind IN \('p'\).* AND NOT c\.relispartition UNION ALL SELECT i\.inhrelid FROM pg_inherits i JOIN tree ON i\.inhparent = tree\.rel\)/);
   assert.match(PG_TRUNCATE, /WHERE NOT \(n\.nspname <> 'information_schema' AND n\.nspname !~ '\^pg_' AND NOT EXISTS \(.*deptype = 'e'\)\); IF blocked IS NOT NULL THEN RAISE EXCEPTION 'nothing was emptied/);
   assert.ok(PG_TRUNCATE.indexOf('RAISE EXCEPTION') < PG_TRUNCATE.indexOf('TRUNCATE TABLE'));
   // DROP: all tables in one statement, the other kinds one by one, repeated while it makes progress.
@@ -1022,7 +1030,8 @@ test('MongoDB tools use the stored connection URI the explorer uses, with the ex
   // Without a user nothing pins authSource (the tools would then try to log in).
   assert.equal(mongoToolUri('mongodb+srv://cluster.example.net/admin?retryWrites=true', plain), 'mongodb+srv://cluster.example.net/app?retryWrites=true');
   // With a user the source the URI had is kept: an explicit authSource, else (SRV) the TXT record
-  // the tools read themselves, else the profile's auth database, else the old path, else admin.
+  // the tools read themselves, else the old path, else admin. The profile's auth database is
+  // ignored for a stored URI, as in the explorer.
   const user = { database: 'app', username: 'u@x', password: 'p:w/' };
   const txt = { ...user, srvTxtAuthSource: true };
   const noTxt = { ...user, srvTxtAuthSource: false };
@@ -1031,12 +1040,14 @@ test('MongoDB tools use the stored connection URI the explorer uses, with the ex
   // No TXT authSource: the same fallback as a plain string, not the export database.
   assert.equal(mongoToolUri('mongodb+srv://cluster.example.net/?w=majority', noTxt), 'mongodb+srv://u%40x:p%3Aw%2F@cluster.example.net/app?w=majority&authSource=admin');
   assert.equal(mongoToolUri('mongodb+srv://cluster.example.net/users', noTxt), 'mongodb+srv://u%40x:p%3Aw%2F@cluster.example.net/app?authSource=users');
-  assert.equal(mongoToolUri('mongodb+srv://cluster.example.net/users', { ...noTxt, authDatabase: 'x' }), 'mongodb+srv://u%40x:p%3Aw%2F@cluster.example.net/app?authSource=x');
+  assert.equal(mongoToolUri('mongodb+srv://cluster.example.net/users', { ...noTxt, authDatabase: 'x' }), 'mongodb+srv://u%40x:p%3Aw%2F@cluster.example.net/app?authSource=users');
+  assert.equal(mongoToolUri('mongodb+srv://cluster.example.net/', { ...noTxt, authDatabase: 'x' }), 'mongodb+srv://u%40x:p%3Aw%2F@cluster.example.net/app?authSource=admin');
   // Not looked up: refused rather than guessed.
   assert.throws(() => mongoToolUri('mongodb+srv://cluster.example.net/users', user), /SRV record was not looked up/);
   assert.equal(mongoToolUri('mongodb+srv://cluster.example.net/?authSource=ext', user), 'mongodb+srv://u%40x:p%3Aw%2F@cluster.example.net/app?authSource=ext');
   assert.equal(mongoToolUri('mongodb://h/users', user), 'mongodb://u%40x:p%3Aw%2F@h/app?authSource=users');
-  assert.equal(mongoToolUri('mongodb://h/users', { ...user, authDatabase: 'staff' }), 'mongodb://u%40x:p%3Aw%2F@h/app?authSource=staff');
+  assert.equal(mongoToolUri('mongodb://h/users', { ...user, authDatabase: 'staff' }), 'mongodb://u%40x:p%3Aw%2F@h/app?authSource=users');
+  assert.equal(mongoToolUri('mongodb://h/', { ...user, authDatabase: 'staff' }), 'mongodb://u%40x:p%3Aw%2F@h/app?authSource=admin');
   assert.equal(mongoToolUri('mongodb://h/?w=1', user), 'mongodb://u%40x:p%3Aw%2F@h/app?w=1&authSource=admin');
   assert.equal(mongoToolUri('mongodb://h/x?authSource=ext', { ...user, authDatabase: 'staff' }), 'mongodb://u%40x:p%3Aw%2F@h/app?authSource=ext');
   assert.equal(mongoToolUri('mongodb://h/x?authMechanism=MONGODB-X509', { ...user, authDatabase: 'staff' }), 'mongodb://u%40x:p%3Aw%2F@h/app?authMechanism=MONGODB-X509');

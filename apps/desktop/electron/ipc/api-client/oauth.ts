@@ -5,7 +5,7 @@
 
 import type { Database } from '@ownshell/core';
 import { shell } from 'electron';
-import type { Kysely } from 'kysely';
+import { sql, type Kysely } from 'kysely';
 import { z } from 'zod';
 import {
   hasPlainAuthSecret,
@@ -74,6 +74,15 @@ export async function encryptLegacyAuthSecrets(db: Kysely<Database>): Promise<vo
 
 export const authOwnerSchema = z.object({ type: z.enum(['request', 'collection']), id: idSchema });
 
+/** An owner's token rows: 'request:<id>' / 'collection:<id>', plus a folder's per-origin 'collection:<id>\n<origin>'. */
+const ownerRows = (key: string) => sql<boolean>`(owner_key = ${key} OR substr(owner_key, 1, ${key.length + 1}) = ${`${key}\n`})`;
+
+/** Deletes every token of an owner and stops its token requests in progress. */
+export async function clearOAuthTokens(db: Kysely<Database>, key: string): Promise<void> {
+  invalidateOAuthAcquisitions(key);
+  await db.deleteFrom('api_oauth_tokens').where(ownerRows(key)).execute();
+}
+
 export function createTokenStore(db: Kysely<Database>): TokenStore & {
   clear(ownerKey: string): Promise<void>;
 } {
@@ -110,10 +119,7 @@ export function createTokenStore(db: Kysely<Database>): TokenStore & {
           .execute();
       });
     },
-    async clear(key) {
-      invalidateOAuthAcquisitions(key);
-      await db.deleteFrom('api_oauth_tokens').where('owner_key', '=', key).execute();
-    },
+    clear: (key) => clearOAuthTokens(db, key),
   };
 }
 
@@ -130,7 +136,14 @@ export function oauthTokenProvider(
     const owner = sourceId ? { type: 'collection' as const, id: sourceId } : requestOwner;
     const resourceOrigin = url && savedRequestOrigin(url);
     const key = owner && (resourceOrigin || url === undefined) ? ownerKey(owner) : undefined;
-    return obtainAccessToken(config, { store, ownerKey: key, resourceOrigin, ...options });
+    // A folder keeps one token per approved resource origin, so a run over two origins needs both.
+    const row = owner?.type === 'collection' && resourceOrigin ? `${key}\n${resourceOrigin}` : key;
+    const rowStore: TokenStore = {
+      // A token cached once per folder (older versions) still serves the origin its fingerprint was issued for.
+      get: async () => (await store.get(row!)) ?? (row === key ? undefined : store.get(key!)),
+      save: (_key, token, signal) => store.save(row!, token, signal),
+    };
+    return obtainAccessToken(config, { store: rowStore, ownerKey: key, resourceOrigin, ...options });
   };
 }
 
@@ -254,7 +267,8 @@ export function registerApiOAuthHandlers(db: Kysely<Database>): void {
     const row = await db
       .selectFrom('api_oauth_tokens')
       .select(['expires_at', 'refresh_token_encrypted'])
-      .where('owner_key', '=', ownerKey(owner))
+      .where(ownerRows(ownerKey(owner)))
+      .orderBy('updated_at', 'desc')
       .executeTakeFirst();
     return { hasToken: !!row, expiresAt: row?.expires_at ?? null, canRefresh: !!row?.refresh_token_encrypted };
   });

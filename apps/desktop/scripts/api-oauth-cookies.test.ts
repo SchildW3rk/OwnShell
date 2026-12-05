@@ -539,7 +539,8 @@ test('send end to end: secret and token stay in the main process, encrypted at r
     assert.equal(received[1].cookie, 'sid=SESSION-VALUE');
 
     const tokenRow = await db.selectFrom('api_oauth_tokens').selectAll().executeTakeFirstOrThrow();
-    assert.equal(tokenRow.owner_key, `collection:${folder.id}`);
+    // Folder tokens are kept per resource origin.
+    assert.match(tokenRow.owner_key, new RegExp(`^collection:${folder.id}\\nhttp://127\\.0\\.0\\.1:\\d+$`));
     assert.doesNotMatch(JSON.stringify(tokenRow), /ACCESS-TOKEN-1/);
     const cookieRow = await db.selectFrom('api_cookies').selectAll().executeTakeFirstOrThrow();
     assert.doesNotMatch(JSON.stringify(cookieRow), /SESSION-VALUE/);

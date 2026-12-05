@@ -10,11 +10,11 @@ import type {
 import type { IpcMainInvokeEvent } from 'electron';
 import type { Kysely } from 'kysely';
 import { v4 as uuidv4 } from 'uuid';
-import { assertRetainedOAuthEndpoints, assertSecureOAuthUrls, AUTH_SECRET_FIELDS, invalidateOAuthAcquisitions, retainsStoredSecret, publicAuthConfig, storedAuthConfig } from '../../http/oauth';
+import { assertRetainedOAuthEndpoints, assertSecureOAuthUrls, AUTH_SECRET_FIELDS, retainsStoredSecret, publicAuthConfig, storedAuthConfig } from '../../http/oauth';
 import { ApiRequestError, resolveAuth } from '../../http/prepare-request';
 import { confirmAuthDestination, confirmVariableAuth, hasStoredAuth, loadCollectionChain, savedRequestOrigin } from './request-context';
 import { logger } from '../../logger';
-import { encryptLegacyAuthSecrets, encryptSecret } from './oauth';
+import { clearOAuthTokens, encryptLegacyAuthSecrets, encryptSecret } from './oauth';
 import { safeHandle, safeHandleArgs } from '../safe-ipc';
 import {
   collectionIdSchema,
@@ -252,8 +252,7 @@ async function handleUpdateRequest(
         const { type, sourceId } = resolveAuth(existing.auth_type, existing.auth_config, previousChain);
         if (type === 'oauth2') {
           const key = sourceId ? `collection:${sourceId}` : `request:${id}`;
-          invalidateOAuthAcquisitions(key);
-          await db.deleteFrom('api_oauth_tokens').where('owner_key', '=', key).execute();
+          await clearOAuthTokens(db, key);
         }
       }
       if (destinationChanged || authOwnerChanged ||
@@ -281,7 +280,7 @@ async function handleUpdateRequest(
 async function handleDeleteRequest(db: Kysely<Database>, _event: IpcMainInvokeEvent, id: string) {
   try {
     await db.deleteFrom('api_requests').where('id', '=', id).execute();
-    await db.deleteFrom('api_oauth_tokens').where('owner_key', '=', `request:${id}`).execute();
+    await clearOAuthTokens(db, `request:${id}`);
     logger.info('API request deleted', { id });
   } catch (error) {
     logger.error('Failed to delete API request', { id, error });
