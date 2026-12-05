@@ -86,7 +86,7 @@ public enum Team {
             cfg.status = .member
         }
         do {
-            let raw = try await hub.request("GET", "/v1/sync", device: cfg.device, keys: cfg.keys)
+            let raw = try await hub.request("GET", "/v1/sync-history", device: cfg.device, keys: cfg.keys)
             cfg.urls = hub.urls
             return raw
         } catch HubClient.Failure.server(let code) where code == "unknown-device" || code == "not-member" {
@@ -115,6 +115,18 @@ public enum Team {
         var invalid = 0
         var revisions = cfg.itemRevisions ?? [:]
         var seen = Set<String>()
+        var history: [String: [String: JSONValue]] = [:]
+        let rawHistory = raw["history"]?.array ?? []
+        guard rawHistory.count <= 100_000 else { throw TeamProtocol.Failure.badItem }
+        for item in rawHistory {
+            do { _ = try TeamProtocol.openItem(item, policy: policy, teamKey: teamKey) }
+            catch { continue }
+            guard let envelope = item["envelope"], let kind = envelope["kind"]?.string, let id = envelope["id"]?.string,
+                  let revision = envelope["rev"]?.string else { continue }
+            let key = "\(kind):\(id)"
+            guard history[key]?[revision] == nil else { throw TeamProtocol.Failure.badItem }
+            history[key, default: [:]][revision] = item
+        }
         guard let rawItems = raw["items"]?.array else { throw TeamProtocol.Failure.badItem }
         for item in rawItems {
             let opened: TeamProtocol.Item?
@@ -126,14 +138,20 @@ public enum Team {
             }
             let envelope = item["envelope"]
             guard let kind = envelope?["kind"]?.string, let id = envelope?["id"]?.string,
-                  let revision = envelope?["rev"]?.string, let number = TeamProtocol.itemRevisionNumber(revision) else {
+                  let revision = envelope?["rev"]?.string else {
                 invalid += 1
                 continue
             }
             let key = "\(kind):\(id)"
             guard seen.insert(key).inserted else { throw TeamProtocol.Failure.badItem }
             if let previous = revisions[key], previous != revision {
-                guard let floor = TeamProtocol.itemRevisionNumber(previous), number > floor else { throw TeamProtocol.Failure.badItem }
+                var cursor = item
+                var parent = cursor["envelope"]?["parent"]?.string
+                while parent != previous {
+                    guard let next = parent.flatMap({ history[key]?[$0] }) else { throw TeamProtocol.Failure.badItem }
+                    cursor = next
+                    parent = cursor["envelope"]?["parent"]?.string
+                }
             }
             revisions[key] = revision // Tombstones set a floor as well.
             if let opened { items.append(opened) }

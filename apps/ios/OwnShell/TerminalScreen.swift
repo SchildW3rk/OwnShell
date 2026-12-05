@@ -24,11 +24,6 @@ enum HostKeys {
         try? data.write(to: url, options: [.atomic, .completeFileProtection])
     }
 
-    /// Forgets a key the person no longer trusts (after "trust the new key").
-    static func forget(_ fingerprint: String) {
-        save(all().filter { $0.value != fingerprint })
-    }
-
     /// Leaving a team forgets its hosts' keys; keys of the person's own hosts stay.
     static func clearTeam() {
         save(all().filter { $0.key.hasPrefix(PersonalItems.prefix) })
@@ -64,8 +59,12 @@ enum TerminalProblem: Error {
     }
 }
 
-/// Opens an SSH connection to a host, through its jump host if it has one; stores each host key
-/// at the first login.
+enum HostKeyProblem: Error {
+    case unknown(id: String, destination: String, seen: String)
+    case changed(id: String, destination: String, expected: String, seen: String)
+}
+
+/// Opens an SSH connection to a host, through its jump host if it has one.
 enum HostConnection {
     static func open(_ item: TeamProtocol.Item, items: [TeamProtocol.Item], depth: Int = 0) async throws -> SSHConnection {
         var jump: SSHConnection?
@@ -78,9 +77,13 @@ enum HostConnection {
             let target = try item.sshTarget(items: items).get()
             let id = HostKeys.id(item)
             let known = HostKeys.get(id)
-            let connection = try await SSH.connect(target, knownHostKey: known, via: jump)
-            if known == nil { HostKeys.set(id, connection.hostKey) }
-            return connection
+            do {
+                return try await SSH.connect(target, knownHostKey: known, via: jump)
+            } catch SSHFailure.hostKeyUnknown(let seen) {
+                throw HostKeyProblem.unknown(id: id, destination: "\(target.host):\(target.port)", seen: seen)
+            } catch SSHFailure.hostKeyChanged(let expected, let seen) {
+                throw HostKeyProblem.changed(id: id, destination: "\(target.host):\(target.port)", expected: expected, seen: seen)
+            }
         } catch {
             await jump?.close()
             throw error
@@ -102,7 +105,7 @@ final class OpenConnection<Value> {
     }
 }
 
-/// Why a connection failed, with "trust the new key" for a changed host key.
+/// Why a connection failed, with an explicit approval for first-seen and changed host keys.
 struct ConnectionErrorView: View {
     let error: Error?
     let item: TeamProtocol.Item
@@ -111,11 +114,25 @@ struct ConnectionErrorView: View {
 
     var body: some View {
         Group {
-            if case SSHFailure.hostKeyChanged(let expected, let seen)? = error {
+            if case HostKeyProblem.unknown(_, let destination, let seen)? = error {
+                ContentUnavailableView {
+                    Label("terminal.hostKeyUnknown", systemImage: "lock.shield")
+                } description: {
+                    VStack {
+                        Text(verbatim: destination)
+                        Text("terminal.hostKeyUnknownHint \(seen)")
+                    }.font(.footnote.monospaced())
+                } actions: {
+                    Button("terminal.trustHostKey") { confirmNewKey = true }
+                }
+            } else if case HostKeyProblem.changed(_, let destination, let expected, let seen)? = error {
                 ContentUnavailableView {
                     Label("terminal.hostKeyChanged", systemImage: "exclamationmark.shield")
                 } description: {
-                    Text("terminal.hostKeyChangedHint \(expected) \(seen)").font(.footnote.monospaced())
+                    VStack {
+                        Text(verbatim: destination)
+                        Text("terminal.hostKeyChangedHint \(expected) \(seen)")
+                    }.font(.footnote.monospaced())
                 } actions: {
                     Button("terminal.trustNewKey", role: .destructive) { confirmNewKey = true }
                 }
@@ -131,14 +148,40 @@ struct ConnectionErrorView: View {
                 }
             }
         }
-        .confirmationDialog("terminal.trustTitle", isPresented: $confirmNewKey, titleVisibility: .visible) {
-            Button("terminal.trustNewKey", role: .destructive) {
-                if case SSHFailure.hostKeyChanged(let expected, _)? = error { HostKeys.forget(expected) }
+        .confirmationDialog(trustTitle, isPresented: $confirmNewKey, titleVisibility: .visible) {
+            Button(trustButton, role: isChangedKey ? .destructive : nil) {
+                guard let approval = hostKeyApproval else { return }
+                HostKeys.set(approval.id, approval.fingerprint)
                 retry()
             }
         } message: {
-            Text("terminal.trustMessage")
+            Text(trustMessage)
         }
+    }
+
+    private var hostKeyApproval: (id: String, fingerprint: String)? {
+        switch error {
+        case HostKeyProblem.unknown(let id, _, let seen)?: (id, seen)
+        case HostKeyProblem.changed(let id, _, _, let seen)?: (id, seen)
+        default: nil
+        }
+    }
+
+    private var isChangedKey: Bool {
+        if case HostKeyProblem.changed? = error { return true }
+        return false
+    }
+
+    private var trustButton: LocalizedStringResource {
+        isChangedKey ? "terminal.trustNewKey" : "terminal.trustHostKey"
+    }
+
+    private var trustTitle: LocalizedStringResource {
+        isChangedKey ? "terminal.trustTitle" : "terminal.trustFirstTitle"
+    }
+
+    private var trustMessage: LocalizedStringResource {
+        isChangedKey ? "terminal.trustMessage" : "terminal.trustFirstMessage"
     }
 
     private var message: LocalizedStringResource {

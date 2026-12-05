@@ -36,10 +36,11 @@ const policy: Policy = {
 const signed = signPolicy(root, policy);
 
 const hostId = randomUUID();
-const host = sealItem(teamKey, { id: admin.device, sign: admin.sign }, { org, kind: 'host', id: hostId, parent: null, epoch }, {
+const hostContent = {
   kind: 'host', id: hostId, updatedAt: 1764850000000,
   fields: { label: 'web-1 😀', hostname: 'web-1.example', port: 22, username: 'deploy', auth_type: 'password', password: 'pa"ss\\w0rd', key_id: null, jump_host_id: null, connection_type: 'ssh', persistent_session: 0 },
-});
+};
+const host = sealItem(teamKey, { id: admin.device, sign: admin.sign }, { org, kind: 'host', id: hostId, parent: null, epoch }, hostContent);
 const credId = randomUUID();
 const credentialContent = {
   kind: 'credential', id: credId, updatedAt: 1764850000001,
@@ -53,7 +54,17 @@ const updatedCredential = sealItem(teamKey, author, credentialUpdate, {
   ...credentialContent, fields: { ...credentialContent.fields, notes: 'Updated notes' },
 });
 const otherCredentialRevision = sealItem(teamKey, author, credentialUpdate, credentialContent);
+const nextCredential = sealItem(teamKey, author, { ...credentialBase, parent: updatedCredential.envelope.rev }, {
+  ...credentialContent, fields: { ...credentialContent.fields, notes: 'Two updates later' },
+});
+const forkedCredential = sealItem(teamKey, author, { ...credentialBase, parent: otherCredentialRevision.envelope.rev }, {
+  ...credentialContent, fields: { ...credentialContent.fields, notes: 'Other branch' },
+});
 const deletedHost = sealItem(teamKey, author, { org, kind: 'host', id: hostId, parent: host.envelope.rev, epoch }, null);
+const otherHostRevision = sealItem(teamKey, author, { org, kind: 'host', id: hostId, parent: host.envelope.rev, epoch }, {
+  ...hostContent, updatedAt: 1764850000002, fields: { ...hostContent.fields, label: 'other branch' },
+});
+const forkedHostDeletion = sealItem(teamKey, author, { org, kind: 'host', id: hostId, parent: otherHostRevision.envelope.rev, epoch }, null);
 const deletion = sealItem(teamKey, { id: admin.device, sign: admin.sign }, { org, kind: 'snippet', id: randomUUID(), parent: `9:${randomUUID()}`, epoch }, null);
 // Must be rejected: written by a read-only member, and one with a changed signature.
 const byReader = sealItem(teamKey, { id: reader.device, sign: reader.sign }, { org, kind: 'snippet', id: randomUUID(), parent: null, epoch }, {
@@ -65,7 +76,7 @@ process.stdout.write(JSON.stringify({
   root: root.pub,
   phone: { device: phone.device, sign: phone.sign.priv, box: phone.box.priv, signPub: phone.sign.pub, boxPub: phone.box.pub },
   sync: { policy: signed, items: [host, credential, deletion, byReader, tampered], requests: [], addresses: ['10.13.13.1'] },
-  revisions: { updatedCredential, otherCredentialRevision, deletedHost },
+  revisions: { updatedCredential, otherCredentialRevision, nextCredential, forkedCredential, deletedHost, otherHostRevision, forkedHostDeletion },
   expected: {
     host: { id: hostId, password: 'pa"ss\\w0rd', label: 'web-1 😀' },
     credential: { id: credId, notes: 'line 1\nline 2' },

@@ -26,6 +26,8 @@ public struct SSHTarget: Sendable {
 }
 
 public enum SSHFailure: Error, Equatable {
+    /// The server key must be approved before authentication is attempted.
+    case hostKeyUnknown(seen: String)
     /// The server shows a different host key than the one stored at the first connection.
     case hostKeyChanged(expected: String, seen: String)
     /// A key format the app cannot read, or the passphrase is wrong.
@@ -55,8 +57,8 @@ public enum SSH {
         return "SHA256:" + Data(digest).base64EncodedString().replacingOccurrences(of: "=", with: "")
     }
 
-    /// Connects and logs in. Trust on first use: with `knownHostKey` nil any key is accepted and
-    /// returned for the caller to store; otherwise a different key fails before credentials are sent.
+    /// Connects and logs in. Without a known key, the observed fingerprint is returned as an error
+    /// before authentication so the caller can ask for approval and retry with that exact key.
     /// With `jump` the connection is tunneled through that open connection (like `ssh -J`).
     public static func connect(_ target: SSHTarget, knownHostKey: String?, via jump: SSHConnection? = nil) async throws -> SSHConnection {
         let check = HostKeyCheck(expected: knownHostKey)
@@ -77,6 +79,9 @@ public enum SSH {
             guard let seen = check.seen else { throw SSHFailure.unsupportedKey }
             return SSHConnection(client: client, hostKey: seen, via: jump.map { $0.via + [$0.client] } ?? [])
         } catch {
+            if knownHostKey == nil, let seen = check.seen {
+                throw SSHFailure.hostKeyUnknown(seen: seen)
+            }
             if let expected = knownHostKey, let seen = check.seen, seen != expected {
                 throw SSHFailure.hostKeyChanged(expected: expected, seen: seen)
             }
@@ -127,10 +132,12 @@ final class HostKeyCheck: NIOSSHClientServerAuthenticationDelegate, @unchecked S
     func validateHostKey(hostKey: NIOSSHPublicKey, validationCompletePromise: EventLoopPromise<Void>) {
         let fingerprint = SSH.fingerprint(hostKey)
         lock.withLock { _seen = fingerprint }
-        if let expected, expected != fingerprint {
+        if let expected, expected == fingerprint {
+            validationCompletePromise.succeed(())
+        } else if let expected {
             validationCompletePromise.fail(SSHFailure.hostKeyChanged(expected: expected, seen: fingerprint))
         } else {
-            validationCompletePromise.succeed(())
+            validationCompletePromise.fail(SSHFailure.hostKeyUnknown(seen: fingerprint))
         }
     }
 }

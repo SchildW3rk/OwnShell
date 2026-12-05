@@ -15,6 +15,7 @@ import {
   AUTH_HEADERS,
   AUTH_WINDOW_MS,
   MAX_ITEMS,
+  MAX_HISTORY_ITEMS,
   MAX_PENDING,
   MAX_PENDING_PER_ADDRESS,
   MAX_TEAM_BYTES,
@@ -76,10 +77,12 @@ export function openStore(file: string) {
     PRAGMA journal_mode = WAL;
     CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS items (kind TEXT NOT NULL, id TEXT NOT NULL, rev TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (kind, id));
+    CREATE TABLE IF NOT EXISTS item_history (kind TEXT NOT NULL, id TEXT NOT NULL, rev TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (kind, id, rev));
     CREATE TABLE IF NOT EXISTS requests (device TEXT PRIMARY KEY, body TEXT NOT NULL, created_at INTEGER NOT NULL, address TEXT NOT NULL DEFAULT '');
     -- Removed devices may still fetch the signed member list, so they can see they were removed.
     CREATE TABLE IF NOT EXISTS former (device TEXT PRIMARY KEY, sign TEXT NOT NULL);
   `);
+  db.exec('INSERT OR IGNORE INTO item_history (kind, id, rev, body) SELECT kind, id, rev, body FROM items');
   const columns = db.prepare('PRAGMA table_info(requests)').all() as Array<{ name: string }>;
   if (!columns.some((c) => c.name === 'address')) db.exec("ALTER TABLE requests ADD COLUMN address TEXT NOT NULL DEFAULT ''");
   const get = (key: string) => (db.prepare('SELECT value FROM meta WHERE key = ?').get(key) as { value: string } | undefined)?.value;
@@ -186,12 +189,15 @@ export function createHub(options: { dataDir: string; name: string; port: number
     return { status: 'pending' };
   }
 
-  function sync(member: Member) {
+  function sync(member: Member, includeHistory = false) {
     const requests = member.permission === 'admin'
       ? (db.prepare('SELECT body FROM requests WHERE created_at >= ? ORDER BY created_at').all(Date.now() - PENDING_TTL_MS) as Array<{ body: string }>).map((r) => JSON.parse(r.body) as JoinRequest)
       : [];
     const items = currentItems().map((row) => JSON.parse(row.body) as WireItem);
-    return { policy: signedPolicy()!, items, requests, addresses: options.addresses };
+    const history = includeHistory
+      ? (db.prepare('SELECT body FROM item_history ORDER BY kind, id, CAST(rev AS INTEGER), rev').all() as Array<{ body: string }>).map((row) => JSON.parse(row.body) as WireItem)
+      : undefined;
+    return { policy: signedPolicy()!, items, history, requests, addresses: options.addresses };
   }
 
   function putItem(member: Member, body: string) {
@@ -213,6 +219,12 @@ export function createHub(options: { dataDir: string; name: string; port: number
       if (!current && (db.prepare('SELECT COUNT(*) AS n FROM items').get() as { n: number }).n >= MAX_ITEMS) throw new HttpError(413, 'too-many-items');
       const stored = (db.prepare('SELECT COALESCE(SUM(LENGTH(body)), 0) AS n FROM items WHERE NOT (kind = ? AND id = ?)').get(envelope.kind, envelope.id) as { n: number }).n;
       if (stored + body.length > MAX_TEAM_BYTES) throw new HttpError(413, 'too-large');
+      // shortcut: retain the complete signed chain up to the team size limit; add checkpoints before supporting larger histories.
+      const historyBytes = (db.prepare('SELECT COALESCE(SUM(LENGTH(body)), 0) AS n FROM item_history').get() as { n: number }).n;
+      const historyItems = (db.prepare('SELECT COUNT(*) AS n FROM item_history').get() as { n: number }).n;
+      if (historyItems >= MAX_HISTORY_ITEMS) throw new HttpError(413, 'history-too-large');
+      if (historyBytes + body.length > MAX_TEAM_BYTES) throw new HttpError(413, 'history-too-large');
+      db.prepare('INSERT INTO item_history (kind, id, rev, body) VALUES (?, ?, ?, ?)').run(envelope.kind, envelope.id, envelope.rev, JSON.stringify(item));
       db.prepare('INSERT INTO items (kind, id, rev, body) VALUES (?, ?, ?, ?) ON CONFLICT(kind, id) DO UPDATE SET rev = excluded.rev, body = excluded.body')
         .run(envelope.kind, envelope.id, envelope.rev, JSON.stringify(item));
       return { rev: envelope.rev };
@@ -261,8 +273,14 @@ export function createHub(options: { dataDir: string; name: string; port: number
           }
         }
         if (seen.size !== existing.size) throw new HttpError(409, 'conflict');
-        for (const item of items) {
-          db.prepare('UPDATE items SET rev = ?, body = ? WHERE kind = ? AND id = ?').run(item.envelope.rev, JSON.stringify(item), item.envelope.kind, item.envelope.id);
+        const historyBytes = (db.prepare('SELECT COALESCE(SUM(LENGTH(body)), 0) AS n FROM item_history').get() as { n: number }).n;
+        const historyItems = (db.prepare('SELECT COUNT(*) AS n FROM item_history').get() as { n: number }).n;
+        const bodies = items.map((item) => JSON.stringify(item));
+        if (historyItems + items.length > MAX_HISTORY_ITEMS) throw new HttpError(413, 'history-too-large');
+        if (historyBytes + bodies.reduce((sum, body) => sum + body.length, 0) > MAX_TEAM_BYTES) throw new HttpError(413, 'history-too-large');
+        for (const [index, item] of items.entries()) {
+          db.prepare('INSERT INTO item_history (kind, id, rev, body) VALUES (?, ?, ?, ?)').run(item.envelope.kind, item.envelope.id, item.envelope.rev, bodies[index]);
+          db.prepare('UPDATE items SET rev = ?, body = ? WHERE kind = ? AND id = ?').run(item.envelope.rev, bodies[index], item.envelope.kind, item.envelope.id);
         }
       }
       store.set('policy', JSON.stringify(parsed.data.policy));
@@ -306,6 +324,8 @@ export function createHub(options: { dataDir: string; name: string; port: number
         }
         case 'GET /v1/sync':
           return send(200, sync(requireMember(req, body)));
+        case 'GET /v1/sync-history':
+          return send(200, sync(requireMember(req, body), true));
         case 'PUT /v1/items':
           return send(200, putItem(requireMember(req, body), body));
         case 'POST /v1/policy':

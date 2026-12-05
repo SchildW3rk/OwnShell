@@ -107,6 +107,44 @@ final class ProtocolTests: XCTestCase {
         XCTAssertEqual(try Team.open(committed, &cfg).items, next.items)
     }
 
+    func testRevisionHistoryAcceptsMissedUpdatesAndRejectsForks() throws {
+        let v = try vectors()
+        let signed = try XCTUnwrap(v["sync"]?["policy"])
+        let original = try XCTUnwrap(v["sync"]?["items"]?.array)
+        let credential = try XCTUnwrap(original.first { $0["envelope"]?["kind"]?.string == "credential" })
+        let updated = try XCTUnwrap(v["revisions"]?["updatedCredential"])
+        let other = try XCTUnwrap(v["revisions"]?["otherCredentialRevision"])
+        let next = try XCTUnwrap(v["revisions"]?["nextCredential"])
+        let forked = try XCTUnwrap(v["revisions"]?["forkedCredential"])
+        func response(_ item: JSONValue, history: [JSONValue] = []) -> JSONValue {
+            .object(["policy": signed, "items": .array([item]), "history": .array(history)])
+        }
+
+        var missed = try phoneConfig(v)
+        _ = try Team.open(response(credential), &missed)
+        let latest = try Team.open(response(next, history: [updated]), &missed)
+        XCTAssertEqual(latest.items.first?.fields["notes"]?.string, "Two updates later")
+
+        var fork = try phoneConfig(v)
+        _ = try Team.open(response(updated), &fork)
+        let saved = fork
+        XCTAssertThrowsError(try Team.open(response(forked, history: [other]), &fork)) {
+            XCTAssertEqual($0 as? TeamProtocol.Failure, .badItem)
+        }
+        XCTAssertEqual(fork, saved)
+
+        let deleted = try XCTUnwrap(v["revisions"]?["deletedHost"])
+        let otherHost = try XCTUnwrap(v["revisions"]?["otherHostRevision"])
+        let forkedDeletion = try XCTUnwrap(v["revisions"]?["forkedHostDeletion"])
+        var tombstone = try phoneConfig(v)
+        _ = try Team.open(response(deleted), &tombstone)
+        let tombstoneSaved = tombstone
+        XCTAssertThrowsError(try Team.open(response(forkedDeletion, history: [otherHost]), &tombstone)) {
+            XCTAssertEqual($0 as? TeamProtocol.Failure, .badItem)
+        }
+        XCTAssertEqual(tombstone, tombstoneSaved)
+    }
+
     func testCodesAndRequestText() throws {
         let v = try vectors()
         let phone = try XCTUnwrap(v["phone"])

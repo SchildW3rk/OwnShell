@@ -4,11 +4,19 @@ import XCTest
 /// Needs a test sshd, skipped otherwise. Start one with Tests/ssh-server.sh, then:
 ///   OWNSHELL_SSH_TEST=Tests/.ssh-test swift test --filter OwnShellSSHTests
 final class SSHTests: XCTestCase {
+    private func approved(_ target: SSHTarget, via jump: SSHConnection? = nil) async throws -> SSHConnection {
+        do {
+            return try await SSH.connect(target, knownHostKey: nil, via: jump)
+        } catch SSHFailure.hostKeyUnknown(let seen) {
+            return try await SSH.connect(target, knownHostKey: seen, via: jump)
+        }
+    }
+
     func testLoginRunAndHostKey() async throws {
         guard let dir = ProcessInfo.processInfo.environment["OWNSHELL_SSH_TEST"] else { throw XCTSkip("no test sshd") }
         let key = try String(contentsOfFile: "\(dir)/id_ed25519", encoding: .utf8)
 
-        let byPassword = try await SSH.connect(SSHTarget(host: "127.0.0.1", port: 2222, username: "tester", auth: .password("test-password")), knownHostKey: nil)
+        let byPassword = try await approved(SSHTarget(host: "127.0.0.1", port: 2222, username: "tester", auth: .password("test-password")))
         XCTAssertTrue(byPassword.hostKey.hasPrefix("SHA256:"))
         let output = try await SSH.run(byPassword.client, "echo hello-$((40+2))")
         XCTAssertEqual(output.trimmingCharacters(in: .whitespacesAndNewlines), "hello-42")
@@ -27,6 +35,13 @@ final class SSHTests: XCTestCase {
 
         do {
             _ = try await SSH.connect(SSHTarget(host: "127.0.0.1", port: 2222, username: "tester", auth: .password("wrong")), knownHostKey: nil)
+            XCTFail("first host key was not presented for approval")
+        } catch SSHFailure.hostKeyUnknown(let seen) {
+            XCTAssertEqual(seen, byPassword.hostKey)
+        }
+
+        do {
+            _ = try await SSH.connect(SSHTarget(host: "127.0.0.1", port: 2222, username: "tester", auth: .password("wrong")), knownHostKey: byPassword.hostKey)
             XCTFail("wrong password accepted")
         } catch SSHFailure.loginFailed {}
 
@@ -41,7 +56,7 @@ final class SSHTests: XCTestCase {
 
     func testFiles() async throws {
         guard ProcessInfo.processInfo.environment["OWNSHELL_SSH_TEST"] != nil else { throw XCTSkip("no test sshd") }
-        let connection = try await SSH.connect(SSHTarget(host: "127.0.0.1", port: 2222, username: "tester", auth: .password("test-password")), knownHostKey: nil)
+        let connection = try await approved(SSHTarget(host: "127.0.0.1", port: 2222, username: "tester", auth: .password("test-password")))
         let files = try await RemoteFiles.open(connection)
         let home = try await files.home()
         let path = RemoteFiles.join(home, "ownshell-test.txt")
@@ -100,7 +115,7 @@ final class SSHTests: XCTestCase {
         guard let dir = ProcessInfo.processInfo.environment["OWNSHELL_SSH_TEST"] else { throw XCTSkip("no test sshd") }
         for (file, passphrase) in [("rsa_openssh", nil), ("rsa_pem", "key-pass"), ("rsa_pkcs8", nil), ("rsa_pkcs8_enc", "key-pass"), ("ec_pem", nil), ("ed25519_pkcs8", nil)] {
             let key = try String(contentsOfFile: "\(dir)/\(file)", encoding: .utf8)
-            let connection = try await SSH.connect(SSHTarget(host: "127.0.0.1", port: 2222, username: "tester", auth: .key(privateKey: key, passphrase: passphrase)), knownHostKey: nil)
+            let connection = try await approved(SSHTarget(host: "127.0.0.1", port: 2222, username: "tester", auth: .key(privateKey: key, passphrase: passphrase)))
             let got = try await SSH.run(connection.client, "whoami")
             XCTAssertEqual(got, "tester\n", file)
             await connection.close()
@@ -112,7 +127,7 @@ final class SSHTests: XCTestCase {
         } catch SSHFailure.unsupportedKey {}
 
         // Through a jump host (the same server, reaching itself from inside the container).
-        let jump = try await SSH.connect(SSHTarget(host: "127.0.0.1", port: 2222, username: "tester", auth: .password("test-password")), knownHostKey: nil)
+        let jump = try await approved(SSHTarget(host: "127.0.0.1", port: 2222, username: "tester", auth: .password("test-password")))
         let inner = try await SSH.connect(SSHTarget(host: "127.0.0.1", port: 2222, username: "tester", auth: .password("test-password")), knownHostKey: jump.hostKey, via: jump)
         XCTAssertEqual(inner.via.count, 1)
         let got = try await SSH.run(inner.client, "echo $SSH_CONNECTION | cut -d' ' -f1")
@@ -127,7 +142,7 @@ final class SSHTests: XCTestCase {
     /// Also needs the sshd started with --docker.
     @MainActor func testFollowLogs() async throws {
         guard ProcessInfo.processInfo.environment["OWNSHELL_SSH_TEST"] != nil else { throw XCTSkip("no test sshd") }
-        let connection = try await SSH.connect(SSHTarget(host: "127.0.0.1", port: 2222, username: "tester", auth: .password("test-password")), knownHostKey: nil)
+        let connection = try await approved(SSHTarget(host: "127.0.0.1", port: 2222, username: "tester", auth: .password("test-password")))
         defer { Task { _ = try? await SSH.run(connection.client, "docker rm -f ownshell-log-test"); await connection.close() } }
         let started = try await SSH.run(connection.client, "docker rm -f ownshell-log-test >/dev/null 2>&1; docker run -d --name ownshell-log-test alpine sh -c 'i=0; while true; do echo tick $i; i=$((i+1)); sleep 0.2; done' >/dev/null && echo ok")
         guard started.hasSuffix("ok\n") else { throw XCTSkip("docker not usable: \(started)") }

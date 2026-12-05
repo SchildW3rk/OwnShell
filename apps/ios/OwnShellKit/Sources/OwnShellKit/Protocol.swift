@@ -136,7 +136,10 @@ public enum TeamProtocol {
     public static func openItem(_ item: JSONValue, policy: Policy, teamKey: SymmetricKey) throws -> Item? {
         guard let envelope = item["envelope"], let sig = item["sig"]?.string, let org = envelope["org"]?.string, let kind = envelope["kind"]?.string,
               let id = envelope["id"]?.string, let epoch = envelope["epoch"]?.int, let device = envelope["device"]?.string,
-              let deleted = envelope["deleted"]?.bool, let hash = envelope["hash"]?.string else { throw Failure.badItem }
+              let deleted = envelope["deleted"]?.bool, let hash = envelope["hash"]?.string,
+              let revision = envelope["rev"]?.string, let number = itemRevisionNumber(revision) else { throw Failure.badItem }
+        let parent = envelope["parent"]?.string
+        guard number == (parent.flatMap(itemRevisionNumber) ?? 0) + 1 else { throw Failure.badItem }
         guard org == policy.org, epoch == policy.epoch, let author = policy.member(device),
               allows(author.permission, deleted ? "delete" : "write") else { throw Failure.badItem }
         let data = item["data"]?.string

@@ -41,6 +41,7 @@ export const MAX_PENDING = 20;
 export const MAX_ITEMS = 5000;
 /** All stored items together: a key rotation re-uploads them in one request (hub limit 64 MiB). */
 export const MAX_TEAM_BYTES = 48 * 1024 * 1024;
+export const MAX_HISTORY_ITEMS = 100_000;
 export const PENDING_TTL_MS = 60 * 60_000;
 export const MAX_PENDING_PER_ADDRESS = 3;
 export const AUTH_WINDOW_MS = 5 * 60_000;
@@ -428,6 +429,7 @@ export type JoinRequest = z.infer<typeof joinRequestSchema>;
 export const syncResponseSchema = z.object({
   policy: signedPolicySchema,
   items: z.array(wireItemSchema).max(MAX_ITEMS),
+  history: z.array(wireItemSchema).max(MAX_HISTORY_ITEMS).optional(),
   requests: z.array(joinRequestSchema).max(MAX_PENDING),
   addresses: z.array(z.string().max(253)).max(8).optional(),
 });

@@ -97,6 +97,9 @@ test('team server: owner, approval, read-only, write, conflict copy, removal wit
     assert.equal((await hostRow(b, 2))!.label, 'web (A)');
     const copy = await b.db.selectFrom('hosts').select(['label', 'team_vault_id']).where('label', '=', 'web (B)').executeTakeFirst();
     assert.deepEqual({ ...copy }, { label: 'web (B)', team_vault_id: null });
+    const historyCount = (hub.store.db.prepare('SELECT COUNT(*) AS n FROM item_history').get() as { n: number }).n;
+    const currentCount = (hub.store.db.prepare('SELECT COUNT(*) AS n FROM items').get() as { n: number }).n;
+    assert.ok(historyCount > currentCount, 'the hub retains signed ancestors for continuity proofs');
 
     // Write without delete: a deletion is undone.
     await b.db.deleteFrom('hosts').where('id', '=', uuid(1)).execute();

@@ -2262,6 +2262,40 @@
         }
       }
     },
+    "terminal.hostKeyUnknown" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Host-Schlüssel bestätigen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirm host key"
+          }
+        }
+      }
+    },
+    "terminal.hostKeyUnknownHint %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vergleiche diesen Fingerprint mit dem Server, bevor Anmeldedaten gesendet werden.\n\nFingerprint: %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compare this fingerprint with the server before credentials are sent.\n\nFingerprint: %@"
+          }
+        }
+      }
+    },
     "terminal.jumpHost" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2343,6 +2377,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Insert snippet"
+          }
+        }
+      }
+    },
+    "terminal.trustHostKey" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Host-Schlüssel vertrauen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trust host key"
+          }
+        }
+      }
+    },
+    "terminal.trustFirstMessage" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fahre nur fort, wenn der Fingerprint mit dem Server übereinstimmt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only continue if the fingerprint matches the server."
+          }
+        }
+      }
+    },
+    "terminal.trustFirstTitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diesem Host-Schlüssel vertrauen?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trust this host key?"
           }
         }
       }
