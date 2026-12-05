@@ -68,7 +68,8 @@ Two grants are supported: **Client Credentials** and **Authorization Code (PKCE)
 - A token is reused until 30 seconds before it expires, then refreshed with the refresh token. If that fails, a new grant runs (Client Credentials) or you are asked to get a new token.
 - Token and authorization URLs must use `https` (plain `http` only for `localhost`, `127.x.x.x` and `[::1]`). Token requests always go **directly from your Mac**, never through an SSH host, with TLS verification on.
 - The request must be saved before you can fetch a token. **Clear token** deletes the cached token.
-- With *Inherit*, the token is cached on the folder and shared by its requests.
+- For inherited OAuth, get a token in the folder’s **Authentication** dialog. OwnShell can use the resource origin automatically when all resolvable URLs of inheriting requests share one origin. If there are no requests yet or several origins, enter the origin you want, such as `https://api.example.com`. Confirm it in the system dialog. The folder keeps one token per confirmed origin, so requests to several origins can each use their own; a request to an origin without a token skips the cached access and refresh tokens. **Clear token** removes all of the folder's tokens.
+- Authorization and token URLs can contain variables. OwnShell resolves them and asks you to confirm the endpoints in a system dialog before obtaining or refreshing a token. The client secret goes only to the confirmed token endpoint.
 
 ::: tip What is encrypted
 The OAuth client secret, bearer tokens, Basic passwords, API key values and the OAuth access and refresh tokens are encrypted with your master password and never shown again: the field says the value is stored, leave it empty to keep it, type to replace it or use **Remove stored secret**. A value that only references variables, like `{{TOKEN}}`, holds no secret itself and stays visible. Values saved by older versions are encrypted the first time you open the API client after unlocking.
@@ -92,6 +93,8 @@ From highest to lowest:
 Folder, collection and global variables are edited with **Variables…** in the sidebar menus. Folder and global variables can be marked **secret**: the value is stored encrypted and never shown again. Request variables are plain text. Vault environment values are always encrypted (see [Vault & environments](/features/vault)).
 
 An unknown variable stops the request before anything is sent and lists the scopes that were searched.
+
+When a saved request uses saved authentication and a variable selects the origin, for example `{{baseUrl}}/users`, approve the resolved origin in the native dialog. The origin includes the scheme, host and port. Changing the origin requires a new approval. For saved authentication over SSH, the dialog also shows the SSH route and TLS verification setting. Changing the target or any jump host’s address, port or user requires a connection over the new route and a new approval.
 
 ### Built-in variables
 
@@ -129,7 +132,7 @@ The **Settings** section applies to the current request:
 ### curl
 
 - **Import curl** from the sidebar, or paste a command starting with `curl ` into the URL field. Supported options include `-X`, `-H`, `-A`, `-e`, `-b`, `-u`, `--oauth2-bearer`, `-d`/`--data*`, `--json`, `-F`, `--form-string`, `-G`, `-I`, `-k`, `-L`, `-m` and `--url`. Ignored options are listed after import.
-- **Copy as curl (variables as placeholders)** keeps secrets and credential headers as `{{…}}`. **Copy as curl (variables resolved)** inserts real values after a confirmation. OAuth tokens are always exported as `{{oauthAccessToken}}`.
+- **Copy as curl (variables as placeholders)** keeps secrets and credential headers as `{{…}}`. **Copy as curl (variables resolved)** inserts the values of non-secret variables; secrets stay placeholders. OAuth tokens are always exported as `{{oauthAccessToken}}`.
 
 ### Postman
 
@@ -170,6 +173,8 @@ Every import creates a new top-level folder. Nothing existing is overwritten.
   }
 }
 ```
+
+With `{{baseUrl}}/invoices`, OwnShell asks before sending saved credentials to the resolved server for the first time. The approval is saved for that request, credential source, SSH route and TLS verification setting. Changing `baseUrl` to a different scheme, hostname or port requires approval again. Other paths on the same origin can reuse the approval.
 
 The export is deterministic (fixed key order, sidebar order, 2-space indentation), so diffs stay small. It **leaves out secrets**: secret variable values are empty, the OAuth client secret is never written, and bearer/basic/API-key values and sensitive headers become `{{placeholders}}`. The selected SSH host, environment and cookie jar setting are not part of the file. Files from a newer major format version are refused.
 

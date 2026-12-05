@@ -5,15 +5,15 @@ import { cryptoManager } from '../../security/crypto';
 import { logger } from '../../logger';
 import { sshSessionManager } from '../../ssh/session-manager';
 import { sshWorkerManager } from '../../ssh/worker-manager';
-import { loadHostKeyCheck } from '../../ssh/host-key-store';
+import { hostRouteKey, loadHostKeyCheck, loadHostRoute } from '../../ssh/host-key-store';
 import { safeHandle } from '../safe-ipc';
 import { sshConnectSchema } from '../schemas/ssh';
 import { SSHAuthenticationError, SSHConnectionError, SSHTimeoutError } from '@ownshell/core';
-import type { GetHostById, GetKeyById } from './types';
+import type { GetKeyById } from './types';
 import type { SSHIPCContext } from './context';
 
 export function setupSSHConnectionHandlers(ctx: SSHIPCContext) {
-  const { mainWindow, hostQueries, keyQueries, buildJumpChain, useWorkerThreads } = ctx;
+  const { mainWindow, keyQueries, buildJumpChain, useWorkerThreads } = ctx;
   const USE_WORKER_THREADS = useWorkerThreads;
   /**
    * Connect to SSH server and open shell
@@ -22,82 +22,35 @@ export function setupSSHConnectionHandlers(ctx: SSHIPCContext) {
   safeHandle(
     'ssh:connect',
     sshConnectSchema,
-    async (_event, params) => {
+    async (_event, { hostId }) => {
       const sessionId = uuidv4();
 
       try {
-        logger.info('SSH connection requested', {
-          sessionId,
-          hostId: params.hostId,
-          hostname: params.hostname,
-          port: params.port,
-          username: params.username,
-          authType: params.authType,
-          jumpHostId: params.jumpHostId || null,
-        });
-
-        // Check if app is unlocked
         if (!cryptoManager.isUnlocked()) {
           throw new SSHConnectionError('App is locked. Please unlock to connect.');
         }
 
-        // Decrypt credentials
+        // One snapshot of the host and its jump hosts: the connection and every host key check use it.
+        const route = await loadHostRoute(hostId);
+        const host = route[0];
+        const params = {
+          hostId,
+          hostname: host.hostname,
+          port: host.port,
+          username: host.username,
+          jumpHostId: host.jump_host_id,
+        };
         let password: string | undefined;
         let privateKey: string | undefined;
         let passphrase: string | undefined;
-
-        // DEBUG: Log what we received
-        logger.info('🔍 SSH Auth Parameters:', {
-          authType: params.authType,
-          hasPasswordEncrypted: !!params.passwordEncrypted,
-          hasPrivateKeyEncrypted: !!params.privateKeyEncrypted,
-          hasPassphraseEncrypted: !!params.passphraseEncrypted,
-          privateKeyEncryptedLength: params.privateKeyEncrypted?.length || 0,
-        });
-
-        if (params.authType === 'password' && params.passwordEncrypted) {
-          password = cryptoManager.decryptData(params.passwordEncrypted);
-          logger.debug('Password decrypted', { length: password?.length });
-        } else if (params.authType === 'key') {
-          if (params.privateKeyEncrypted) {
-            logger.info('🔓 Decrypting private key...', {
-              encryptedLength: params.privateKeyEncrypted.length,
-            });
-
-            privateKey = cryptoManager.decryptData(params.privateKeyEncrypted);
-
-            if (!privateKey) {
-              logger.error('❌ Private key decryption returned empty/undefined!');
-            } else {
-              logger.info('✅ Private key decrypted successfully', {
-                decryptedLength: privateKey.length,
-              });
-
-              // Normalize private key (trim and ensure proper line endings)
-              privateKey = privateKey.trim();
-              // Ensure trailing newline (required by many SSH servers)
-              if (!privateKey.endsWith('\n')) {
-                privateKey += '\n';
-              }
-
-              const lines = privateKey.split('\n');
-              const nonEmptyLines = lines.filter((l) => l.trim().length > 0);
-
-              logger.info('🔑 Private key after normalization:', {
-                length: privateKey.length,
-                firstLine: nonEmptyLines[0]?.substring(0, 50),
-                lastLine: nonEmptyLines[nonEmptyLines.length - 1]?.substring(0, 50),
-                lineCount: lines.length,
-                hasTrailingNewline: privateKey.endsWith('\n'),
-              });
-            }
-          } else {
-            logger.warn('⚠️ Auth type is "key" but no privateKeyEncrypted provided!');
-          }
-
-          if (params.passphraseEncrypted) {
-            passphrase = cryptoManager.decryptData(params.passphraseEncrypted);
-            logger.debug('Passphrase decrypted', { length: passphrase?.length });
+        if (host.auth_type === 'password' && host.password_encrypted) {
+          password = cryptoManager.decryptData(host.password_encrypted);
+        } else if (host.auth_type === 'key' && host.key_id) {
+          const key = await keyQueries.getById(host.key_id);
+          if (!key) throw new SSHConnectionError('SSH key not found');
+          privateKey = cryptoManager.decryptData(key.private_key_encrypted).trim() + '\n';
+          if (key.passphrase_encrypted) {
+            passphrase = cryptoManager.decryptData(key.passphrase_encrypted);
           }
         }
 
@@ -105,23 +58,6 @@ export function setupSSHConnectionHandlers(ctx: SSHIPCContext) {
         let jumpChain: JumpHostConfig[] = [];
         if (params.jumpHostId) {
           logger.info('Building jump host chain', { jumpHostId: params.jumpHostId });
-
-          // Define functions to fetch host and key data
-          const getHostById: GetHostById = async (id: string) => {
-            const host = await hostQueries.getById(id);
-            if (!host) return null;
-            return {
-              id: host.id,
-              label: host.label,
-              hostname: host.hostname,
-              port: host.port,
-              username: host.username,
-              auth_type: host.auth_type as 'password' | 'key',
-              password_encrypted: host.password_encrypted,
-              key_id: host.key_id,
-              jump_host_id: host.jump_host_id,
-            };
-          };
 
           const getKeyById: GetKeyById = async (id: string) => {
             const key = await keyQueries.getById(id);
@@ -132,7 +68,7 @@ export function setupSSHConnectionHandlers(ctx: SSHIPCContext) {
             };
           };
 
-          jumpChain = await buildJumpChain(params.jumpHostId, getHostById, getKeyById);
+          jumpChain = await buildJumpChain(route, getKeyById);
 
           logger.info('Jump host chain built', {
             chainLength: jumpChain.length,
@@ -150,7 +86,7 @@ export function setupSSHConnectionHandlers(ctx: SSHIPCContext) {
           passphrase,
           readyTimeout: 20000, // 20 seconds
           keepaliveInterval: 10000, // 10 seconds
-          hostKey: await loadHostKeyCheck(params.hostId),
+          hostKey: loadHostKeyCheck(route),
         };
 
         // Worker Threads path (v1.21.0): Use isolated Worker for SSH connection
@@ -208,6 +144,7 @@ export function setupSSHConnectionHandlers(ctx: SSHIPCContext) {
             await client.connect(connectionConfig);
           }
 
+          managedSession.route = hostRouteKey(route, [connectionConfig.hostKey, ...jumpChain.map((hop) => hop.hostKey)]);
           logger.info('SSH client connected, opening shell', { sessionId });
 
           // Open interactive shell

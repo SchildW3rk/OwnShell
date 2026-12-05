@@ -30,10 +30,10 @@ export const s3ConnectionUpdateSchema = z.object({
 });
 
 export const s3ConnectionUpdateArgsSchema = z.tuple([idSchema, s3ConnectionUpdateSchema]);
-export const s3TestConnectionSchema = s3ConnectionInputSchema.omit({
-  label: true,
-  bucketName: true,
-});
+export const s3TestConnectionSchema = z.union([
+  z.object({ connectionId: idSchema }).strict(),
+  s3ConnectionInputSchema.pick({ endpoint: true, region: true, accessKeyId: true, secretAccessKey: true }),
+]);
 
 export const s3BucketSchema = z.object({
   connectionId: idSchema,

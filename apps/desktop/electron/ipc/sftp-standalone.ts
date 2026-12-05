@@ -22,7 +22,7 @@ import { registerSFTPTransferHandlers } from './sftp-standalone/transfers';
 export function setupSFTPStandaloneHandlers(mainWindow: BrowserWindow, db: Kysely<Database>) {
   const hostQueries = new HostQueries(db);
   const keyQueries = new KeyQueries(db);
-  initHostKeyStore(hostQueries);
+  initHostKeyStore(hostQueries, db);
 
   logger.info('Setting up SFTP Standalone IPC handlers');
 
@@ -54,7 +54,7 @@ export function setupSFTPStandaloneHandlers(mainWindow: BrowserWindow, db: Kysel
 
   bulkTransferEngine.setup(db, mainWindow);
 
-  registerSFTPConnectionHandlers();
+  registerSFTPConnectionHandlers(hostQueries);
   registerSFTPFileOperationHandlers();
   registerSFTPTransferHandlers();
   registerSFTPDialogHandlers();

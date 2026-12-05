@@ -31,7 +31,6 @@ export const S3ConnectionModal: React.FC<S3ConnectionModalProps> = ({
 }) => {
   const { t } = useTranslation();
 
-  // TanStack Query mutations
   const createMutation = useCreateS3Connection();
   const updateMutation = useUpdateS3Connection();
 
@@ -66,6 +65,8 @@ export const S3ConnectionModal: React.FC<S3ConnectionModalProps> = ({
       });
       setTestResult(null);
       setIsTesting(false);
+    } else {
+      setFormData((previous) => ({ ...previous, accessKeyId: '', secretAccessKey: '' }));
     }
   }, [isOpen, editConnection]);
 
@@ -75,13 +76,19 @@ export const S3ConnectionModal: React.FC<S3ConnectionModalProps> = ({
     setTestResult(null);
   };
 
+  const useSaved = editConnection && formData.endpoint === editConnection.endpoint &&
+      formData.region === editConnection.region && !formData.accessKeyId && !formData.secretAccessKey;
   const handleTestConnection = async () => {
-    if (
+    if (!useSaved && /^http:/i.test(formData.endpoint.trim())) {
+      setTestResult({ success: false, message: t('s3.saveHttpBeforeTesting') });
+      return;
+    }
+    if (!useSaved && (
       !formData.endpoint ||
       !formData.region ||
       !formData.accessKeyId ||
       !formData.secretAccessKey
-    ) {
+    )) {
       setTestResult({
         success: false,
         message: t('s3.fillRequired'),
@@ -93,7 +100,7 @@ export const S3ConnectionModal: React.FC<S3ConnectionModalProps> = ({
     setTestResult(null);
 
     try {
-      const result = await window.electronAPI.s3.testConnection({
+      const result = await window.electronAPI.s3.testConnection(useSaved ? { connectionId: editConnection.id } : {
         endpoint: formData.endpoint,
         region: formData.region,
         accessKeyId: formData.accessKeyId,
@@ -135,20 +142,17 @@ export const S3ConnectionModal: React.FC<S3ConnectionModalProps> = ({
 
     try {
       if (isEdit) {
-        await updateMutation.mutateAsync({
-          id: editConnection.id,
-          data: {
-            label: formData.label,
-            endpoint: formData.endpoint,
-            region: formData.region,
-            bucketName: formData.bucketName || null,
-            // Only update credentials if provided
-            ...(formData.accessKeyId && { accessKeyId: formData.accessKeyId }),
-            ...(formData.secretAccessKey && { secretAccessKey: formData.secretAccessKey }),
-          },
+        await updateMutation.save(editConnection.id, {
+          label: formData.label,
+          endpoint: formData.endpoint,
+          region: formData.region,
+          bucketName: formData.bucketName || null,
+          // Only update credentials if provided
+          ...(formData.accessKeyId && { accessKeyId: formData.accessKeyId }),
+          ...(formData.secretAccessKey && { secretAccessKey: formData.secretAccessKey }),
         });
       } else {
-        await createMutation.mutateAsync({
+        await createMutation.save({
           label: formData.label,
           endpoint: formData.endpoint,
           region: formData.region,
@@ -159,7 +163,7 @@ export const S3ConnectionModal: React.FC<S3ConnectionModalProps> = ({
       }
       onClose();
     } catch {
-      // Error is handled by the mutation (toast)
+      // The save hook shows the error.
     }
   };
 
@@ -305,7 +309,7 @@ export const S3ConnectionModal: React.FC<S3ConnectionModalProps> = ({
               variant="secondary"
               size="sm"
               onClick={handleTestConnection}
-              disabled={isTesting || !formData.accessKeyId || !formData.secretAccessKey}
+              disabled={isTesting || (!useSaved && (!formData.accessKeyId || !formData.secretAccessKey))}
               className="w-full no-drag"
             >
               {isTesting ? (

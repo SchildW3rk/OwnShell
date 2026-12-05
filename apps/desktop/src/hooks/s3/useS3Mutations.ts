@@ -10,6 +10,7 @@
  * - useDeleteS3CORS: Delete CORS configuration
  */
 
+import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '../../lib/queryClient';
 import { S3CORSRule } from '@ownshell/core';
@@ -36,53 +37,42 @@ interface UpdateConnectionData {
   bucketName?: string | null;
 }
 
-/**
- * Create a new S3 connection
- */
-export function useCreateS3Connection() {
+function useSaveS3Connection(successMessage: string, errorMessage: string) {
   const queryClient = useQueryClient();
+  const [isPending, setPending] = useState(false);
 
-  return useMutation({
-    mutationFn: async (data: CreateConnectionData): Promise<boolean> => {
-      if (isDev) console.log('[S3] Creating connection', { label: data.label });
+  const save = async (operation: Promise<{ success?: boolean; i18nKey?: string }>) => {
+    setPending(true);
+    try {
+      const result = await operation;
+      if (result?.success === false) throw new Error(i18n.t(result.i18nKey ?? errorMessage));
+      toast.success(i18n.t(successMessage));
+      void queryClient.invalidateQueries({ queryKey: queryKeys.s3.connections() });
+    } catch (error) {
+      toast.error(`${i18n.t(errorMessage)}: ${error instanceof Error ? error.message : String(error)}`);
+      throw error;
+    } finally {
+      setPending(false);
+    }
+  };
 
-      const result = await window.electronAPI.s3Connections.create(data);
-      return !!result;
-    },
-
-    onSuccess: () => {
-      toast.success(i18n.t('s3.connectionCreated'));
-      queryClient.invalidateQueries({ queryKey: queryKeys.s3.connections() });
-    },
-
-    onError: (error: Error) => {
-      toast.error(`${i18n.t('s3.createFailed')}: ${error.message}`);
-    },
-  });
+  return { isPending, save };
 }
 
-/**
- * Update an existing S3 connection
- */
+export function useCreateS3Connection() {
+  const { isPending, save } = useSaveS3Connection('s3.connectionCreated', 's3.createFailed');
+  return {
+    isPending,
+    save: (data: CreateConnectionData) => save(window.electronAPI.s3Connections.create(data)),
+  };
+}
+
 export function useUpdateS3Connection() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: async ({ id, data }: { id: string; data: UpdateConnectionData }): Promise<void> => {
-      if (isDev) console.log('[S3] Updating connection', { id });
-
-      await window.electronAPI.s3Connections.update(id, data);
-    },
-
-    onSuccess: () => {
-      toast.success(i18n.t('s3.connectionUpdated'));
-      queryClient.invalidateQueries({ queryKey: queryKeys.s3.connections() });
-    },
-
-    onError: (error: Error) => {
-      toast.error(`${i18n.t('s3.updateFailed')}: ${error.message}`);
-    },
-  });
+  const { isPending, save } = useSaveS3Connection('s3.connectionUpdated', 's3.updateFailed');
+  return {
+    isPending,
+    save: (id: string, data: UpdateConnectionData) => save(window.electronAPI.s3Connections.update(id, data)),
+  };
 }
 
 /**

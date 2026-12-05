@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import { createGunzip, createGzip } from 'zlib';
 import type { DBConnectionConfig } from '@ownshell/core';
 import { getSSHAdapter } from '../../ipc/ssh';
 import { logger } from '../../logger';
@@ -8,8 +9,9 @@ import {
   redactCommand,
   stdinSecret,
 } from './command-builders';
-import { formatBytes } from './format';
-import type { DumpCommandOptions, ProgressCallback } from './types';
+import { formatBytes, hasInnerGzip } from './format';
+import { SQLFilterTransform, sqlRestoreError } from './sql-filter';
+import { ClientOutputError, type DumpCommandOptions, type ProgressCallback } from './types';
 
 export async function exportViaSSH(
   config: DBConnectionConfig,
@@ -47,7 +49,10 @@ export async function exportViaSSH(
   );
 
   if (result.exitCode !== 0) {
-    throw new Error(result.stderr || `Export failed with exit code ${result.exitCode}`);
+    throw new ClientOutputError(
+      result.stderr || `Export failed with exit code ${result.exitCode}`,
+      `Export failed with exit code ${result.exitCode}`
+    );
   }
 
   const stats = await fs.promises.stat(outputPath);
@@ -87,6 +92,15 @@ export async function importViaSSH(
     message: `Importing ${config.type} database...`,
   });
 
+  // The remote client must only ever see filtered SQL; gzip again so the transfer stays small.
+  const filter =
+    config.type === 'postgres' || config.type === 'mysql' ? new SQLFilterTransform(config.type) : undefined;
+  // MongoDB: mongorestore --gzip takes one gzip layer; older OwnShell archives have a second one.
+  const outerGzip = config.type === 'mongodb' && options.compressed && (await hasInnerGzip(inputPath));
+  const transforms = filter
+    ? options.compressed ? [createGunzip(), filter, createGzip({ level: 1 })] : [filter]
+    : outerGzip ? [createGunzip()] : [];
+
   const result = await sshClient.execFromFile(
     command,
     inputPath,
@@ -100,11 +114,12 @@ export async function importViaSSH(
         message: `Imported ${formatBytes(bytesRead)} / ${formatBytes(options.totalBytes)}...`,
       });
     },
-    stdinSecret(config)
+    stdinSecret(config, port),
+    transforms
   );
 
   if (result.exitCode !== 0) {
-    throw new Error(result.stderr || `Import failed with exit code ${result.exitCode}`);
+    throw sqlRestoreError(config.type, result.stderr, result.exitCode);
   }
 
   onProgress?.({

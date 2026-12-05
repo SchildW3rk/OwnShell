@@ -82,7 +82,7 @@ export function registerApiWebSocketHandlers(
       const cookieUrl = new URL(prepared.url.href.replace(/^ws/i, 'http'));
       const jar = config.useCookieJar === false ? undefined : createCookieJar(db);
       const { connection, response } = await connectWebSocket(prepared, config.networkHostId, {
-        openHostStream,
+        openHostStream: (id, hostname, port) => openHostStream(id, hostname, port, prepared.sshRouteKey),
         timeoutMs: (config.timeoutSeconds ?? 30) * 1000,
         verifyTls: config.verifyTls,
         signal: controller.signal,

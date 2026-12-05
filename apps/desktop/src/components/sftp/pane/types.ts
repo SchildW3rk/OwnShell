@@ -1,4 +1,5 @@
 import type { SFTPFileEntry } from '@ownshell/core';
+import type { LocalFileEntry } from '../standalone/utils';
 
 export interface SFTPPaneProps {
   sshSessionId: string | null;
@@ -6,7 +7,7 @@ export interface SFTPPaneProps {
   compact?: boolean;
   sessionLabel?: string;
   onFileDragStart?: (file: SFTPFileEntry, sourcePath: string) => void;
-  onFileDrop?: (file: SFTPFileEntry, sourcePath: string, targetPath: string) => void;
+  onFileDrop?: (file: Pick<LocalFileEntry, 'name' | 'path' | 'size' | 'type'>, sourcePath: string, targetPath: string) => void;
   isDropTarget?: boolean;
   onCopyToOtherPane?: (file: SFTPFileEntry, currentPath: string) => void;
   dualPaneMode?: boolean;

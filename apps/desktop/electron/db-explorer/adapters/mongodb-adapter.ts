@@ -5,6 +5,8 @@
  * Uses the official MongoDB Node.js driver.
  */
 
+import { isIP } from 'node:net';
+import { ConnectionString } from 'mongodb-connection-string-url';
 import { BSON, MongoClient, Db, Collection, ObjectId, Document, Filter } from 'mongodb';
 import {
   CreateDatabaseUserOptions,
@@ -17,6 +19,52 @@ import {
   MongoAggregationStage,
   MongoIndexInfo,
 } from './base-adapter';
+import { destinationKind, endpointHostname } from '../../s3/endpoint';
+import { applyUriCredentials } from '../connection/uri-credentials';
+
+export function mongoAuthority(host: string, port: number): string {
+  return `${isIP(host) === 6 ? `[${host}]` : host}:${port}`;
+}
+
+export function parseMongoSeed(seed: string): { host: string; port: number } {
+  // WHATWG HTTP authority parsing canonicalizes numeric aliases and IPv6.
+  if (!/^(?:\[[0-9a-f:.]+\]|[a-z0-9._-]+)(?::[0-9]+)?$/i.test(seed)) throw new Error('Invalid MongoDB seed');
+  const host = endpointHostname(new URL(`http://${seed}`));
+  // Keep an explicit :80, which the URL parser strips as its default.
+  const port = Number(/:(\d+)$/.exec(seed)?.[1] ?? 27017);
+  if (!port) throw new Error('Invalid MongoDB port');
+  return { host, port };
+}
+
+const metadataNames = new Set([
+  'metadata', 'metadata.google.internal', 'metadata.tencentyun.com', 'instance-data', 'instance-data.ec2.internal',
+]);
+
+export function isBlockedMongoHost(target: string): boolean {
+  const host = target.replace(/^\[|\]$/g, '').toLowerCase().replace(/\.$/, '');
+  const normalized = parseMongoSeed(mongoAuthority(host, 27017)).host;
+  return metadataNames.has(normalized) || normalized === 'fd20:ce::254' ||
+    (!!isIP(normalized) && destinationKind(normalized) === 'blocked');
+}
+
+export function assertSafeMongoOptions(uri: ConnectionString): void {
+  for (const [name, value] of uri.searchParams) {
+    if (/^proxy/i.test(name)) throw new Error('MongoDB proxy options are unsupported');
+    // External credential providers can also open sockets outside the driver's lookup hook.
+    if (name.toLowerCase() === 'authmechanism' && !/^(DEFAULT|SCRAM-SHA-(1|256)|PLAIN|MONGODB-X509)$/i.test(value)) {
+      throw new Error('Unsupported MongoDB authentication mechanism');
+    }
+  }
+}
+
+/** The canonical seed list (before SRV resolution) a destination guard was built for. */
+export function mongoTarget(uri: ConnectionString): string {
+  const seeds = uri.hosts.map((seed) => {
+    const { host, port } = parseMongoSeed(seed);
+    return mongoAuthority(host, port);
+  });
+  return `${uri.isSRV ? 'mongodb+srv' : 'mongodb'}://${seeds.join(',')}`;
+}
 
 /**
  * MongoDB Adapter Implementation
@@ -37,7 +85,7 @@ export class MongoDBAdapter implements IMongoDBAdapter {
    */
   private buildConnectionUri(): string {
     if (this.config.connectionUri) {
-      return this.applyCredentialsToUri(this.config.connectionUri);
+      return applyUriCredentials(this.config.connectionUri, this.config.username, this.config.password);
     }
 
     const {
@@ -54,19 +102,21 @@ export class MongoDBAdapter implements IMongoDBAdapter {
       uri += `${encodeURIComponent(username)}:${encodeURIComponent(password)}@`;
     }
 
-    uri += `${host}:${port}`;
+    const target = host.replace(/^\[|\]$/g, '');
+    if (!isIP(target) && !/^[a-z0-9._-]+$/i.test(target)) throw new Error('Invalid MongoDB target');
+    uri += mongoAuthority(target, port);
 
     if (this.config.database) {
-      uri += `/${this.config.database}`;
+      uri += `/${encodeURIComponent(this.config.database)}`;
     }
 
     // Add query parameters
     const params: string[] = [];
     if (username && password) {
-      params.push(`authSource=${authDatabase}`);
+      params.push(`authSource=${encodeURIComponent(authDatabase)}`);
     }
     if (this.config.replicaSet) {
-      params.push(`replicaSet=${this.config.replicaSet}`);
+      params.push(`replicaSet=${encodeURIComponent(this.config.replicaSet)}`);
     }
     if (this.config.directConnection !== undefined) {
       params.push(`directConnection=${this.config.directConnection ? 'true' : 'false'}`);
@@ -80,23 +130,6 @@ export class MongoDBAdapter implements IMongoDBAdapter {
     }
 
     return uri;
-  }
-
-  private applyCredentialsToUri(uri: string): string {
-    if (!this.config.username && !this.config.password) return uri;
-
-    try {
-      const url = new URL(uri);
-      if (this.config.username && !url.username) {
-        url.username = this.config.username;
-      }
-      if (this.config.password && !url.password) {
-        url.password = this.config.password;
-      }
-      return url.toString();
-    } catch {
-      return uri;
-    }
   }
 
   /**
@@ -138,11 +171,18 @@ export class MongoDBAdapter implements IMongoDBAdapter {
     if (this.connected) return;
 
     try {
-      const uri = this.buildConnectionUri();
+      const uri = new ConnectionString(this.buildConnectionUri());
+      assertSafeMongoOptions(uri);
       const tls = this.config.tls;
-      this.client = new MongoClient(uri, {
+      const guard = this.config.destinationGuard;
+      if (uri.hosts.some((seed) => isBlockedMongoHost(parseMongoSeed(seed).host)) ||
+          (guard && guard.target !== mongoTarget(uri))) {
+        throw new Error('Invalid MongoDB destination');
+      }
+      const client = new MongoClient(uri.toString(), {
         serverSelectionTimeoutMS: 10000,
         connectTimeoutMS: 10000,
+        ...(guard ? { lookup: guard.lookup } : {}),
         ...(tls
           ? {
               tls: true,
@@ -153,9 +193,24 @@ export class MongoDBAdapter implements IMongoDBAdapter {
             }
           : {}),
       });
+      this.client = client;
+      let refused = false;
+      // shortcut: the driver dials an IP literal without lookup, so a refused member found later
+      // closes the client; its first hello may already be on the way. Upgrade to a validating
+      // SOCKS5 proxy (proxyHost) if that must be strict.
+      if (guard) {
+        client.on('serverOpening', ({ address }) => {
+          const host = address.replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+          if (refused || !isIP(host) || guard.allowsAddress(host)) return;
+          refused = true;
+          this.connected = false;
+          void client.close().catch(() => undefined);
+        });
+      }
 
-      await this.client.connect();
-      this.db = this.client.db(this.config.database);
+      await client.connect();
+      if (refused) throw new Error('Invalid MongoDB destination');
+      this.db = client.db(this.config.database);
       this.connected = true;
     } catch (error) {
       this.connected = false;

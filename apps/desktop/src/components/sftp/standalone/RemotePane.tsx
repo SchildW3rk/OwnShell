@@ -193,21 +193,28 @@ export const RemotePane: React.FC<{
   }, []);
 
   const handleDrop = useCallback(
-    (e: React.DragEvent) => {
+    async (e: React.DragEvent) => {
       e.preventDefault();
       setIsDragOver(false);
       if (!isDropTarget) return;
 
       try {
+        const files = Array.from(e.dataTransfer.files);
+        if (files.length) {
+          const result = await window.electronAPI.sftpStandalone.grantDroppedFiles(files);
+          if (!result.success) throw new Error(result.error?.message);
+          result.files?.forEach((file) => onDrop(file.path, file.isDirectory));
+          return;
+        }
         const data = JSON.parse(e.dataTransfer.getData('application/json'));
         if (data.type === 'local') {
           onDrop(data.file.path, data.file.type === 'directory');
         }
-      } catch (err) {
-        console.error('Drop parse error:', err);
+      } catch {
+        toast.error(t('transfers.queueFailed'));
       }
     },
-    [isDropTarget, onDrop]
+    [isDropTarget, onDrop, t]
   );
 
   const createFile = useCallback(() => {

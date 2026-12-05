@@ -1,4 +1,3 @@
-import { v4 as uuidv4 } from 'uuid';
 import type {
   Database,
   TransferHistoryTable,
@@ -12,24 +11,23 @@ import type { QueueTransferInput, TransferItem } from './types';
 
 export async function insertTransfer(
   db: Kysely<Database>,
-  params: QueueTransferInput
+  params: QueueTransferInput,
+  id: string
 ): Promise<string> {
-  const item = createQueueRecord(params, params.priority ?? 0);
+  const item = createQueueRecord(params, id, params.priority ?? 0);
   await db.insertInto('transfer_queue').values(item).execute();
   return item.id;
 }
 
 export async function insertTransfers(
   db: Kysely<Database>,
-  items: QueueTransferInput[]
+  items: QueueTransferInput[],
+  ids: string[]
 ): Promise<string[]> {
   const now = Date.now();
-  const ids: string[] = [];
-  const queueItems = items.map((item, index) => {
-    const record = createQueueRecord(item, items.length - index, now);
-    ids.push(record.id);
-    return record;
-  });
+  const queueItems = items.map((item, index) =>
+    createQueueRecord(item, ids[index], items.length - index, now)
+  );
 
   if (queueItems.length > 0) {
     await db.insertInto('transfer_queue').values(queueItems).execute();
@@ -224,10 +222,10 @@ export async function countPendingTransfers(db: Kysely<Database>): Promise<numbe
 
 function createQueueRecord(
   item: QueueTransferInput,
+  id: string,
   priority: number,
   createdAt: number = Date.now()
 ): TransferQueueTable {
-  const id = uuidv4();
   const fileName = path.basename(item.localPath || item.remotePath);
 
   return {

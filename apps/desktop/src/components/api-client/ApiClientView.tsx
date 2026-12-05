@@ -463,7 +463,6 @@ export const ApiClientView: React.FC = () => {
         ...buildConfig(serializeGraphqlBody({ query: INTROSPECTION_QUERY, variables: '', operationName: '' })),
         method: 'POST',
         bodyType: 'graphql',
-        requestId: null,
       });
       if (result.errorCode) {
         toast.error(sendErrorMessage(result, t));

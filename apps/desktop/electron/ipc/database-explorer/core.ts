@@ -1,4 +1,6 @@
 import { v4 as uuidv4 } from 'uuid';
+import { BrowserWindow } from 'electron';
+import type { SettingsQueries } from '@ownshell/core';
 import { dbConnectionManager } from '../../db-explorer/connection-manager';
 import { readOnlyFailure, shouldBlockReadOnlySql } from '../../db-explorer/read-only-guard';
 import { resolveSslMode } from '../../db-explorer/connection/tls-options';
@@ -6,10 +8,34 @@ import { redactQueryHistoryText } from '../../db-explorer/query-redaction';
 import { cryptoManager } from '../../security/crypto';
 import { dbErrorCodes, logger } from '../../logger';
 import { safeHandle } from '../safe-ipc';
+import { confirmPrivateDestination } from '../s3/private-destination';
 import { idSchema, noPayloadSchema, dbExplorerConnectSchema, tableTargetSchema, tableDataSchema, querySchema, updateRowSchema, deleteRowSchema, insertRowSchema, rowCountSchema, historySchema } from '../schemas/database-explorer';
 import { DBExplorerHandlerContext } from './context';
 
-export function setupDBExplorerCoreHandlers(ctx: DBExplorerHandlerContext) {
+/** MongoDB destinations the user allowed, per profile, until the app quits. */
+const approvedMongoDestinations = new Set<string>();
+
+/**
+ * Asks once per profile and destination whether a private MongoDB destination is allowed; the
+ * explorer and the mongosh shell share the answer. A target changed by an edit is a new string.
+ */
+export async function confirmMongoDestination(
+  profileId: string,
+  destination: string,
+  settings: Pick<SettingsQueries, 'get'> | undefined,
+  window: BrowserWindow | null | undefined
+): Promise<boolean> {
+  const key = `${profileId}\n${destination}`;
+  if (approvedMongoDestinations.has(key)) return true;
+  const allowed = await confirmPrivateDestination('mongodb', destination, settings, window);
+  if (allowed) approvedMongoDestinations.add(key);
+  return allowed;
+}
+
+export function setupDBExplorerCoreHandlers(
+  ctx: DBExplorerHandlerContext,
+  settings?: Pick<SettingsQueries, 'get'>
+) {
   const { dbConnectionQueries, queryHistoryQueries, isQueryHistoryEnabled } = ctx;
   // ============================================
   // LIVE DATABASE OPERATIONS
@@ -21,13 +47,18 @@ export function setupDBExplorerCoreHandlers(ctx: DBExplorerHandlerContext) {
   safeHandle(
     'dbexplorer:connect',
     dbExplorerConnectSchema,
-    async (_event, params: { configId: string; sshSessionId?: string }) => {
+    async (event, params: { configId: string; sshSessionId?: string }) => {
       try {
+        if (!cryptoManager.isUnlocked()) {
+          return { success: false, code: 'APP_LOCKED', error: 'App is locked' };
+        }
         logger.info('Database connection requested', {
           configId: params.configId,
           sshSessionId: params.sshSessionId,
         });
 
+        // Before the read: connect() refuses if the profile changes after this point.
+        const revision = dbConnectionManager.configRevision(params.configId);
         // Get stored connection config
         const stored = await dbConnectionQueries.getById(params.configId);
         if (!stored) {
@@ -76,7 +107,12 @@ export function setupDBExplorerCoreHandlers(ctx: DBExplorerHandlerContext) {
         }
 
         // Connect
-        const connectionId = await dbConnectionManager.connect(config, params.sshSessionId);
+        const confirmDestination = (destination: string) => confirmMongoDestination(
+          stored.id, destination, settings, BrowserWindow.fromWebContents?.(event.sender)
+        );
+        const connectionId = await dbConnectionManager.connect(
+          config, params.sshSessionId, revision, confirmDestination
+        );
 
         return { success: true, connectionId };
       } catch (error) {

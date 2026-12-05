@@ -40,7 +40,7 @@ export function createS3Api(ipcRenderer: IpcRenderer) {
       region: string;
       accessKeyId: string;
       secretAccessKey: string;
-    }) => ipcRenderer.invoke('s3:test-connection', config),
+    } | { connectionId: string }) => ipcRenderer.invoke('s3:test-connection', config),
     listBuckets: (connectionId: string) => ipcRenderer.invoke('s3:list-buckets', connectionId),
     listObjects: (params: {
       connectionId: string;

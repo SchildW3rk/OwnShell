@@ -329,29 +329,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({ sessionId: termSessi
         setSessionState(termSessionId, 'connecting');
 
         const connectionPromise = (async () => {
-          let privateKeyEncrypted: string | undefined;
-          let passphraseEncrypted: string | undefined;
-
-          if (host.auth_type === 'key' && host.key_id) {
-            const key = await window.electronAPI.keys.getById(host.key_id);
-            if (!key) {
-              throw new Error('SSH key not found in database');
-            }
-            privateKeyEncrypted = key.private_key_encrypted;
-            passphraseEncrypted = key.passphrase_encrypted || undefined;
-          }
-
-          const result = await window.electronAPI.ssh.connect({
-            hostId: host.id,
-            hostname: host.hostname,
-            port: host.port,
-            username: host.username,
-            passwordEncrypted: host.password_encrypted || undefined,
-            privateKeyEncrypted,
-            passphraseEncrypted,
-            authType: host.auth_type as 'password' | 'key',
-            jumpHostId: host.jump_host_id || undefined,
-          });
+          const result = await window.electronAPI.ssh.connect({ hostId: host.id });
 
           if (!result.success) {
             throw new Error(result.error?.message || 'Connection failed');

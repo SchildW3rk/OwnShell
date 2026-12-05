@@ -1,56 +1,35 @@
 import * as fs from 'fs';
 import { dialog } from 'electron';
-import { DBType } from '@ownshell/core';
 import { dbConnectionManager } from '../../db-explorer/connection-manager';
 import { databaseDumpService } from '../../db-explorer/dump-service';
 import { REDIS_IMPORT_UNSUPPORTED } from '../../db-explorer/dump/command-builders';
 import { readOnlyFailure } from '../../db-explorer/read-only-guard';
-import { resolveSslMode } from '../../db-explorer/connection/tls-options';
-import { cryptoManager } from '../../security/crypto';
 import { logger } from '../../logger';
 import { safeHandle } from '../safe-ipc';
 import { exportDatabaseSchema, importDatabaseSchema, dbTypeSchema } from '../schemas/database-explorer';
 import { DBExplorerHandlerContext } from './context';
 
-export function setupDatabaseImportExportHandlers(ctx: DBExplorerHandlerContext) {
-  const { dbConnectionQueries } = ctx;
+export function setupDatabaseImportExportHandlers(_ctx: DBExplorerHandlerContext) {
   // ============================================
   // DATABASE EXPORT/IMPORT
   // ============================================
 
   /**
-   * Build a dump-service compatible config from a stored database connection.
-   * Used by both export and import handlers to avoid duplication.
+   * The config the open session `connectionId` was opened with, never a fresh row read: a restore
+   * or edit can change the row under the same id. The renderer's `configId` must name that profile;
+   * the dump service re-checks session, profile and revision before each step (assertTarget there).
    */
-  async function buildDumpConfig(configId: string) {
-    const config = await dbConnectionQueries.getById(configId);
-    if (!config) return null;
-
-    let password: string | undefined;
-    if (config.password_encrypted) {
-      password = cryptoManager.decryptData(config.password_encrypted);
+  function sessionDumpConfig(connectionId: string, configId: string) {
+    const state = dbConnectionManager.getConnectionState(connectionId);
+    const info = dbConnectionManager.getConnectionInfo(connectionId);
+    if (!state || !info || state.status !== 'connected') {
+      return { error: 'Database is not connected. Please connect to the database first.' };
     }
-
+    if (state.configId !== configId) return { error: 'The connection does not belong to this profile.' };
     return {
-      stored: config,
-      dbConfig: {
-        id: config.id,
-        name: config.name,
-        type: config.type as DBType,
-        host: config.host,
-        port: config.port,
-        database: config.database || undefined,
-        username: config.username || undefined,
-        password,
-        connectionMode: config.connection_mode as 'local' | 'ssh',
-        sshHostId: config.ssh_host_id,
-        sshTunnelEnabled: config.ssh_tunnel_enabled === 1,
-        ssl: config.ssl_enabled === 1,
-        sslMode: resolveSslMode(config),
-        sslCa: config.ssl_ca_encrypted ? cryptoManager.decryptData(config.ssl_ca_encrypted) : undefined,
-        executionMode: (config.execution_mode as 'direct' | 'docker') || 'direct',
-        dockerContainer: config.docker_container || undefined,
-      },
+      dbConfig: info.config,
+      configRevision: info.configRevision,
+      readOnly: state.readOnly,
     };
   }
 
@@ -77,17 +56,15 @@ export function setupDatabaseImportExportHandlers(ctx: DBExplorerHandlerContext)
       }
     ) => {
       try {
-        const dumpConfig = await buildDumpConfig(params.configId);
-        if (!dumpConfig) {
-          return { success: false, error: 'Database configuration not found' };
-        }
+        const dumpConfig = sessionDumpConfig(params.connectionId, params.configId);
+        if ('error' in dumpConfig) return { success: false, error: dumpConfig.error };
 
-        const { stored: config, dbConfig } = dumpConfig;
+        const { dbConfig, configRevision } = dumpConfig;
 
         // Show save dialog
         const extension = params.compress ? '.sql.gz' : '.sql';
         const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-        const defaultName = `${config.name.replace(/[^a-zA-Z0-9]/g, '_')}_${timestamp}${extension}`;
+        const defaultName = `${dbConfig.name.replace(/[^a-zA-Z0-9]/g, '_')}_${timestamp}${extension}`;
 
         const result = await dialog.showSaveDialog({
           title: 'Export Database',
@@ -106,6 +83,7 @@ export function setupDatabaseImportExportHandlers(ctx: DBExplorerHandlerContext)
           {
             connectionId: params.connectionId,
             config: dbConfig,
+            configRevision,
             outputPath: result.filePath,
             compress: params.compress,
             tables: params.tables,
@@ -152,14 +130,11 @@ export function setupDatabaseImportExportHandlers(ctx: DBExplorerHandlerContext)
       }
     ) => {
       try {
-        if (dbConnectionManager.isReadOnly(params.connectionId)) return readOnlyFailure();
+        const dumpConfig = sessionDumpConfig(params.connectionId, params.configId);
+        if ('error' in dumpConfig) return { success: false, error: dumpConfig.error };
+        if (dumpConfig.readOnly) return readOnlyFailure();
 
-        const dumpConfig = await buildDumpConfig(params.configId);
-        if (!dumpConfig) {
-          return { success: false, error: 'Database configuration not found' };
-        }
-
-        const { dbConfig } = dumpConfig;
+        const { dbConfig, configRevision } = dumpConfig;
         if (dbConfig.type === 'redis') return { success: false, error: REDIS_IMPORT_UNSUPPORTED };
 
         // Show open dialog
@@ -185,6 +160,7 @@ export function setupDatabaseImportExportHandlers(ctx: DBExplorerHandlerContext)
           {
             connectionId: params.connectionId,
             config: dbConfig,
+            configRevision,
             inputPath,
             compressed,
             clearMode: params.clearMode,

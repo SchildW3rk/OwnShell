@@ -5,7 +5,7 @@ import net, { type AddressInfo } from 'node:net';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { __testIpcMainHandlers } from 'electron';
+import { __testIpcMainHandlers, dialog } from 'electron';
 import { Kysely, SqliteDialect } from 'kysely';
 import type { Database } from '@ownshell/core';
 import { runIncrementalMigrations } from '../electron/db/incremental-migrations';
@@ -453,7 +453,8 @@ test('migration: api_requests accepts oauth2 after the CHECK rebuild and keeps i
   assert.ok(indexes.length >= 6);
 });
 
-test('send end to end: secret and token stay in the main process, encrypted at rest, cookies encrypted', async () => {
+test('send end to end: secret and token stay in the main process, encrypted at rest, cookies encrypted', async (t) => {
+  t.mock.method(dialog, 'showMessageBox', async () => ({ response: 1 }));
   const db = createTestDb();
   cryptoManager.init(db);
   await cryptoManager.initialize('master-password');
@@ -538,7 +539,8 @@ test('send end to end: secret and token stay in the main process, encrypted at r
     assert.equal(received[1].cookie, 'sid=SESSION-VALUE');
 
     const tokenRow = await db.selectFrom('api_oauth_tokens').selectAll().executeTakeFirstOrThrow();
-    assert.equal(tokenRow.owner_key, `collection:${folder.id}`);
+    // Folder tokens are kept per resource origin.
+    assert.match(tokenRow.owner_key, new RegExp(`^collection:${folder.id}\\nhttp://127\\.0\\.0\\.1:\\d+$`));
     assert.doesNotMatch(JSON.stringify(tokenRow), /ACCESS-TOKEN-1/);
     const cookieRow = await db.selectFrom('api_cookies').selectAll().executeTakeFirstOrThrow();
     assert.doesNotMatch(JSON.stringify(cookieRow), /SESSION-VALUE/);

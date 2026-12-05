@@ -30,7 +30,7 @@ Eine Funktion „Master-Passwort ändern“ gibt es derzeit nicht. Für ein neue
 
 ### So sind deine Daten geschützt
 
-- Der Schlüssel wird mit PBKDF2-HMAC-SHA256 (100.000 Iterationen, zufälliger Salt) aus deinem Master-Passwort abgeleitet.
+- Ein zufälliger Schlüssel ist über scrypt (N = 2¹⁷, r = 8, p = 1, zufälliger Salt) mit deinem Master-Passwort geschützt. Vaults aus 2.2.0 oder älter behalten ihren Schlüssel, der beim nächsten Entsperren auf den neuen Schutz umgestellt wird.
 - Secrets werden mit **AES-256-GCM** verschlüsselt, bevor sie in die lokale Datenbank geschrieben werden.
 - Der Schlüssel liegt nur im Arbeitsspeicher, solange OwnShell entsperrt ist, und wird beim Sperren gelöscht.
 

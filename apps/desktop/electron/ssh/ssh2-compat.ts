@@ -1,22 +1,15 @@
-import type { ClientChannel, ConnectConfig as Ssh2ConnectConfig } from 'ssh2';
-import { createHostVerifier, type HostKeyCheck } from './host-key';
+import type { Algorithms, ClientChannel, ConnectConfig as Ssh2ConnectConfig } from 'ssh2';
+import { createHostVerifier, HOST_KEY_PROMPT_TIMEOUT_MS, type HostKeyCheck } from './host-key';
 
 /**
  * Shared ssh2 connect options (used by the main process and the terminal worker,
  * so this module must stay free of Electron/logger imports).
  *
- * SSH Compatibility Configuration
- *
- * Enables support for legacy servers using older algorithms.
- * Modern ssh2 library rejects some algorithms by default (e.g., ssh-rsa).
- *
- * IMPORTANT: Legacy algorithms are listed after modern algorithms so secure
- * algorithms remain preferred while old servers still have a fallback path.
- *
- * Note: Cast to `any` is needed because ssh2 types are overly strict
- * and don't allow all valid algorithm strings.
+ * ssh2's defaults already leave out SHA-1 key exchange, ssh-dss and CBC ciphers; only the
+ * SHA-1 `ssh-rsa` host key signature is removed here, as in OpenSSH 8.8+. RSA host keys keep
+ * working through rsa-sha2-512/256.
  */
-export const SSH_COMPAT_ALGORITHMS: any = {
+export const SSH_ALGORITHMS: Algorithms = {
   serverHostKey: [
     'ssh-ed25519',
     'ecdsa-sha2-nistp256',
@@ -24,32 +17,18 @@ export const SSH_COMPAT_ALGORITHMS: any = {
     'ecdsa-sha2-nistp521',
     'rsa-sha2-512',
     'rsa-sha2-256',
-    'ssh-rsa',
-    'ssh-dss',
-  ],
-  kex: [
-    'curve25519-sha256',
-    'curve25519-sha256@libssh.org',
-    'ecdh-sha2-nistp256',
-    'ecdh-sha2-nistp384',
-    'ecdh-sha2-nistp521',
-    'diffie-hellman-group-exchange-sha256',
-    'diffie-hellman-group14-sha256',
-    'diffie-hellman-group-exchange-sha1',
-    'diffie-hellman-group14-sha1',
-  ],
-  cipher: [
-    'aes128-gcm',
-    'aes128-gcm@openssh.com',
-    'aes256-gcm@openssh.com',
-    'aes128-ctr',
-    'aes192-ctr',
-    'aes256-ctr',
-    'aes128-cbc',
-    'aes192-cbc',
-    'aes256-cbc',
   ],
 };
+
+/** Readable error when the server only offers algorithms OwnShell does not enable, else null. */
+export function legacyAlgorithmMessage(err: Error, label: string): string | null {
+  if (!/^Handshake failed: no matching/.test(err.message)) return null;
+  return (
+    `${label} only offers outdated SSH algorithms (such as SHA-1 key exchange, ssh-rsa or ` +
+    'ssh-dss host keys, or CBC ciphers), which OwnShell does not use. ' +
+    `Update the server's SSH configuration. (${err.message})`
+  );
+}
 
 export interface ConnectOptionsInput {
   host: string;
@@ -74,11 +53,13 @@ export function toConnectOptions(
     password: config.password,
     privateKey: normalizePrivateKey(config.privateKey),
     passphrase: config.passphrase,
-    readyTimeout: config.readyTimeout || 30000,
+    // Backstop only: OwnShell's own handshake deadline (watchHandshake) pauses while the user
+    // answers a host key prompt, ssh2's readyTimeout cannot.
+    readyTimeout: (config.readyTimeout || 30000) + HOST_KEY_PROMPT_TIMEOUT_MS,
     keepaliveInterval: config.keepaliveInterval || 10000,
     tryKeyboard: true,
-    algorithms: SSH_COMPAT_ALGORITHMS,
-    hostVerifier: createHostVerifier(config.hostKey),
+    algorithms: SSH_ALGORITHMS,
+    hostVerifier: createHostVerifier(config.hostKey, `${config.host}:${config.port}`),
   };
 
   if (viaStream) {

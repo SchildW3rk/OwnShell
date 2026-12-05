@@ -7,7 +7,7 @@
 Lege einen Host mit **Bezeichnung**, **Adresse**, **Port** (Standard 22) und **Benutzername** an.
 
 - **Verbindungstyp**: *SSH + SFTP* (Terminal und alle Werkzeuge) oder *Nur SFTP* (Dateiübertragungen, kein Terminal).
-- **Authentifizierung**: *Passwort* oder *Schlüssel*. Passwörter werden mit deinem Master-Passwort verschlüsselt. Lass das Passwort beim Bearbeiten leer, um das aktuelle zu behalten. ssh-agent wird nicht verwendet.
+- **Authentifizierung**: *Passwort* oder *Schlüssel*. Passwörter werden mit deinem Master-Passwort verschlüsselt. Lass das Passwort beim Bearbeiten leer, um das aktuelle zu behalten. Der eingebaute SSH-Client nutzt keinen ssh-agent; das native Terminal nutzt dein OpenSSH-Setup.
 - **Jump Host**: *Direkt* oder ein anderer gespeicherter Host (siehe [Jump-Hosts](#jump-hosts)).
 
 Hosts, S3-Verbindungen und Datenbanken lassen sich in der Seitenleiste in **Ordnern** organisieren und als **Favoriten** markieren. Zum Speichern eines Hosts muss OwnShell entsperrt sein.
@@ -105,14 +105,16 @@ Der Export enthält nie Passwörter, Schlüssel oder Notizen. Erzeuge auf dem Ha
 
 ## Host-Key-Prüfung
 
-- **Integrierte SSH-Verbindungen** (Tabs Dateien, Tunnel, Docker, Datenbank, Jump-Hosts, das integrierte Terminal) nutzen **Trust on First Use**: Die erste Verbindung speichert den SHA256-Fingerprint des Host-Keys des Servers für diesen Host. Jede spätere Verbindung muss denselben Schlüssel vorweisen. Ändert er sich, verweigert OwnShell die Verbindung und zeigt beide Fingerprints an.
-- Wurde der Server-Schlüssel absichtlich geändert (Neuinstallation, neuer Server), öffne das Bearbeitungsformular des Hosts, prüfe den gespeicherten Fingerprint und klicke auf **Host-Schlüssel zurücksetzen**. Die nächste Verbindung vertraut dem neuen Schlüssel. Änderst du Adresse oder Port eines Hosts, wird der gespeicherte Schlüssel automatisch gelöscht.
+- **Integrierte SSH-Verbindungen** (Tabs Dateien, Tunnel, Docker, Datenbank, Jump-Hosts, das integrierte Terminal): Bei der ersten Verbindung zeigt OwnShell Adresse, Port, Schlüsseltyp und SHA256-Fingerprint des Servers in einem Systemdialog und wartet bis zu zwei Minuten auf deine Bestätigung, wie die Abfrage von OpenSSH. Der Schlüssel wird nur für die angezeigte Adresse gespeichert. Die SSH-Anmeldung wartet, bis du auf **Vertrauen und verbinden** klickst, dein Passwort oder Schlüssel geht also vorher nicht raus; **Abbrechen** schließt die Verbindung. Der bestätigte Fingerprint wird für diesen Host gespeichert, und jede spätere Verbindung muss denselben Schlüssel vorweisen. Ändert er sich, verweigert OwnShell die Verbindung und zeigt beide Fingerprints an.
+- Wurde der Server-Schlüssel absichtlich geändert (Neuinstallation, neuer Server), öffne das Bearbeitungsformular des Hosts, prüfe den gespeicherten Fingerprint und klicke auf **Host-Schlüssel zurücksetzen** und bestätige den Vorgang im Systemdialog. Die nächste Verbindung zeigt den neuen Fingerprint zur Bestätigung an. Änderst du Adresse oder Port eines Hosts, wird der gespeicherte Schlüssel gelöscht, und die nächste Verbindung fragt erneut.
 - Jump-Hosts werden genauso geprüft, jeder gegen seinen eigenen gespeicherten Schlüssel.
-- Das **native OpenSSH-Terminal** nutzt die eigene `~/.ssh/known_hosts` und die Abfragen von OpenSSH, unabhängig vom in OwnShell gespeicherten Schlüssel.
+- Eine Verbindung, die startet, während das OwnShell-Fenster ausgeblendet ist, kann nicht fragen; ein unbekannter Schlüssel wird dann abgelehnt. Öffne das Fenster und verbinde dich erneut.
+- Das **native OpenSSH-Terminal** nutzt den in OwnShell gespeicherten Schlüssel, wenn es einen gibt: `ssh` akzeptiert dann nur diesen Schlüssel, unabhängig von `~/.ssh/known_hosts` oder `~/.ssh/config`; geteilte Verbindungen (`ControlMaster`), DNS-Fingerprints und die Localhost-Ausnahme sind für diese Sitzung aus. Ohne gespeicherten Schlüssel nutzt OpenSSH deine `~/.ssh/known_hosts` und fragt bei unbekannten Servern; eine geteilte Verbindung, die deine Konfiguration schon geöffnet hat, wird ohne neue Prüfung genutzt. `ProxyJump`-Hops aus deiner `~/.ssh/config` prüft OpenSSH gegen `~/.ssh/known_hosts`.
+- Das eingebaute SSH von OwnShell nutzt keine veralteten Algorithmen (SHA-1-Schlüsselaustausch, `ssh-rsa`- und `ssh-dss`-Host-Keys, CBC-Chiffren). RSA-Host-Keys funktionieren über `rsa-sha2-256`/`rsa-sha2-512`. Bietet ein Server nichts Neueres an, erscheint eine klare Fehlermeldung; aktualisiere dann seine SSH-Konfiguration.
 
 ## Jump-Hosts
 
-Wähle im Host-Formular einen Jump Host. Hat dieser Jump Host selbst einen Jump Host, folgt OwnShell der Kette, sodass Multi-Hop-Setups funktionieren. Schleifen werden beim Speichern abgelehnt. Jeder Hop nutzt seine eigenen gespeicherten Zugangsdaten, mit einem Timeout von 30 Sekunden pro Hop.
+Wähle im Host-Formular einen Jump Host. Hat dieser Jump Host selbst einen Jump Host, folgt OwnShell der Kette, sodass Multi-Hop-Setups funktionieren. Schleifen werden beim Speichern abgelehnt. Jeder Hop nutzt seine eigenen gespeicherten Zugangsdaten, mit einem Timeout von 30 Sekunden pro Hop (pausiert, solange eine Host-Key-Bestätigung offen ist).
 
 Jump-Hosts gelten für das integrierte Terminal, SFTP, Tunnel, Docker und Datenbanken. Hosts mit Jump Host nutzen immer das integrierte Terminal.
 

@@ -2,16 +2,24 @@
  * Encryption Utilities
  *
  * Uses AES-256-GCM for encrypting sensitive data (passwords, private keys)
- * Uses PBKDF2 for deriving master key from password
- * Uses bcrypt-style hashing for master password verification
+ * The master key is random and stored wrapped under a scrypt key derived from the password
+ * Uses scrypt hashing for master password verification
  *
  * ⚠️ SECURITY:
- * - Master key is NEVER stored, only kept in memory
- * - Salt is stored in app_settings table
- * - Master password hash is stored in app_settings table for verification
+ * - The master key is only kept unwrapped in memory
+ * - The wrapped master key and the password hash are stored in app_settings with their KDF parameters
  */
 
-import { createCipheriv, createDecipheriv, randomBytes, pbkdf2Sync, scryptSync } from 'crypto';
+import {
+  createCipheriv,
+  createDecipheriv,
+  randomBytes,
+  pbkdf2,
+  scrypt,
+  scryptSync,
+  type ScryptOptions,
+} from 'crypto';
+import { promisify } from 'util';
 
 /**
  * Encryption/Decryption parameters
@@ -21,21 +29,92 @@ const KEY_LENGTH = 32; // 256 bits
 const IV_LENGTH = 16; // 128 bits
 const SALT_LENGTH = 32; // 256 bits
 const TAG_LENGTH = 16; // 128 bits
-const PBKDF2_ITERATIONS = 100000;
+const LEGACY_PBKDF2_ITERATIONS = 100000;
 
-/**
- * Derives a master key from a password using PBKDF2
- *
- * @param password - User's master password
- * @param salt - Salt (32 bytes)
- * @returns Derived key (32 bytes)
- */
-export function deriveMasterKey(password: string, salt: Buffer): Buffer {
-  return pbkdf2Sync(password, salt, PBKDF2_ITERATIONS, KEY_LENGTH, 'sha256');
+export interface ScryptParams {
+  N: number;
+  r: number;
+  p: number;
+}
+
+/** OWASP password storage guidance for scrypt. */
+export const SCRYPT_PARAMS: ScryptParams = { N: 2 ** 17, r: 8, p: 1 };
+/** Node's scrypt defaults, used by the unversioned hashes of 2.2.0 and older. */
+const LEGACY_SCRYPT_PARAMS: ScryptParams = { N: 16384, r: 8, p: 1 };
+
+const scryptAsync = promisify(scrypt) as (
+  password: string,
+  salt: Buffer,
+  keylen: number,
+  options: ScryptOptions
+) => Promise<Buffer>;
+const pbkdf2Async = promisify(pbkdf2);
+
+/** Runs scrypt in the libuv pool, so a slow KDF does not freeze the main process. */
+export function scryptKey(password: string, salt: Buffer, length: number, params: ScryptParams): Promise<Buffer> {
+  // N=2^17, r=8 needs 128 MiB, more than Node's 32 MiB default maxmem.
+  return scryptAsync(password, salt, length, { ...params, maxmem: 256 * params.N * params.r });
+}
+
+/** Parses `scrypt$N$r$p$saltHex$rest`, the versioned form of hashes and wrapped keys. */
+function parseScryptRecord(value: string): { params: ScryptParams; salt: Buffer; rest: string } | null {
+  const parts = value.split('$');
+  if (parts.length !== 6 || parts[0] !== 'scrypt') return null;
+  const [N, r, p] = parts.slice(1, 4).map(Number);
+  if (![N, r, p].every((n) => Number.isSafeInteger(n) && n > 0)) return null;
+  return { params: { N, r, p }, salt: Buffer.from(parts[4], 'hex'), rest: parts[5] };
+}
+
+function formatScryptRecord(params: ScryptParams, salt: Buffer, rest: string): string {
+  return `scrypt$${params.N}$${params.r}$${params.p}$${salt.toString('hex')}$${rest}`;
+}
+
+/** True when a password hash or wrapped key was made with at least the current KDF parameters. */
+export function usesCurrentKdf(value: string): boolean {
+  const params = parseScryptRecord(value)?.params;
+  return !!params && params.N >= SCRYPT_PARAMS.N && params.r >= SCRYPT_PARAMS.r && params.p >= SCRYPT_PARAMS.p;
 }
 
 /**
- * Generates a random salt for PBKDF2
+ * Master key of vaults from 2.2.0 and older: PBKDF2-SHA256 of the password, 100,000 rounds.
+ * Only used to open such a vault once and wrap its key with the current KDF.
+ */
+export function deriveLegacyMasterKey(password: string, salt: Buffer): Promise<Buffer> {
+  return pbkdf2Async(password, salt, LEGACY_PBKDF2_ITERATIONS, KEY_LENGTH, 'sha256');
+}
+
+/** A new random master key. */
+export function generateMasterKey(): Buffer {
+  return randomBytes(KEY_LENGTH);
+}
+
+/** Encrypts the master key under a key derived from the password; the result carries the KDF parameters. */
+export async function wrapMasterKey(masterKey: Buffer, password: string): Promise<string> {
+  const salt = randomBytes(SALT_LENGTH);
+  const kek = await scryptKey(password, salt, KEY_LENGTH, SCRYPT_PARAMS);
+  try {
+    return formatScryptRecord(SCRYPT_PARAMS, salt, encrypt(masterKey.toString('hex'), kek));
+  } finally {
+    wipeBuffer(kek);
+  }
+}
+
+/** Opens a wrapped master key; throws on a wrong password or a damaged value. */
+export async function unwrapMasterKey(wrapped: string, password: string): Promise<Buffer> {
+  const record = parseScryptRecord(wrapped);
+  if (!record) throw new Error('Invalid wrapped master key');
+  const kek = await scryptKey(password, record.salt, KEY_LENGTH, record.params);
+  try {
+    const masterKey = Buffer.from(decrypt(record.rest, kek), 'hex');
+    if (masterKey.length !== KEY_LENGTH) throw new Error('Invalid wrapped master key');
+    return masterKey;
+  } finally {
+    wipeBuffer(kek);
+  }
+}
+
+/**
+ * Generates a random salt
  *
  * @returns Salt (32 bytes, hex-encoded)
  */
@@ -44,34 +123,36 @@ export function generateSalt(): string {
 }
 
 /**
- * Hashes a password for verification (similar to bcrypt)
- * Uses scrypt which is recommended over bcrypt for new applications
+ * Hashes a password for verification with scrypt
  *
- * @param password - Password to hash
- * @returns Hash in format: salt$hash (both hex-encoded)
+ * @returns `scrypt$N$r$p$salt$hash` (salt and hash hex-encoded)
  */
-export function hashPassword(password: string): string {
+export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16);
-  const hash = scryptSync(password, salt, 64);
-  return `${salt.toString('hex')}$${hash.toString('hex')}`;
+  const hash = await scryptKey(password, salt, 64, SCRYPT_PARAMS);
+  return formatScryptRecord(SCRYPT_PARAMS, salt, hash.toString('hex'));
+}
+
+/** Parses a versioned hash, or the unversioned `salt$hash` of 2.2.0 and older. */
+function parsePasswordHash(storedHash: string): { params: ScryptParams; salt: Buffer; hash: Buffer } | null {
+  const record = parseScryptRecord(storedHash);
+  if (record) return { params: record.params, salt: record.salt, hash: Buffer.from(record.rest, 'hex') };
+  const parts = storedHash.split('$');
+  if (parts.length !== 2) return null;
+  return { params: LEGACY_SCRYPT_PARAMS, salt: Buffer.from(parts[0], 'hex'), hash: Buffer.from(parts[1], 'hex') };
 }
 
 /**
- * Verifies a password against a hash
- *
- * @param password - Password to verify
- * @param storedHash - Hash from database (format: salt$hash)
- * @returns True if password matches
+ * Verifies a password against a hash from hashPassword (any version)
  */
-export function verifyPassword(password: string, storedHash: string): boolean {
-  const [saltHex, hashHex] = storedHash.split('$');
-  const salt = Buffer.from(saltHex, 'hex');
-  const hash = Buffer.from(hashHex, 'hex');
+export async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
+  const parsed = parsePasswordHash(storedHash);
+  if (!parsed || parsed.hash.length === 0) return false;
 
-  const derivedHash = scryptSync(password, salt, 64);
+  const derivedHash = await scryptKey(password, parsed.salt, parsed.hash.length, parsed.params);
 
   // Constant-time comparison to prevent timing attacks
-  return timingSafeEqual(hash, derivedHash);
+  return timingSafeEqual(parsed.hash, derivedHash);
 }
 
 /**
@@ -160,13 +241,8 @@ export function isValidSalt(salt: string): boolean {
  * Validates that a string is a valid password hash
  */
 export function isValidPasswordHash(hash: string): boolean {
-  const parts = hash.split('$');
-  if (parts.length !== 2) return false;
-
-  const [salt, hashPart] = parts;
-  // Salt: 16 bytes = 32 hex chars
-  // Hash: 64 bytes = 128 hex chars
-  return /^[0-9a-f]{32}$/i.test(salt) && /^[0-9a-f]{128}$/i.test(hashPart);
+  const parsed = parsePasswordHash(hash);
+  return !!parsed && parsed.salt.length === 16 && parsed.hash.length === 64;
 }
 
 // ============================================

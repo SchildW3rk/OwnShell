@@ -28,19 +28,18 @@ import { cryptoManager } from '../security/crypto';
 import { logger } from '../logger';
 import { sshSessionManager } from '../ssh/session-manager';
 import { sshWorkerManager } from '../ssh/worker-manager';
-import { initHostKeyStore, loadHostKeyCheck } from '../ssh/host-key-store';
+import { hostRouteKey, initHostKeyStore, isRouteCurrent, loadHostKeyCheck, loadHostRoute } from '../ssh/host-key-store';
 import { setupSSHDockerHandlers } from './ssh/docker';
 import { buildJumpChain } from './ssh/jump-chain';
 import { setupSSHConnectionHandlers } from './ssh/connection';
 import { setupSSHTerminalHandlers } from './ssh/terminal';
 import { setupSSHSftpHandlers } from './ssh/sftp';
-import { setupSSHTempFileHandlers } from './ssh/sftp-temp';
 import { setupSSHTunnelHandlers } from './ssh/tunnels';
 import { setupSSHGitHandlers } from './ssh/git';
 import { setupSSHProjectDiscoveryHandlers } from './ssh/project-discovery';
 import { setupSSHBroadcastHandlers } from './ssh/broadcast';
 import { setupSSHProjectCodeHandlers } from './ssh/project-code';
-import type { ActiveSSHSessionStore, GetHostById, GetKeyById, SSHSession } from './ssh/types';
+import type { ActiveSSHSessionStore, GetKeyById, SSHSession } from './ssh/types';
 
 /**
  * Feature Flag: Use Worker Threads for SSH connections (v1.21.0)
@@ -228,7 +227,7 @@ export async function getOrCreateBackgroundSession(hostId: string): Promise<stri
   const cached = backgroundConnectionCache.get(hostId);
   if (cached) {
     const sessionId = await cached; // a failed attempt fails every waiter; the creator evicts it
-    if (isSessionConnected(sessionId)) {
+    if (isSessionConnected(sessionId) && await isSessionRouteCurrent(sessionId)) {
       return sessionId;
     }
     // Only drop the entry if nobody replaced it meanwhile.
@@ -263,7 +262,7 @@ export function setupSSHHandlers(mainWindow: BrowserWindow, db: Kysely<Database>
   // Store references for module-level functions
   moduleHostQueries = hostQueries;
   moduleKeyQueries = keyQueries;
-  initHostKeyStore(hostQueries);
+  initHostKeyStore(hostQueries, db);
 
   const ctx = {
     mainWindow,
@@ -294,7 +293,6 @@ export function setupSSHHandlers(mainWindow: BrowserWindow, db: Kysely<Database>
   setupSSHConnectionHandlers(ctx);
   setupSSHTerminalHandlers(ctx);
   setupSSHSftpHandlers(ctx);
-  setupSSHTempFileHandlers(ctx);
   setupSSHTunnelHandlers(ctx);
   setupSSHDockerHandlers(ctx);
   setupSSHGitHandlers(ctx, projectQueries);
@@ -370,6 +368,12 @@ export function findSessionByHostId(hostId: string): string | null {
   return null;
 }
 
+/** True while the session's host is still stored with the route it was opened over (isRouteCurrent). */
+export async function isSessionRouteCurrent(sessionId: string): Promise<boolean> {
+  const session = sshSessionManager.getSession(sessionId);
+  return !!session && isRouteCurrent(session.hostId, session.route);
+}
+
 /**
  * Create a background SSH session for database connections
  * This creates an SSH connection without a terminal/shell - just for tunneling
@@ -391,11 +395,9 @@ export async function createBackgroundSSHSession(hostId: string): Promise<string
     throw new SSHConnectionError('App is locked. Please unlock to connect.');
   }
 
-  // Get host from database
-  const host = await moduleHostQueries.getById(hostId);
-  if (!host) {
-    throw new SSHConnectionError(`Host not found: ${hostId}`);
-  }
+  // One snapshot of the host and its jump hosts: the connection and every host key check use it.
+  const route = await loadHostRoute(hostId);
+  const host = route[0];
 
   // Decrypt credentials
   let password: string | undefined;
@@ -425,22 +427,6 @@ export async function createBackgroundSSHSession(hostId: string): Promise<string
   // Build jump host chain if needed
   let jumpChain: JumpHostConfig[] = [];
   if (host.jump_host_id) {
-    const getHostById: GetHostById = async (id: string) => {
-      const h = await moduleHostQueries!.getById(id);
-      if (!h) return null;
-      return {
-        id: h.id,
-        label: h.label,
-        hostname: h.hostname,
-        port: h.port,
-        username: h.username,
-        auth_type: h.auth_type as 'password' | 'key',
-        password_encrypted: h.password_encrypted,
-        key_id: h.key_id,
-        jump_host_id: h.jump_host_id,
-      };
-    };
-
     const getKeyById: GetKeyById = async (id: string) => {
       const k = await moduleKeyQueries!.getById(id);
       if (!k) return null;
@@ -450,14 +436,14 @@ export async function createBackgroundSSHSession(hostId: string): Promise<string
       };
     };
 
-    jumpChain = await buildJumpChain(host.jump_host_id, getHostById, getKeyById);
+    jumpChain = await buildJumpChain(route, getKeyById);
   }
 
   // Create SSH client
   const client = new SSH2Adapter();
 
   // Register session in SessionManager (no stream handler for background session)
-  sshSessionManager.createSession(sessionId, client, hostId, host.hostname, host.username);
+  const session = sshSessionManager.createSession(sessionId, client, hostId, host.hostname, host.username);
 
   // Connect to SSH server
   const connectionConfig = {
@@ -469,7 +455,7 @@ export async function createBackgroundSSHSession(hostId: string): Promise<string
     passphrase,
     readyTimeout: 20000,
     keepaliveInterval: 10000,
-    hostKey: await loadHostKeyCheck(hostId),
+    hostKey: loadHostKeyCheck(route),
   };
 
   try {
@@ -479,6 +465,7 @@ export async function createBackgroundSSHSession(hostId: string): Promise<string
       await client.connect(connectionConfig);
     }
 
+    session.route = hostRouteKey(route, [connectionConfig.hostKey, ...jumpChain.map((hop) => hop.hostKey)]);
     logger.info('Background SSH session established', {
       sessionId,
       hostId,

@@ -19,7 +19,7 @@ const cfg = (over: Partial<DumpConfig>): DumpConfig =>
 test('SSH dump targets the configured database host, not the SSH server loopback', () => {
   assert.match(buildDumpCommand(cfg({}), 5432, {}), /pg_dump -h 'db\.internal'/);
   assert.match(buildDumpCommand(cfg({ type: 'mysql' }), 3306, {}), /mysqldump --protocol=TCP -h 'db\.internal'/);
-  assert.match(buildClearCommand({ ...cfg({}), port: 5432, mode: 'truncate' }) ?? '', /psql -q -h 'db\.internal'/);
+  assert.match(buildClearCommand({ ...cfg({}), port: 5432, mode: 'truncate' }) ?? '', /psql -X -q -v ON_ERROR_STOP=1 -h 'db\.internal'/);
   // Docker mode runs inside the container and keeps its loopback.
   assert.match(buildDumpCommand(cfg({ executionMode: 'docker', dockerContainer: 'pg' }), 5432, {}), /-h '\\''127\.0\.0\.1'/);
 });
@@ -47,12 +47,12 @@ test('postgres verify uses verify-full with the CA in a temp file, no-verify onl
 
 test('mysql flags work for MySQL and MariaDB clients', () => {
   const verify = buildLocalRestoreCommand(cfg({ type: 'mysql', connectionMode: 'local', sslMode: 'require', sslCa: PEM }), '/tmp/x/ca.pem');
-  assert.deepEqual(verify.args.slice(1, 5), ['--loose-ssl-mode=VERIFY_IDENTITY', '--loose-ssl', '--loose-ssl-verify-server-cert', '--ssl-ca=/tmp/x/ca.pem']);
+  assert.deepEqual(verify.args.slice(8, 12), ['--loose-ssl-mode=VERIFY_IDENTITY', '--loose-ssl', '--loose-ssl-verify-server-cert', '--ssl-ca=/tmp/x/ca.pem']);
   const noVerify = buildDumpCommand(cfg({ type: 'mysql', sslMode: 'require-no-verify' }), 3306, {});
   assert.match(noVerify, /mysqldump --protocol=TCP '--loose-ssl-mode=REQUIRED' '--loose-ssl' '--loose-skip-ssl-verify-server-cert' -h/);
   const clear = buildClearCommand({ ...cfg({ type: 'mysql', sslMode: 'require', sslCa: PEM }), port: 3306, mode: 'drop' }) ?? '';
   assert.match(clear, /^sh -c /);
-  assert.equal((clear.match(/--ssl-ca="\$ca"/g) ?? []).length, 3);
+  assert.equal((clear.match(/--ssl-ca="\$ca"/g) ?? []).length, 2);
 });
 
 test('the CA wrapper is valid sh, writes the PEM byte for byte and removes the file', () => {
@@ -142,10 +142,10 @@ test('strictPipe fails when either side fails (gzip error, corrupt archive)', ()
 test('MySQL tools always use TCP so localhost cannot fall back to an unencrypted Unix socket', () => {
   const my = cfg({ type: 'mysql', host: 'localhost', port: 3307, connectionMode: 'local', sslMode: 'require', sslCa: PEM });
   assert.match(buildDumpCommand(my, 3307, {}), /mysqldump --protocol=TCP /);
-  assert.match(buildRestoreCommand(my, 3307, true), /mysql --protocol=TCP /);
-  assert.equal(buildLocalRestoreCommand(my, '/tmp/ca.pem').args[0], '--protocol=TCP');
+  assert.match(buildRestoreCommand(my, 3307, true), /mysql --no-defaults --protocol=TCP /);
+  assert.deepEqual(buildLocalRestoreCommand(my, '/tmp/ca.pem').args.slice(0, 2), ['--no-defaults', '--protocol=TCP']);
   const clear = buildClearCommand({ ...my, port: 3307, mode: 'drop' }) ?? '';
-  assert.equal((clear.match(/mysql --protocol=TCP /g) ?? []).length, 3);
+  assert.equal((clear.match(/MYSQL_TEST_LOGIN_FILE=\/dev\/null sh -c .*? mysql --no-defaults --protocol=TCP /g) ?? []).length, 2);
 });
 
 test('local runner logs no raw arguments (docker exec carries MYSQL_PWD=…)', () => {
@@ -232,6 +232,7 @@ test('passwords never appear in a command line: the outer shell reads them from 
     assert.equal(gzOut, env + payload.repeat(2000));
   }
   assert.throws(() => stdinSecret(cfg({ password: 'a\nb' })), /line breaks/);
-  assert.equal(stdinSecret(cfg({ type: 'mongodb', password: 'x' })), undefined);
+  // MongoDB: the secret line is the mongodump/mongorestore --config file (db-dump-client-commands.test.ts).
+  assert.equal(stdinSecret(cfg({ type: 'mongodb', password: 'x' })), 'uri: "mongodb://u:x@db.internal:5432/shop?authSource=admin"\n');
   fs.rmSync(dir, { recursive: true, force: true });
 });

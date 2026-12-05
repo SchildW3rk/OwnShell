@@ -12,7 +12,7 @@ Yes. OwnShell is free software under the [GNU General Public License v3.0](https
 
 ### Do I need an account or an internet connection?
 
-No account. OwnShell works offline; only update checks and release notes use the internet. See [Privacy & network](/privacy).
+No account. OwnShell's local features work offline; connections to your servers need the network to reach them, and otherwise only update checks and release notes use the internet. See [Privacy & network](/privacy).
 
 ### How do I update?
 
@@ -26,7 +26,7 @@ Use an encrypted [backup](/advanced/backup-restore) to move all your data once. 
 
 ### What encryption does OwnShell use?
 
-Secrets are encrypted with AES-256-GCM. The key is derived from your master password (PBKDF2-HMAC-SHA256, 100,000 iterations) and kept only in memory while OwnShell is unlocked. Details in [Install & first launch](/getting-started#how-your-data-is-protected).
+Secrets are encrypted with AES-256-GCM. That key is protected by your master password through scrypt and kept only in memory while OwnShell is unlocked. Details in [Install & first launch](/getting-started#how-your-data-is-protected).
 
 ### I forgot my master password.
 
@@ -42,7 +42,7 @@ No analytics, no usage tracking, no automatic crash or diagnostics reports. Bugs
 
 ### How does OwnShell verify SSH host keys?
 
-Built-in SSH connections trust a server's key on first use and refuse to connect if it changes later. The native terminal uses OpenSSH's `known_hosts`. See [Host key verification](/features/ssh#host-key-verification).
+On the first connection OwnShell's built-in SSH client shows the server's key fingerprint and connects only after you confirm it; later connections are refused if the key changes. The native terminal accepts only the key stored in OwnShell, or, when none is stored, relies on OpenSSH's `known_hosts` and asks for unknown servers; a shared connection (`ControlMaster`) your config already opened is reused without a new check. See [Host key verification](/features/ssh#host-key-verification).
 
 ## Connections
 
@@ -52,11 +52,11 @@ Yes, including chains of several jump hosts. See [Jump hosts](/features/ssh#jump
 
 ### Can I use ssh-agent?
 
-No. Use password authentication or import your private key into **Vault → SSH Keys**.
+Not in the built-in SSH client: use password authentication or import your private key into **Vault → SSH Keys**. The native terminal runs your own `ssh` command and uses your OpenSSH setup, including ssh-agent.
 
 ### Can I import hosts from another tool?
 
-Not yet. Hosts are created in OwnShell or restored from an OwnShell backup.
+Yes, from your OpenSSH config: Servers → import button, or `⌘K` → "Import hosts from ~/.ssh/config". See [Terminals & SSH](/features/ssh). Other tools' formats are not supported yet.
 
 ### Can I reach a database that only listens on localhost?
 

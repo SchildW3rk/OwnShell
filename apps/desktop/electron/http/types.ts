@@ -35,7 +35,7 @@ export interface HttpRequestConfig {
 export type StreamEnd = 'complete' | 'cancelled' | 'timeout';
 
 /** Why a 3xx was shown instead of followed. */
-export type RedirectNotice = 'REDIRECT_OTHER_HOST' | 'REDIRECT_LIMIT';
+export type RedirectNotice = 'REDIRECT_OTHER_HOST' | 'REDIRECT_LIMIT' | 'REDIRECT_SECRET_VARIABLES';
 
 export interface HttpResponse {
   status: number;

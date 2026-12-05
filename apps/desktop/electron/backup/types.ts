@@ -9,8 +9,9 @@ import { z } from 'zod';
 /**
  * Vault file format version
  * Increment when making breaking changes to the format
+ * 1: scrypt N=2^14 (2.2.0 and older), 2: scrypt N=2^17
  */
-export const VAULT_VERSION = 1;
+export const VAULT_VERSION = 2;
 
 /**
  * Magic bytes to identify vault files
@@ -302,6 +303,9 @@ export interface ExportResult {
   success: boolean;
   filePath?: string;
   error?: string;
+  /** Translatable error (BackupError) */
+  i18nKey?: string;
+  i18nParams?: Record<string, string | number>;
 }
 
 /**
@@ -311,6 +315,9 @@ export interface ImportResult {
   success: boolean;
   counts?: VaultCounts;
   error?: string;
+  /** Translatable error (BackupError) */
+  i18nKey?: string;
+  i18nParams?: Record<string, string | number>;
 }
 
 /**

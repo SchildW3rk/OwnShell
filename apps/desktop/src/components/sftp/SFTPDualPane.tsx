@@ -82,7 +82,7 @@ export const SFTPDualPane: React.FC<SFTPDualPaneProps> = ({ primarySessionId }) 
   );
 
   const queueLocalUpload = useCallback(
-    (file: LocalFileEntry, targetPath: string) => {
+    (file: Pick<LocalFileEntry, 'name' | 'path' | 'size' | 'type'>, targetPath: string) => {
       if (!hostId) {
         toast.error(t('dualPane.noSession', 'Keine aktive Serververbindung'));
         return;
@@ -264,7 +264,7 @@ export const SFTPDualPane: React.FC<SFTPDualPaneProps> = ({ primarySessionId }) 
               isDropTarget={!!hostId}
               onPathChange={setRemotePath}
               onFileDrop={(file, _sourcePath, targetPath) => {
-                queueLocalUpload(file as unknown as LocalFileEntry, targetPath);
+                queueLocalUpload(file, targetPath);
               }}
               onCopyToOtherPane={(file: SFTPFileEntry) => queueRemoteDownload(file.path)}
             />

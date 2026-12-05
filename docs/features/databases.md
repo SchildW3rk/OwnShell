@@ -29,12 +29,14 @@ Choose a saved SSH host and OwnShell forwards a local port on `127.0.0.1` to the
 
 Turn on **read-only** per connection to protect production data:
 
-- **SQL**: only `SELECT`, `WITH`, `SHOW`, `DESCRIBE` and `EXPLAIN` statements run, and only without write keywords. PostgreSQL and MySQL additionally run them inside a read-only transaction; SQLite files open read-only.
-- Row edits, inserts and deletes, schema changes and imports are blocked.
+- **SQL** (query editor): the database enforces it. PostgreSQL runs each query as a single statement in a read-only transaction; MySQL and MariaDB set the session and the transaction to read-only and accept one statement at a time; SQLite files open read-only. In addition, only one `SELECT`, `WITH`, `SHOW`, `DESCRIBE` or `EXPLAIN` statement runs, without write keywords or functions that write files or change server settings (such as `INTO OUTFILE`, `LOAD_FILE` or `set_config`).
+- Row edits, inserts and deletes, schema changes and imports are blocked, and the database's own command-line shell cannot be opened.
+- The strongest protection is a database user with read rights only; use one for production data.
 - **MongoDB**: document and collection writes are blocked; aggregations with `$out` or `$merge` are blocked.
 - **Redis**: all write operations are blocked.
 - Exports still work.
 
+Read-only mode protects against mistakes. The strongest protection is a database user that only has read permissions: use one for production data.
 ## Tables and queries
 
 - Browse tables in a paginated grid. Double-click a cell to edit it. Rows can be deleted when the table has a primary key.
@@ -55,17 +57,25 @@ Database dumps use the official tools:
 | Engine | Tools |
 | --- | --- |
 | PostgreSQL | `pg_dump`, `psql` |
-| MySQL | `mysqldump`, `mysql` |
+| MySQL / MariaDB | `mysqldump`, `mysql` (or `mariadb-dump`, `mariadb` where only those exist, as in MariaDB 11) |
 | MongoDB | `mongodump`, `mongorestore` |
 | Redis | `redis-cli --rdb` (export only) |
 | SQLite | built in, no tool needed |
 
-- Export to `.sql` or `.sql.gz` (schema only, data only, selected tables and `pg_dump` options).
-- Import `.sql` / `.sql.gz`, optionally after truncating or dropping existing tables.
+- Export to `.sql` or `.sql.gz` (schema only, data only, selected tables and `pg_dump` options). A PostgreSQL data-only export leaves out `--clean` and `--create` (`pg_dump` cannot combine them with `--data-only`), so it holds only rows.
+- MongoDB exports a binary archive (`mongodump --archive` of the connection's database); *Compressed* gzips it once (`--gzip`). Import such an archive with `mongorestore`; archives from older OwnShell versions that were gzipped twice import as well.
+- Exports also work on read-only connections; imports are blocked there.
+- Import `.sql` / `.sql.gz`, optionally after clearing the target first:
+  - **PostgreSQL**: *Clear all data* empties every table in all schemas of the database with one `TRUNCATE ... RESTRICT` (a partitioned table with its partitions, inheritance parents without their children, which are listed themselves). The tables are locked first, so no partition can be attached meanwhile. If a partition, at any level, belongs to an extension or a system schema, either mode fails and names it, because emptying or dropping its partitioned table would empty or drop it too. The same applies to a table that is a partition of such a table. The list of tables is fixed when the clear starts; tables created meanwhile are not touched. A foreign table (`postgres_fdw`) that is a partition is cleared with its partitioned table: *Clear all data* also empties the remote table, as PostgreSQL's `TRUNCATE` does; *Drop & recreate* removes only the local definition. *Drop & recreate* drops every table, view, materialized view, sequence and foreign table there with `RESTRICT`. System schemas and objects that belong to an extension stay; schemas, functions and types stay. Nothing outside this set is emptied or dropped: if another object depends on it, such as an extension's table with a foreign key to one of the tables, or a function or type that uses a table's row type, the clear fails, names the object, and the import does not start. Either runs in one transaction: if one object cannot be cleared (for example a missing permission), nothing is.
+  - **MySQL / MariaDB**: every table (and, when dropping, every view) of the connected database, with foreign key checks off; other databases on the server are not touched. It stops at the first error, and what was cleared before it stays cleared.
+  - **SQLite**: every table (and, when dropping, every view and trigger), in the same transaction as the import.
+  - MongoDB imports cannot clear first.
+- PostgreSQL and MySQL imports stop at the first SQL error and report it; statements before it may already have been applied. OwnShell first checks the whole file and refuses client commands (such as `\!` or `system`), `LOAD DATA`, client encodings such as SJIS, BIG5 or GBK, and PostgreSQL strings with a backslash right before a quote outside `pg_dump` output (`pg_dump` in the default COPY format or with `--inserts` imports normally; `--rows-per-insert` does not). Owner changes (`ALTER ... OWNER TO`) are skipped.
 - SQLite exports a SQL dump (like `sqlite3 .dump`). An import runs in one transaction, so a failing import leaves the database unchanged.
 - Redis exports an RDB snapshot. To restore it, stop Redis on the server and replace its `dump.rdb`; OwnShell does not import RDB files. `redis-cli` cannot check the server's host name, so a Redis export with SSL needs the mode **Require, don't verify**.
 - PostgreSQL, MySQL and Redis passwords reach the dump tools through stdin and environment variables, never through the command line, so other users on the server cannot read them with `ps`.
-- PostgreSQL, MySQL and Redis dumps use the connection's SSL mode and CA certificate. Verifying without a CA uses the system trust store with PostgreSQL 16+ tools; MySQL tools need the CA certificate to verify. In Docker mode the tools run inside the container (`docker exec`), reach the database on its loopback and keep their defaults; the port must be the one the database listens on inside the container.
+- PostgreSQL, MySQL, Redis and MongoDB dumps use the connection's SSL mode and CA certificate. Verifying without a CA uses the system trust store with PostgreSQL 16+ tools and the MongoDB Database Tools; MySQL tools need the CA certificate to verify. *Require, don't verify* turns off the certificate and host name checks (MongoDB: `--tlsInsecure`). A MongoDB connection string with `tls=false` and an SSL mode other than off make the tools refuse to start. In Docker mode the tools run inside the container (`docker exec`), reach the database on its loopback; exports and the interactive shell keep the container's client defaults, imports ignore option files; the port must be the one the database listens on inside the container.
+- MongoDB exports and imports connect like the explorer: a direct connection with a saved connection string uses it (replica set, `mongodb+srv`, options) with the connection's database; otherwise host and port, authenticating against the auth database (default `admin`). When the connection's database differs from the one in the string, the tools keep the auth database the string used: its `authSource`, else the `mongodb+srv` DNS record's, else the string's database, else `admin`. The password goes into a private temp file for the tool, never onto the command line.
 - For connections through an SSH host, the tools run **on the server** and the dump is streamed to your Mac, so they must be installed there. For direct connections they must be installed on your Mac. OwnShell tells you which tool is missing.
 
 ## Redis
@@ -80,4 +90,7 @@ Run **aggregation pipelines** on a collection: a JSON array of stages. Extended 
 
 ## External CLI
 
-For direct connections, open `psql`, `mysql`, `mongosh`, `redis-cli` or `sqlite3` in a local terminal with the connection details filled in.
+For direct connections, open `psql`, `mysql`, `mongosh`, `redis-cli` or `sqlite3` in a local terminal with the connection details filled in. `mongosh` asks for the password in the terminal: it only takes a password on its command line, where other programs on your Mac could read it.
+
+- PostgreSQL: a host that is a socket directory (such as `/var/run/postgresql`) opens `psql` over the local Unix socket. The database name is passed as a name only, so it cannot change the host or the SSL settings.
+- Redis: `redis-cli` cannot check the server's host name, so the shell for a connection with SSL needs the mode **Require, don't verify**.

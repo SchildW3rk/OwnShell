@@ -5,25 +5,31 @@
 
 import type { Database } from '@ownshell/core';
 import { shell } from 'electron';
-import type { Kysely } from 'kysely';
+import { sql, type Kysely } from 'kysely';
 import { z } from 'zod';
 import {
   hasPlainAuthSecret,
   obtainAccessToken,
+  invalidateOAuthAcquisitions,
   storedAuthConfig,
   type ResolvedOAuth,
+  type ObtainOptions,
   type TokenStore,
 } from '../../http/oauth';
-import { ApiRequestError, prepareRequest } from '../../http/prepare-request';
+import { ApiRequestError, prepareRequest, resolveAuth } from '../../http/prepare-request';
 import type { HttpRequestConfig } from '../../http/types';
 import { logger } from '../../logger';
 import { cryptoManager } from '../../security/crypto';
 import { safeHandle } from '../safe-ipc';
 import {
+  approveSavedAuthDestination,
+  confirmAuthDestination,
+  confirmSecretVariables,
   loadCollectionChain,
   loadVariableScopes,
   ownerKey,
   revealAuthSecret,
+  savedRequestOrigin,
   type AuthOwner,
 } from './request-context';
 import { executeRequestSchema, idSchema } from './schemas';
@@ -68,6 +74,15 @@ export async function encryptLegacyAuthSecrets(db: Kysely<Database>): Promise<vo
 
 export const authOwnerSchema = z.object({ type: z.enum(['request', 'collection']), id: idSchema });
 
+/** An owner's token rows: 'request:<id>' / 'collection:<id>', plus a folder's per-origin 'collection:<id>\n<origin>'. */
+const ownerRows = (key: string) => sql<boolean>`(owner_key = ${key} OR substr(owner_key, 1, ${key.length + 1}) = ${`${key}\n`})`;
+
+/** Deletes every token of an owner and stops its token requests in progress. */
+export async function clearOAuthTokens(db: Kysely<Database>, key: string): Promise<void> {
+  invalidateOAuthAcquisitions(key);
+  await db.deleteFrom('api_oauth_tokens').where(ownerRows(key)).execute();
+}
+
 export function createTokenStore(db: Kysely<Database>): TokenStore & {
   clear(ownerKey: string): Promise<void>;
 } {
@@ -87,24 +102,24 @@ export function createTokenStore(db: Kysely<Database>): TokenStore & {
         return undefined;
       }
     },
-    async save(key, token) {
-      if (!cryptoManager.isUnlocked()) return;
-      const values = {
-        fingerprint: token.fingerprint,
-        access_token_encrypted: cryptoManager.encryptData(token.accessToken),
-        refresh_token_encrypted: token.refreshToken ? cryptoManager.encryptData(token.refreshToken) : null,
-        expires_at: token.expiresAt,
-        updated_at: Date.now(),
-      };
-      await db
-        .insertInto('api_oauth_tokens')
-        .values({ owner_key: key, ...values })
-        .onConflict((oc) => oc.column('owner_key').doUpdateSet(values))
-        .execute();
+    async save(key, token, signal) {
+      await db.transaction().execute(async (trx) => {
+        if (signal?.aborted || !cryptoManager.isUnlocked()) return;
+        const values = {
+          fingerprint: token.fingerprint,
+          access_token_encrypted: cryptoManager.encryptData(token.accessToken),
+          refresh_token_encrypted: token.refreshToken ? cryptoManager.encryptData(token.refreshToken) : null,
+          expires_at: token.expiresAt,
+          updated_at: Date.now(),
+        };
+        await trx
+          .insertInto('api_oauth_tokens')
+          .values({ owner_key: key, ...values })
+          .onConflict((oc) => oc.column('owner_key').doUpdateSet(values))
+          .execute();
+      });
     },
-    async clear(key) {
-      await db.deleteFrom('api_oauth_tokens').where('owner_key', '=', key).execute();
-    },
+    clear: (key) => clearOAuthTokens(db, key),
   };
 }
 
@@ -115,12 +130,20 @@ export function createTokenStore(db: Kysely<Database>): TokenStore & {
 export function oauthTokenProvider(
   store: TokenStore,
   requestOwner: AuthOwner | null,
-  options: { force?: boolean; openUrl?: (url: string) => Promise<void>; signal?: AbortSignal } = {}
+  options: Pick<ObtainOptions, 'force' | 'openUrl' | 'signal' | 'confirmEndpoints'> = {}
 ) {
-  return async (config: ResolvedOAuth, sourceId: string | undefined): Promise<string | undefined> => {
+  return async (config: ResolvedOAuth, sourceId: string | undefined, url?: string): Promise<string | undefined> => {
     const owner = sourceId ? { type: 'collection' as const, id: sourceId } : requestOwner;
-    const key = owner ? ownerKey(owner) : undefined;
-    return obtainAccessToken(config, { store, ownerKey: key, ...options });
+    const resourceOrigin = url && savedRequestOrigin(url);
+    const key = owner && (resourceOrigin || url === undefined) ? ownerKey(owner) : undefined;
+    // A folder keeps one token per approved resource origin, so a run over two origins needs both.
+    const row = owner?.type === 'collection' && resourceOrigin ? `${key}\n${resourceOrigin}` : key;
+    const rowStore: TokenStore = {
+      // A token cached once per folder (older versions) still serves the origin its fingerprint was issued for.
+      get: async () => (await store.get(row!)) ?? (row === key ? undefined : store.get(key!)),
+      save: (_key, token, signal) => store.save(row!, token, signal),
+    };
+    return obtainAccessToken(config, { store: rowStore, ownerKey: key, resourceOrigin, ...options });
   };
 }
 
@@ -130,21 +153,95 @@ async function openInBrowser(url: string): Promise<void> {
   await shell.openExternal(url);
 }
 
+/** Use the saved inheriting requests' variable scopes, without acquiring auth or sending a request. */
+async function resolveFolderOAuthOrigin(db: Kysely<Database>, folderId: string): Promise<string> {
+  const requests = await db.selectFrom('api_requests')
+    .select(['url', 'collection_id', 'environment_id', 'variables', 'kind'])
+    .where('auth_type', '=', 'inherit').execute();
+  const origins = new Set<string>();
+  for (const request of requests) {
+    const parents = await loadCollectionChain(db, request.collection_id);
+    if (resolveAuth('inherit', '{}', parents).sourceId !== folderId) continue;
+    // A literal authority is already known, even if a path variable is available only at send time.
+    const literalOrigin = savedRequestOrigin(request.url);
+    const literalUrl = literalOrigin && URL.parse(request.url);
+    const protocol = request.kind === 'websocket' ? /^wss?:$/ : /^https?:$/;
+    if (literalUrl && literalUrl.origin === literalOrigin && protocol.test(literalUrl.protocol) &&
+        !literalUrl.username && !literalUrl.password) {
+      origins.add(literalOrigin);
+      continue;
+    }
+    const { scopes, locked } = await loadVariableScopes(db, {
+      variables: request.variables ?? undefined,
+      environmentId: request.environment_id,
+    }, parents);
+    try {
+      const { url } = await prepareRequest({
+        method: 'GET', url: request.url, params: '[]', headers: '[]', body: '', bodyType: 'none',
+        authType: 'none', authConfig: '{}',
+      }, {
+        scopes, variablesLocked: locked, webSocket: request.kind === 'websocket',
+        // URL resolution checks for secrets in the authority. Only the origin leaves this helper.
+        confirmSecretVariables: async () => {},
+        loadFile: async () => { throw new Error('Origin resolution cannot read files'); },
+      });
+      if (!url.username && !url.password) origins.add(url.origin);
+    } catch (error) {
+      if (!(error instanceof ApiRequestError)) throw error;
+    }
+  }
+  if (origins.size !== 1) {
+    throw new ApiRequestError('FOLDER_OAUTH_ORIGIN_CHOICE_REQUIRED', 'Enter a resource origin for folder OAuth');
+  }
+  return [...origins][0];
+}
+
+function explicitFolderOrigin(text: string): string {
+  const url = URL.parse(text);
+  if (!url || !/^(?:https?|wss?):\/\/[^/\\?#@\s]+\/?$/i.test(text) ||
+      url.username || url.password || url.pathname !== '/') {
+    throw new ApiRequestError('INVALID_FOLDER_OAUTH_ORIGIN', 'Enter a valid resource origin');
+  }
+  return url.origin;
+}
+
 /** "Get new token": prepares like a send (variables, inheritance) with a forced token request. */
-async function fetchNewToken(db: Kysely<Database>, store: TokenStore, config: HttpRequestConfig, owner: AuthOwner) {
-  const chain = await loadCollectionChain(db, config.collectionId);
-  const revealed = await revealAuthSecret(db, config, chain, owner);
+async function fetchNewToken(
+  db: Kysely<Database>, store: TokenStore, config: HttpRequestConfig, owner: AuthOwner, resourceOrigin?: string
+) {
+  const chain = await loadCollectionChain(db, owner.type === 'collection' ? owner.id : config.collectionId);
+  const revealed = await revealAuthSecret(db, config, chain, owner, 'token');
   const { scopes, locked } = await loadVariableScopes(db, config, chain);
+  const folderOrigin = owner.type === 'collection'
+    ? resourceOrigin ? explicitFolderOrigin(resourceOrigin) : await resolveFolderOAuthOrigin(db, owner.id)
+    : undefined;
   let obtained = false;
-  const provider = oauthTokenProvider(store, owner, { force: true, openUrl: openInBrowser });
+  const provider = oauthTokenProvider(store, owner, {
+    force: true,
+    openUrl: openInBrowser,
+    confirmEndpoints: (urls) => confirmOAuthEndpoints(db, urls),
+  });
   await prepareRequest(
-    { ...config, authConfig: revealed.authConfig },
+    { ...config, url: folderOrigin ?? config.url, authConfig: revealed.authConfig },
     {
+      webSocket: folderOrigin?.startsWith('ws'),
       scopes,
       variablesLocked: locked,
+      confirmSecretVariables: async (urls, used, direct) => {
+        await confirmSecretVariables(db, config, urls, used, direct);
+        if (!cryptoManager.isUnlocked()) throw new ApiRequestError('VAULT_LOCKED', 'Unlock OwnShell to use secret variables');
+      },
       authChain: revealed.chain,
-      oauthToken: async (resolved, sourceId) => {
-        const token = await provider(resolved, sourceId);
+      validateAuthDestination: revealed.savedRequest && ((url, headers) =>
+        approveSavedAuthDestination(db, revealed.savedRequest!, config, url, headers)),
+      oauthToken: async (resolved, sourceId, url) => {
+        if (!cryptoManager.isUnlocked()) throw new ApiRequestError('VAULT_LOCKED', 'Unlock OwnShell to obtain an OAuth token');
+        if (folderOrigin) {
+          if (sourceId) throw new ApiRequestError('OAUTH_FAILED', 'Select OAuth 2.0 on this folder', 'not_oauth');
+          await confirmAuthDestination(db, folderOrigin);
+          if (!cryptoManager.isUnlocked()) throw new ApiRequestError('VAULT_LOCKED', 'Unlock OwnShell to obtain an OAuth token');
+        }
+        const token = await provider(resolved, sourceId, folderOrigin ?? url);
         obtained = true;
         return token;
       },
@@ -158,6 +255,11 @@ async function fetchNewToken(db: Kysely<Database>, store: TokenStore, config: Ht
   if (!obtained) throw new ApiRequestError('OAUTH_FAILED', 'This request does not use OAuth 2.0', 'not_oauth');
 }
 
+export async function confirmOAuthEndpoints(db: Kysely<Database>, urls: URL[]): Promise<void> {
+  await confirmAuthDestination(db, undefined, false, undefined, urls);
+  if (!cryptoManager.isUnlocked()) throw new ApiRequestError('VAULT_LOCKED', 'Unlock OwnShell to obtain an OAuth token');
+}
+
 export function registerApiOAuthHandlers(db: Kysely<Database>): void {
   const store = createTokenStore(db);
 
@@ -165,7 +267,8 @@ export function registerApiOAuthHandlers(db: Kysely<Database>): void {
     const row = await db
       .selectFrom('api_oauth_tokens')
       .select(['expires_at', 'refresh_token_encrypted'])
-      .where('owner_key', '=', ownerKey(owner))
+      .where(ownerRows(ownerKey(owner)))
+      .orderBy('updated_at', 'desc')
       .executeTakeFirst();
     return { hasToken: !!row, expiresAt: row?.expires_at ?? null, canRefresh: !!row?.refresh_token_encrypted };
   });
@@ -177,10 +280,10 @@ export function registerApiOAuthHandlers(db: Kysely<Database>): void {
 
   safeHandle(
     'api:oauth:get-token',
-    z.object({ config: executeRequestSchema, owner: authOwnerSchema }),
-    async (_event, { config, owner }) => {
+    z.object({ config: executeRequestSchema, owner: authOwnerSchema, resourceOrigin: z.string().trim().max(2048).optional() }),
+    async (_event, { config, owner, resourceOrigin }) => {
       try {
-        await fetchNewToken(db, store, config, owner);
+        await fetchNewToken(db, store, config, owner, resourceOrigin);
         logger.info('OAuth token obtained', { owner: owner.type });
         return { ok: true as const };
       } catch (error) {

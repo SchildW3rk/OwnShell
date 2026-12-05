@@ -5,6 +5,7 @@
  */
 
 import { create } from 'zustand';
+import { queryClient } from '../lib/queryClient';
 
 const isDev = process.env.NODE_ENV === 'development';
 
@@ -112,6 +113,13 @@ export const useAuthStore = create<AuthState>((set) => ({
 
       if (result.success) {
         set({ isLocked: false, isLoading: false });
+        if (result.cleanedDbProfiles?.length) {
+          // Loaded on demand: the toast library needs a DOM when it is imported.
+          const profiles = result.cleanedDbProfiles.join(', ');
+          void Promise.all([import('react-hot-toast'), import('../i18n')]).then(([{ default: toast }, { i18n }]) =>
+            toast(i18n.t('db.connectionUriSecretsRemoved', { profiles }), { duration: 15000 })
+          );
+        }
         return true;
       } else {
         set({
@@ -133,6 +141,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   lock: async () => {
     try {
       await window.electronAPI.crypto.lock();
+      queryClient.clear();
       set({ isLocked: true });
     } catch (error) {
       console.error('Failed to lock:', error);
@@ -173,5 +182,6 @@ window.electronAPI.crypto.onAutoLocked((reason) => {
   if (isDev) console.log('Auto-locked:', reason);
   const { isSetup } = useAuthStore.getState();
   if (!isSetup) return;
+  queryClient.clear();
   useAuthStore.setState({ isLocked: true });
 });

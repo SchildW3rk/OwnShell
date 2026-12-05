@@ -84,18 +84,7 @@ export const SFTPStandaloneBrowser: React.FC<SFTPStandaloneBrowserProps> = ({
       setIsConnecting(true);
       setConnectionError(null);
       try {
-        const connId = await connectMutation.mutateAsync({
-          hostId: host.id,
-          hostname: host.hostname,
-          port: host.port,
-          username: host.username,
-          authType: host.auth_type,
-          passwordEncrypted: host.password_encrypted || undefined,
-          privateKeyEncrypted: undefined, // TODO: Handle key auth
-          passphraseEncrypted: undefined,
-          jumpHostId: host.jump_host_id,
-          hostLabel: host.label,
-        });
+        const connId = await connectMutation.mutateAsync({ hostId: host.id });
         setConnectionId(connId);
         connectionIdRef.current = connId;
       } catch (err) {
@@ -222,26 +211,20 @@ export const SFTPStandaloneBrowser: React.FC<SFTPStandaloneBrowserProps> = ({
                 variant="primary"
                 size="sm"
                 onClick={() => {
-                  selectedLocalFiles.forEach((filePath) => {
-                    const fileName = filePath.split('/').pop() || 'file';
-                    const remoteFilePath = remotePath.endsWith('/')
-                      ? `${remotePath}${fileName}`
-                      : `${remotePath}/${fileName}`;
-                    addTransfer.addSingle.mutate({
-                      hostId: host.id,
-                      type: 'upload',
-                      localPath: filePath,
-                      remotePath: remoteFilePath,
-                    });
+                  const items = [...selectedLocalFiles].map((localFilePath) => ({
+                    hostId: host.id,
+                    type: 'upload' as const,
+                    localPath: localFilePath,
+                    remotePath: `${remotePath.replace(/\/$/, '')}/${localFilePath.split('/').pop()}`,
+                  }));
+                  addTransfer.addBulk.mutate(items, {
+                    onSuccess: () => {
+                      toast.success(t('transfers.bulkQueued', { count: items.length }));
+                      setSelectedLocalFiles(new Set());
+                      onOpenTransferPanel?.();
+                    },
+                    onError: (error) => toast.error(`${t('transfers.queueFailed')}: ${error.message}`),
                   });
-                  toast.success(
-                    t(
-                      'transfers.bulkQueued',
-                      `${selectedLocalFiles.size} file(s) queued for upload`
-                    )
-                  );
-                  setSelectedLocalFiles(new Set());
-                  onOpenTransferPanel?.();
                 }}
                 className="no-drag"
               >
@@ -255,26 +238,20 @@ export const SFTPStandaloneBrowser: React.FC<SFTPStandaloneBrowserProps> = ({
                   variant="primary"
                   size="sm"
                   onClick={() => {
-                    selectedRemoteFiles.forEach((filePath) => {
-                      const fileName = filePath.split('/').pop() || 'file';
-                      const localFilePath = localPath.endsWith('/')
-                        ? `${localPath}${fileName}`
-                        : `${localPath}/${fileName}`;
-                      addTransfer.addSingle.mutate({
-                        hostId: host.id,
-                        type: 'download',
-                        localPath: localFilePath,
-                        remotePath: filePath,
-                      });
+                    const items = [...selectedRemoteFiles].map((remoteFilePath) => ({
+                      hostId: host.id,
+                      type: 'download' as const,
+                      localPath: `${localPath.replace(/\/$/, '')}/${remoteFilePath.split('/').pop()}`,
+                      remotePath: remoteFilePath,
+                    }));
+                    addTransfer.addBulk.mutate(items, {
+                      onSuccess: () => {
+                        toast.success(t('transfers.bulkQueued', { count: items.length }));
+                        setSelectedRemoteFiles(new Set());
+                        onOpenTransferPanel?.();
+                      },
+                      onError: (error) => toast.error(`${t('transfers.queueFailed')}: ${error.message}`),
                     });
-                    toast.success(
-                      t(
-                        'transfers.bulkQueued',
-                        `${selectedRemoteFiles.size} file(s) queued for download`
-                      )
-                    );
-                    setSelectedRemoteFiles(new Set());
-                    onOpenTransferPanel?.();
                   }}
                   className="no-drag"
                 >

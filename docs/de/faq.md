@@ -12,7 +12,7 @@ Ja. OwnShell ist freie Software unter der [GNU General Public License v3.0](http
 
 ### Brauche ich ein Konto oder eine Internetverbindung?
 
-Kein Konto. OwnShell funktioniert offline; nur Update-Prüfungen und Release Notes nutzen das Internet. Siehe [Datenschutz & Netzwerk](/de/privacy).
+Kein Konto. Die lokalen Funktionen von OwnShell arbeiten offline; Verbindungen zu deinen Servern brauchen das Netz, um sie zu erreichen, sonst nutzen nur Update-Prüfungen und Release Notes das Internet. Siehe [Datenschutz & Netzwerk](/de/privacy).
 
 ### Wie aktualisiere ich?
 
@@ -26,7 +26,7 @@ Für einen einmaligen Umzug aller Daten nutzt du ein verschlüsseltes [Backup](/
 
 ### Welche Verschlüsselung nutzt OwnShell?
 
-Secrets werden mit AES-256-GCM verschlüsselt. Der Schlüssel wird aus deinem Master-Passwort abgeleitet (PBKDF2-HMAC-SHA256, 100.000 Iterationen) und nur im Arbeitsspeicher gehalten, solange OwnShell entsperrt ist. Details unter [Installation & erster Start](/de/getting-started#so-sind-deine-daten-geschutzt).
+Secrets werden mit AES-256-GCM verschlüsselt. Dieser Schlüssel ist über scrypt mit deinem Master-Passwort geschützt und wird nur im Arbeitsspeicher gehalten, solange OwnShell entsperrt ist. Details unter [Installation & erster Start](/de/getting-started#so-sind-deine-daten-geschutzt).
 
 ### Ich habe mein Master-Passwort vergessen.
 
@@ -42,7 +42,7 @@ Keine Analytics, kein Nutzungs-Tracking, keine automatischen Crash- oder Diagnos
 
 ### Wie prüft OwnShell SSH-Host-Keys?
 
-Integrierte SSH-Verbindungen vertrauen dem Schlüssel eines Servers bei der ersten Nutzung und verweigern die Verbindung, wenn er sich später ändert. Das native Terminal nutzt die `known_hosts` von OpenSSH. Siehe [Host-Key-Prüfung](/de/features/ssh#host-key-prufung).
+Bei der ersten Verbindung zeigt der eingebaute SSH-Client von OwnShell den Fingerprint des Server-Schlüssels und verbindet erst nach deiner Bestätigung; spätere Verbindungen werden verweigert, wenn sich der Schlüssel ändert. Das native Terminal akzeptiert nur den in OwnShell gespeicherten Schlüssel oder verlässt sich, wenn keiner gespeichert ist, auf die `known_hosts` von OpenSSH und fragt bei unbekannten Servern; eine geteilte Verbindung (`ControlMaster`), die deine Konfiguration schon geöffnet hat, wird ohne neue Prüfung genutzt. Siehe [Host-Key-Prüfung](/de/features/ssh#host-key-prufung).
 
 ## Verbindungen
 
@@ -52,11 +52,11 @@ Ja, auch Ketten aus mehreren Jump-Hosts. Siehe [Jump-Hosts](/de/features/ssh#jum
 
 ### Kann ich ssh-agent nutzen?
 
-Nein. Nutze Passwort-Authentifizierung oder importiere deinen privaten Schlüssel unter **Tresor → SSH-Schlüssel**.
+Nicht im eingebauten SSH-Client: Nutze Passwort-Authentifizierung oder importiere deinen privaten Schlüssel unter **Tresor → SSH-Schlüssel**. Das native Terminal startet deinen eigenen `ssh`-Befehl und nutzt dein OpenSSH-Setup, auch ssh-agent.
 
 ### Kann ich Hosts aus einem anderen Tool importieren?
 
-Noch nicht. Hosts werden in OwnShell angelegt oder aus einem OwnShell-Backup wiederhergestellt.
+Ja, aus deiner OpenSSH-Konfiguration: Server → Import-Knopf oder `⌘K` → „Hosts aus ~/.ssh/config importieren“. Siehe [Terminals & SSH](/de/features/ssh). Formate anderer Tools werden noch nicht unterstützt.
 
 ### Kann ich eine Datenbank erreichen, die nur auf localhost lauscht?
 

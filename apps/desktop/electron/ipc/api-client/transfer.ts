@@ -8,7 +8,7 @@ import type { Database } from '@ownshell/core';
 import { BrowserWindow, dialog, type IpcMainInvokeEvent, type OpenDialogOptions, type SaveDialogOptions } from 'electron';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import type { Kysely } from 'kysely';
-import { insertImportTree, MAX_IMPORT_BYTES } from '../../http/api-import';
+import { insertImportTree, MAX_IMPORT_BYTES, type ImportFolder } from '../../http/api-import';
 import {
   buildOwnShellApiDocument,
   OWNSHELL_API_EXTENSION,
@@ -19,6 +19,7 @@ import { ImportError, parsePostmanFile } from '../../http/postman-import';
 import { logger } from '../../logger';
 import { cryptoManager } from '../../security/crypto';
 import { safeHandle } from '../safe-ipc';
+import { confirmAuthDestination, usesAuthVariables } from './request-context';
 import { idSchema, noPayloadSchema } from './schemas';
 
 function encrypt(value: string): string {
@@ -45,6 +46,17 @@ function importErrorResult(error: unknown) {
   throw error;
 }
 
+function importUsesAuthVariables(folder: ImportFolder): boolean {
+  return usesAuthVariables(folder.auth_type, folder.auth_config) ||
+    folder.requests.some((request) => usesAuthVariables(request.auth_type, request.auth_config)) ||
+    folder.folders.some(importUsesAuthVariables);
+}
+
+async function importTree(db: Kysely<Database>, tree: ImportFolder) {
+  if (importUsesAuthVariables(tree)) await confirmAuthDestination(db, undefined, true);
+  return insertImportTree(db, tree, encrypt);
+}
+
 export function registerApiTransferHandlers(db: Kysely<Database>): void {
   safeHandle('api:history:list', noPayloadSchema, () =>
     db.selectFrom('api_request_history').selectAll().orderBy('created_at', 'desc').orderBy('id', 'desc').execute()
@@ -60,7 +72,7 @@ export function registerApiTransferHandlers(db: Kysely<Database>): void {
     try {
       const parsed = parsePostmanFile(await readImportFile(filePath));
       if (parsed.kind === 'environment') return parsed;
-      const counts = await insertImportTree(db, parsed.tree, encrypt);
+      const counts = await importTree(db, parsed.tree);
       logger.info('Postman collection imported', { folders: counts.folders, requests: counts.requests });
       return { kind: 'collection' as const, ...counts, warnings: parsed.warnings };
     } catch (error) {
@@ -72,7 +84,7 @@ export function registerApiTransferHandlers(db: Kysely<Database>): void {
     const filePath = await pickFile(event, [{ name: 'OwnShell API', extensions: ['json'] }]);
     if (!filePath) return null;
     try {
-      const counts = await insertImportTree(db, parseOwnShellApiFile(await readImportFile(filePath)), encrypt);
+      const counts = await importTree(db, parseOwnShellApiFile(await readImportFile(filePath)));
       logger.info('OwnShell API file imported', { folders: counts.folders, requests: counts.requests });
       return { kind: 'collection' as const, ...counts, warnings: {} };
     } catch (error) {

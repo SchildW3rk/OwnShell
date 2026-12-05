@@ -10,6 +10,7 @@ import type { ProgressCallback } from './types';
 export interface SqliteHandle {
   exec(sql: string): unknown;
   prepare(sql: string): {
+    run(...params: unknown[]): unknown;
     all(...params: unknown[]): unknown[];
     iterate(...params: unknown[]): Iterable<unknown>;
     safeIntegers?(on?: boolean): unknown;
@@ -117,6 +118,12 @@ export function* sqliteDumpLines(
   yield 'COMMIT;\n';
 }
 
+/**
+ * Trims only what SQLite itself skips as whitespace: String#trim() also drops U+00A0, which SQLite
+ * reads as part of a word. A BOM is whitespace where a token starts (always true at the start).
+ */
+const trimSql = (text: string) => text.replace(/^[ \t\n\f\r\uFEFF]+|[ \t\n\f\r]+$/g, '');
+
 export interface SqlStatement {
   text: string;
   /** Leading bare keywords, upper-cased (at most four). */
@@ -167,13 +174,17 @@ export function splitSqliteStatements(sql: string): SqlStatement[] {
       i = j;
       hasToken = true;
       lastWord = '';
+    } else if (c === '\uFEFF') {
+      // SQLite's tokenizer reads a UTF-8 BOM where a token starts as whitespace (inside a word it
+      // is part of the word, which the word branch below already covers).
+      i++;
     } else if (c === ';') {
       if (inTrigger() && lastWord !== 'END') {
         i++;
         lastWord = '';
         continue;
       }
-      if (hasToken) statements.push({ text: sql.slice(start, i + 1).trim(), words });
+      if (hasToken) statements.push({ text: trimSql(sql.slice(start, i + 1)), words });
       i++;
       start = i;
       words = [];
@@ -194,7 +205,7 @@ export function splitSqliteStatements(sql: string): SqlStatement[] {
       i++;
     }
   }
-  if (hasToken) statements.push({ text: sql.slice(start).trim(), words });
+  if (hasToken) statements.push({ text: trimSql(sql.slice(start)), words });
   return statements;
 }
 
@@ -210,6 +221,8 @@ const FORBIDDEN_STATEMENTS = new Set([
   'DETACH',
   'VACUUM',
   'PRAGMA',
+  // EXPLAIN PRAGMA ... still applies flag pragmas: SQLite sets them while preparing.
+  'EXPLAIN',
 ]);
 
 const DUMP_BEGIN = /^BEGIN(\s+(DEFERRED|IMMEDIATE|EXCLUSIVE))?(\s+TRANSACTION)?\s*;?$/i;
@@ -234,6 +247,14 @@ export function applySqliteScript(
     statements.pop();
   }
   const forbidden = statements.find((statement) => FORBIDDEN_STATEMENTS.has(statement.words[0]));
+  // sqlite3's .dump writes virtual tables (FTS, R*Tree) as rows of sqlite_schema under this pragma.
+  if (forbidden && statements.some(({ words }) => words[0] === 'PRAGMA' && words.includes('WRITABLE_SCHEMA'))) {
+    throw new SqlImportError(
+      'Import rejected: PRAGMA writable_schema (sqlite3 .dump of FTS or other virtual tables) is not allowed in a SQL import',
+      'db.importSqliteWritableSchema',
+      {}
+    );
+  }
   if (forbidden) {
     throw new SqlImportError(
       `Import rejected: ${forbidden.words[0]} statements are not allowed in a SQL import`,
@@ -261,7 +282,9 @@ export function applySqliteScript(
         }
       }
     }
-    for (const statement of statements) db.exec(statement.text);
+    // One prepare per checked statement: better-sqlite3 refuses SQL text that holds more than one
+    // statement, so SQLite itself confirms the boundaries the keyword check used.
+    for (const statement of statements) db.prepare(statement.text).run();
     db.exec('COMMIT;');
   } catch (error) {
     try {

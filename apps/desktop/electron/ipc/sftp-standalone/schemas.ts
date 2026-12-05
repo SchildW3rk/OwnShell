@@ -4,18 +4,7 @@ export { noPayloadSchema };
 
 export const sftpPathSchema = z.string().min(1).max(4096);
 
-export const sftpConnectSchema = z.object({
-  hostId: idSchema,
-  hostname: z.string().min(1).max(255),
-  port: z.number().finite().int().positive().max(65535),
-  username: z.string().min(1).max(255),
-  authType: z.enum(['password', 'key']),
-  passwordEncrypted: z.string().min(1).optional(),
-  privateKeyEncrypted: z.string().min(1).optional(),
-  passphraseEncrypted: z.string().min(1).optional(),
-  jumpHostId: idSchema.nullable().optional(),
-  hostLabel: z.string().min(1).max(255).optional(),
-});
+export const sftpConnectSchema = z.object({ hostId: idSchema });
 
 export const connectionIdSchema = z.object({ connectionId: idSchema });
 export const transferIdSchema = z.object({ transferId: idSchema });
@@ -76,6 +65,8 @@ export const setParallelSchema = z.object({
   max: z.number().finite().int().positive().max(16),
 });
 
+export const droppedFilesSchema = z.array(sftpPathSchema).min(1).max(500);
+
 export const saveDialogSchema = z.object({
   defaultPath: z.string().max(4096).optional(),
   title: z.string().max(255).optional(),
@@ -85,6 +76,7 @@ export const openDialogSchema = z.object({
   title: z.string().max(255).optional(),
   multiple: z.boolean().optional(),
   directories: z.boolean().optional(),
+  transferFolder: z.boolean().optional(),
 });
 
 export const localDirectorySchema = z.object({

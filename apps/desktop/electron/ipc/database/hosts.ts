@@ -1,4 +1,8 @@
-import { HostQueries, HostUpdate, NewHost } from '@ownshell/core';
+import { HostQueries, HostUpdate, NewHost, SettingsQueries, type Database } from '@ownshell/core';
+import { BrowserWindow } from 'electron';
+import type { Kysely } from 'kysely';
+import { confirmHostKeyReset } from '../../ssh/host-key-prompt';
+import { hostKeyResetSetting } from '../../ssh/host-key-store';
 import { v4 as uuidv4 } from 'uuid';
 import { logger } from '../../logger';
 import { cryptoManager } from '../../security/crypto';
@@ -11,22 +15,17 @@ import {
   noPayloadSchema,
 } from './schemas';
 
-export function registerHostHandlers(hostQueries: HostQueries): void {
+function publicHost<T extends Pick<NewHost, 'password_encrypted'>>(host: T) {
+  return { ...host, password_encrypted: null, hasPassword: !!host.password_encrypted };
+}
+
+export function registerHostHandlers(hostQueries: HostQueries, db: Kysely<Database>): void {
   safeHandle('db:hosts:get-all', noPayloadSchema, async () => {
     try {
       logger.debug('IPC: db:hosts:get-all');
       const hosts = await hostQueries.getAll();
 
-      if (cryptoManager.isUnlocked()) {
-        return hosts.map((host) => ({
-          ...host,
-          password_decrypted: host.password_encrypted
-            ? cryptoManager.decryptData(host.password_encrypted)
-            : null,
-        }));
-      }
-
-      return hosts;
+      return hosts.map(publicHost);
     } catch (error) {
       logger.error('Failed to get all hosts', error);
       throw error;
@@ -38,16 +37,7 @@ export function registerHostHandlers(hostQueries: HostQueries): void {
       logger.debug('IPC: db:hosts:get-by-id', { id });
       const host = await hostQueries.getById(id);
 
-      if (!host) return null;
-
-      if (cryptoManager.isUnlocked() && host.password_encrypted) {
-        return {
-          ...host,
-          password_decrypted: cryptoManager.decryptData(host.password_encrypted),
-        };
-      }
-
-      return host;
+      return host ? publicHost(host) : null;
     } catch (error) {
       logger.error('Failed to get host by id', error, { id });
       throw error;
@@ -97,7 +87,7 @@ export function registerHostHandlers(hostQueries: HostQueries): void {
       await hostQueries.create(newHost);
 
       logger.info('Host created successfully', { id: newHost.id, label: newHost.label });
-      return newHost;
+      return publicHost(newHost);
     } catch (error) {
       logger.error('Failed to create host', error);
       throw error;
@@ -118,7 +108,11 @@ export function registerHostHandlers(hostQueries: HostQueries): void {
         updated_at: Date.now(),
       };
 
-      if (updateData.password_encrypted) {
+      const existing = await hostQueries.getById(id);
+      const usesKey = (update.auth_type ?? existing?.auth_type) === 'key';
+      if (usesKey) {
+        update.password_encrypted = null;
+      } else if (updateData.password_encrypted) {
         update.password_encrypted = updateData.password_encrypted;
         logger.debug('Using pre-encrypted password from frontend for update');
       } else if (password) {
@@ -126,16 +120,15 @@ export function registerHostHandlers(hostQueries: HostQueries): void {
         logger.debug('Encrypted plaintext password for update');
       }
 
-      // A different server address means a different host key: forget the stored one.
-      const existing = await hostQueries.getById(id);
-      if (
-        existing &&
-        ((update.hostname ?? existing.hostname) !== existing.hostname ||
-          (update.port ?? existing.port) !== existing.port)
-      ) {
-        update.host_key_fingerprint = null;
+      if (existing?.password_encrypted && !usesKey && !update.password_encrypted &&
+          ((update.hostname ?? existing.hostname) !== existing.hostname ||
+           (update.port ?? existing.port) !== existing.port ||
+           (update.username ?? existing.username) !== existing.username ||
+           (update.jump_host_id !== undefined && update.jump_host_id !== existing.jump_host_id))) {
+        throw new Error('Provide a new SSH password when changing the connection target');
       }
 
+      // A different server address clears the stored host key in this same update statement.
       await hostQueries.update(id, update);
 
       logger.info('Host updated successfully', { id });
@@ -158,10 +151,34 @@ export function registerHostHandlers(hostQueries: HostQueries): void {
     }
   });
 
-  safeHandle('db:hosts:reset-host-key', idSchema, async (_event, id) => {
-    logger.info('IPC: db:hosts:reset-host-key', { id });
-    await hostQueries.update(id, { host_key_fingerprint: null, updated_at: Date.now() });
-    return { success: true };
+  safeHandle('db:hosts:reset-host-key', idSchema, async (event, id) => {
+    if (!cryptoManager.isUnlocked()) return { success: false };
+    const host = await hostQueries.getById(id);
+    if (!host?.host_key_fingerprint) return { success: false };
+    const settings = new SettingsQueries(db);
+    const key = hostKeyResetSetting(id);
+    const marker = await settings.get(key);
+    const confirmed = await confirmHostKeyReset({
+      label: host.label,
+      address: `${host.hostname}:${host.port}`,
+      fingerprint: host.host_key_fingerprint,
+    }, settings, BrowserWindow.fromWebContents(event.sender));
+    if (!confirmed || !cryptoManager.isUnlocked()) return { success: false };
+
+    return db.transaction().execute(async (trx) => {
+      const currentSettings = new SettingsQueries(trx);
+      if (await currentSettings.get(key) !== marker || !cryptoManager.isUnlocked()) return { success: false };
+      const updated_at = Date.now();
+      const result = await trx.updateTable('hosts').set({ host_key_fingerprint: null, updated_at })
+        .where('id', '=', id)
+        .where('hostname', '=', host.hostname)
+        .where('port', '=', host.port)
+        .where('host_key_fingerprint', '=', host.host_key_fingerprint!)
+        .executeTakeFirst();
+      if (result.numUpdatedRows !== 1n) return { success: false };
+      await currentSettings.set({ key, value: uuidv4(), updated_at });
+      return { success: true };
+    });
   });
 
   safeHandle('db:hosts:validate-jump-chain', jumpChainSchema, async (_event, params) => {

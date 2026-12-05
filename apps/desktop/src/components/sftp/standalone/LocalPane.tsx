@@ -1,7 +1,8 @@
 import React, { useState, useCallback, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronRight, ChevronLeft, Home, RefreshCw, Loader2, AlertCircle, HardDrive, Folder } from 'lucide-react';
+import { ChevronRight, ChevronLeft, Home, RefreshCw, Loader2, AlertCircle, HardDrive, Folder, FolderOpen } from 'lucide-react';
 import { AppCheckbox, Button, cn, formatBytes } from '@ownshell/ui';
+import toast from 'react-hot-toast';
 import { getLocalFileIcon, LocalFileEntry } from './utils';
 
 /**
@@ -68,6 +69,16 @@ export const LocalPane: React.FC<{
   useEffect(() => {
     loadDirectory(currentPath);
   }, [currentPath, refreshToken, loadDirectory]);
+
+  const chooseTransferFolder = async () => {
+    try {
+      const result = await window.electronAPI.sftpStandalone.showOpenDialog({ transferFolder: true });
+      if (!result.success) throw new Error(result.error?.message);
+      if (!result.canceled && result.filePaths?.[0]) onPathChange(result.filePaths[0]);
+    } catch {
+      toast.error(t('transfers.chooseLocalFolderFailed'));
+    }
+  };
 
   const navigateUp = useCallback(() => {
     const parts = currentPath.split('/').filter(Boolean);
@@ -202,6 +213,13 @@ export const LocalPane: React.FC<{
           disabled={isLoading}
         >
           <RefreshCw className={cn('w-4 h-4', isLoading && 'animate-spin')} />
+        </Button>
+      </div>
+
+      <div className="shrink-0 border-b border-border px-2 py-1">
+        <Button variant="ghost" size="sm" onClick={chooseTransferFolder} className="no-drag">
+          <FolderOpen className="mr-1 h-4 w-4" />
+          {t('transfers.chooseLocalFolder')}
         </Button>
       </div>
 

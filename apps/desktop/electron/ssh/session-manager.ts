@@ -36,6 +36,8 @@ export interface ManagedSSHSession {
   hostId: string;
   hostname: string;
   username: string;
+  /** hostRouteKey of the route (target and jump hops) this session was opened over. */
+  route?: string;
 
   // Worker Thread fields (v1.21.0)
   isWorkerSession: boolean;

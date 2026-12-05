@@ -19,6 +19,7 @@ import path from 'path';
 import fs from 'fs';
 import { logger } from '../logger';
 import { runIncrementalMigrations } from './incremental-migrations';
+import { restrictDatabaseFiles } from './file-permissions';
 
 // Store sqlite instance for migrations
 let sqliteInstance: Database.Database | null = null;
@@ -36,8 +37,22 @@ export async function initDatabase(): Promise<Kysely<DatabaseSchema>> {
 
   // Ensure userData directory exists
   if (!fs.existsSync(userDataPath)) {
-    fs.mkdirSync(userDataPath, { recursive: true });
+    fs.mkdirSync(userDataPath, { recursive: true, mode: 0o700 });
     logger.info('Created userData directory', { path: userDataPath });
+  }
+  // Fail open on purpose: refusing to start would lock users out of their own data on volumes
+  // that ignore POSIX modes, while the secrets in the file stay encrypted with the master key.
+  let exposed: string[];
+  try {
+    exposed = restrictDatabaseFiles(userDataPath, dbPath);
+  } catch (error) {
+    exposed = [`${userDataPath} (${error instanceof Error ? error.message : String(error)})`];
+  }
+  if (exposed.length > 0) {
+    logger.error(
+      'Vault database files are open to other local users and could not be restricted to the owner; continuing',
+      { exposed }
+    );
   }
 
   // Create native SQLite database
@@ -50,6 +65,10 @@ export async function initDatabase(): Promise<Kysely<DatabaseSchema>> {
 
   // Enable WAL mode for better concurrency
   sqlite.pragma('journal_mode = WAL');
+
+  // Overwrite deleted content, so replaced secrets (e.g. the legacy master key salt, plaintext
+  // auth secrets encrypted after an upgrade) do not linger in free pages of the file.
+  sqlite.pragma('secure_delete = ON');
 
   // Foreign keys enforcement
   sqlite.pragma('foreign_keys = ON');

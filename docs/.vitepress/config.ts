@@ -31,6 +31,7 @@ function sidebar(prefix: string, t: Record<string, string>): DefaultTheme.Sideba
       text: t.more,
       items: [
         { text: t.backup, link: `${prefix}/advanced/backup-restore` },
+        { text: t.security, link: `${prefix}/advanced/security` },
         { text: t.shortcuts, link: `${prefix}/advanced/keyboard-shortcuts` },
         { text: 'FAQ', link: `${prefix}/faq` },
       ],
@@ -55,6 +56,7 @@ const en = {
   quickAccess: 'Command palette & quick access',
   more: 'Reference',
   backup: 'Backup & restore',
+  security: 'Security',
   shortcuts: 'Keyboard shortcuts',
 };
 
@@ -75,6 +77,7 @@ const de = {
   quickAccess: 'Befehlspalette & Schnellzugriff',
   more: 'Referenz',
   backup: 'Backup & Wiederherstellung',
+  security: 'Sicherheit',
   shortcuts: 'Tastenkürzel',
 };
 

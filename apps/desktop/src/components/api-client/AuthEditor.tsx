@@ -423,6 +423,7 @@ const OAuth2Editor: React.FC<{
   const grantType = config.grantType ?? 'client_credentials';
   const [status, setStatus] = useState<{ hasToken: boolean; expiresAt: number | null } | null>(null);
   const [pending, setPending] = useState(false);
+  const [resourceOrigin, setResourceOrigin] = useState('');
   const ownerType = owner?.type;
   const ownerId = owner?.id;
 
@@ -438,7 +439,7 @@ const OAuth2Editor: React.FC<{
     if (!owner || !buildConfig) return;
     setPending(true);
     try {
-      const result = await window.electronAPI.apiClient.oauth.getToken(buildConfig(), owner);
+      const result = await window.electronAPI.apiClient.oauth.getToken(buildConfig(), owner, resourceOrigin.trim() || undefined);
       if (result.ok) toast.success(t('api.auth.oauth2.tokenReceived'));
       else toast.error(sendErrorMessage(result, t));
     } catch (error) {
@@ -499,6 +500,24 @@ const OAuth2Editor: React.FC<{
 
       {grantType === 'authorization_code' && field('auth-oauth2-auth-url', 'authUrl', 'https://')}
       {field('auth-oauth2-token-url', 'tokenUrl', 'https://')}
+      {ownerType === 'collection' && (
+        <div>
+          <label htmlFor="folder-oauth-origin" className="block text-xs text-muted-foreground mb-1">
+            {t('api.auth.oauth2.resourceOrigin')}
+          </label>
+          <input
+            id="folder-oauth-origin"
+            className={inputClass}
+            value={resourceOrigin}
+            onChange={(event) => setResourceOrigin(event.target.value)}
+            aria-describedby="folder-oauth-origin-help"
+            placeholder="https://api.example.com"
+          />
+          <p id="folder-oauth-origin-help" className="mt-1 text-xs text-muted-foreground">
+            {t('api.auth.oauth2.resourceOriginHelp')}
+          </p>
+        </div>
+      )}
       {field('auth-oauth2-client-id', 'clientId')}
 
       <StoredSecretInput

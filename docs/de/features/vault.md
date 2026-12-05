@@ -43,6 +43,6 @@ OwnShell injiziert keine Umgebungsvariablen in Terminal-Sitzungen.
 
 ## Verschlüsselung
 
-Vault-Secrets werden mit AES-256-GCM verschlüsselt, mit einem Schlüssel, der aus deinem Master-Passwort abgeleitet wird (siehe [Installation & erster Start](/de/getting-started#so-sind-deine-daten-geschutzt)). Der Vault wird zusammen mit der App gesperrt.
+Vault-Secrets werden mit AES-256-GCM verschlüsselt. Der Datenschlüssel ist zufällig und durch einen Schlüssel geschützt, den scrypt aus deinem Master-Passwort ableitet; aus 2.2.0 oder älter umgestellte Vaults behalten ihren bisherigen Datenschlüssel unter dem neuen Schutz (siehe [Installation & erster Start](/de/getting-started#so-sind-deine-daten-geschutzt)). Der Vault wird zusammen mit der App gesperrt.
 
 ::::

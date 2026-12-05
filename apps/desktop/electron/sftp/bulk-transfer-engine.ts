@@ -5,13 +5,19 @@
  * transfer execution, and shared event types live in focused modules.
  */
 
+import { randomUUID } from 'node:crypto';
 import type { BrowserWindow } from 'electron';
 import type { Kysely } from 'kysely';
 import type { Database, TransferQueueTable, TransferStatus, TransferType } from '@ownshell/core';
+import { SettingsQueries } from '@ownshell/core';
+import { transfers as de } from '../../src/i18n/locales/de/common.json';
+import { transfers as en } from '../../src/i18n/locales/en/common.json';
+import { nativeDialogLanguage } from '../ipc/dialog-language';
 import { sftpConnectionManager } from './sftp-connection-manager';
 import { logger } from '../logger';
 import { collectLocalFiles, collectRemoteFiles } from './bulk-transfer/collector';
 import { executeDownload, executeUpload } from './bulk-transfer/executor';
+import { requireLocalTransferGrant, type LocalTransferGrant } from './bulk-transfer/local-grants';
 import {
   clearHistory as clearTransferHistory,
   countPendingTransfers,
@@ -56,6 +62,7 @@ class BulkTransferEngine {
     string,
     { transfer: TransferQueueTable; controller: AbortController; completion: Promise<void> }
   >();
+  private localGrants = new Map<string, LocalTransferGrant>();
   private isProcessing = false;
   private hostLabels = new Map<string, string>();
 
@@ -78,9 +85,17 @@ class BulkTransferEngine {
     this.hostLabels.set(hostId, label);
   }
 
-  async addToQueue(params: QueueTransferInput): Promise<string> {
+  async addToQueue(sender: object, params: QueueTransferInput): Promise<string> {
     const db = this.requireDb();
-    const id = await insertTransfer(db, params);
+    const grant = await requireLocalTransferGrant(sender, params.localPath, params.type);
+    const id = randomUUID();
+    this.localGrants.set(id, grant);
+    try {
+      await insertTransfer(db, params, id);
+    } catch (error) {
+      this.localGrants.delete(id);
+      throw error;
+    }
 
     logger.info('Transfer added to queue', {
       id,
@@ -94,9 +109,22 @@ class BulkTransferEngine {
     return id;
   }
 
-  async addBulkToQueue(items: QueueTransferInput[]): Promise<string[]> {
+  async addBulkToQueue(sender: object, items: QueueTransferInput[]): Promise<string[]> {
     const db = this.requireDb();
-    const ids = await insertTransfers(db, items);
+    const grants = await Promise.all(items.map((item) =>
+      requireLocalTransferGrant(sender, item.localPath, item.type)
+    ));
+    const ids = grants.map((grant) => {
+      const id = randomUUID();
+      this.localGrants.set(id, grant);
+      return id;
+    });
+    try {
+      await insertTransfers(db, items, ids);
+    } catch (error) {
+      ids.forEach((id) => this.localGrants.delete(id));
+      throw error;
+    }
 
     logger.info('Bulk transfers added to queue', { count: ids.length });
 
@@ -106,7 +134,7 @@ class BulkTransferEngine {
     return ids;
   }
 
-  async addDirectoryToQueue(params: {
+  async addDirectoryToQueue(sender: object, params: {
     hostId: string;
     type: TransferType;
     localPath: string;
@@ -114,9 +142,10 @@ class BulkTransferEngine {
     sftpConnectionId: string;
   }): Promise<string[]> {
     const items: QueueTransferInput[] = [];
+    const grant = await requireLocalTransferGrant(sender, params.localPath, params.type, true);
 
     if (params.type === 'upload') {
-      await collectLocalFiles(params.localPath, params.remotePath, params.hostId, items);
+      await collectLocalFiles(params.localPath, params.remotePath, params.hostId, items, grant);
     } else {
       const sftp = sftpConnectionManager.getSFTPClient(params.sftpConnectionId);
       if (!sftp) {
@@ -130,7 +159,7 @@ class BulkTransferEngine {
       return [];
     }
 
-    return this.addBulkToQueue(items);
+    return this.addBulkToQueue(sender, items);
   }
 
   async pauseTransfer(transferId: string): Promise<void> {
@@ -148,6 +177,9 @@ class BulkTransferEngine {
   async resumeTransfer(transferId: string): Promise<void> {
     const db = this.requireDb();
     await this.activeTransfers.get(transferId)?.completion;
+    if (!this.localGrants.has(transferId) && await getTransfer(db, transferId)) {
+      throw new Error(await this.reselectionMessage(db));
+    }
     await resumeTransferRecord(db, transferId);
 
     logger.info('Transfer resumed', { transferId });
@@ -164,6 +196,7 @@ class BulkTransferEngine {
     if (transfer) {
       await this.moveTransferToHistory(transfer, 'cancelled');
       await deleteTransfer(db, transferId);
+      this.localGrants.delete(transferId);
     }
 
     logger.info('Transfer cancelled', { transferId });
@@ -186,6 +219,7 @@ class BulkTransferEngine {
     }
 
     await deleteTransfersByHost(db, hostId);
+    transfers.forEach(({ id }) => this.localGrants.delete(id));
 
     logger.info('All transfers cancelled for host', { hostId, count: transfers.length });
     this.emitQueueChanged();
@@ -193,7 +227,17 @@ class BulkTransferEngine {
 
   async getQueue(): Promise<TransferItem[]> {
     if (!this.db) return [];
-    return getTransferQueue(this.db, this.hostLabels);
+    const queue = await getTransferQueue(this.db, this.hostLabels);
+    if (queue.every(({ id }) => this.localGrants.has(id))) return queue;
+    const message = await this.reselectionMessage(this.db);
+    return queue.map((item) => this.localGrants.has(item.id)
+      ? item
+      : { ...item, status: 'paused', error: message });
+  }
+
+  private async reselectionMessage(db: Kysely<Database>): Promise<string> {
+    const language = await nativeDialogLanguage(new SettingsQueries(db));
+    return (language === 'de' ? de : en).chooseTransferFileAgain;
   }
 
   async getHistory(limit = 100): Promise<any[]> {
@@ -216,7 +260,7 @@ class BulkTransferEngine {
     const pendingCount = await countPendingTransfers(this.db);
     if (pendingCount > 0) {
       logger.info('Resuming pending transfers', { count: pendingCount });
-      this.processQueue();
+      await this.processQueue();
     }
   }
 
@@ -251,8 +295,14 @@ class BulkTransferEngine {
         const transfer = await getNextPendingTransfer(this.db, this.activeTransfers.values());
         if (!transfer) break;
 
+        const grant = this.localGrants.get(transfer.id);
+        if (!grant) {
+          await pauseTransferRecord(this.db, transfer.id);
+          continue;
+        }
+
         const controller = new AbortController();
-        const completion = this.startTransfer(transfer, controller);
+        const completion = this.startTransfer(transfer, controller, grant);
         this.activeTransfers.set(transfer.id, { transfer, controller, completion });
       }
     } finally {
@@ -262,7 +312,8 @@ class BulkTransferEngine {
 
   private async startTransfer(
     transfer: TransferQueueTable,
-    abortController: AbortController
+    abortController: AbortController,
+    grant: LocalTransferGrant
   ): Promise<void> {
     if (!this.db) return;
 
@@ -277,9 +328,9 @@ class BulkTransferEngine {
       };
 
       if (transfer.type === 'upload') {
-        await executeUpload(transfer, sftp, abortController.signal, onProgress);
+        await executeUpload(transfer, sftp, abortController.signal, onProgress, grant);
       } else {
-        await executeDownload(transfer, sftp, abortController.signal, onProgress);
+        await executeDownload(transfer, sftp, abortController.signal, onProgress, grant);
       }
       if (abortController.signal.aborted) return;
 
@@ -327,6 +378,7 @@ class BulkTransferEngine {
 
     await this.moveTransferToHistory(latest, status, error);
     await deleteTransfer(this.db, latest.id);
+    this.localGrants.delete(latest.id);
 
     const percentage = status === 'completed'
       ? 100

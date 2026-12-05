@@ -200,22 +200,32 @@ export const SFTPPane: React.FC<SFTPPaneProps> = ({
   );
 
   const handleDrop = useCallback(
-    (event: React.DragEvent) => {
+    async (event: React.DragEvent) => {
       event.preventDefault();
       setIsDragOver(false);
 
       if (!isDropTarget) return;
 
       try {
+        const files = Array.from(event.dataTransfer.files);
+        if (files.length && onFileDrop) {
+          const result = await window.electronAPI.sftpStandalone.grantDroppedFiles(files);
+          if (!result.success) throw new Error(result.error?.message);
+          for (const file of result.files ?? []) {
+            const name = file.path.split(/[/\\]/).pop() || '';
+            onFileDrop({ ...file, name, type: file.isDirectory ? 'directory' : 'file' }, '', currentPath);
+          }
+          return;
+        }
         const data = JSON.parse(event.dataTransfer.getData('application/json'));
         if (data.sourcePane !== paneId) {
           onFileDrop?.(data.file, data.sourcePath, currentPath);
         }
-      } catch (error) {
-        console.error('Drop parse error:', error);
+      } catch {
+        toast.error(t('transfers.queueFailed'));
       }
     },
-    [isDropTarget, paneId, currentPath, onFileDrop]
+    [isDropTarget, paneId, currentPath, onFileDrop, t]
   );
 
   const closeMkdirDialog = () => {

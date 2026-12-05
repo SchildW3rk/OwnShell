@@ -1,6 +1,6 @@
 import type { SSH2Adapter, JumpHostConfig } from '../../ssh/ssh2-adapter';
 import type { SSHStreamHandler } from '../../ssh/stream-handler';
-import type { ISSHSFTP } from '@ownshell/core';
+import type { HostsTable, ISSHSFTP } from '@ownshell/core';
 
 /**
  * SSH Session (legacy structure for compatibility).
@@ -31,27 +31,12 @@ export interface ActiveSSHSessionStore {
   clear(): void;
 }
 
-export interface JumpHostData {
-  id: string;
-  label: string;
-  hostname: string;
-  port: number;
-  username: string;
-  auth_type: 'password' | 'key';
-  password_encrypted?: string | null;
-  key_id?: string | null;
-  jump_host_id?: string | null;
-}
-
-export type GetHostById = (id: string) => Promise<JumpHostData | null>;
-
 export type GetKeyById = (id: string) => Promise<{
   private_key_encrypted: string;
   passphrase_encrypted?: string | null;
 } | null>;
 
 export type BuildJumpChain = (
-  hostId: string | null | undefined,
-  getHostById: GetHostById,
+  route: HostsTable[],
   getKeyById: GetKeyById
 ) => Promise<JumpHostConfig[]>;

@@ -12,6 +12,7 @@ interface NetworkConnectionFieldsProps {
   formData: DBConnectionFormData;
   showDatabaseName: boolean;
   showUsername: boolean;
+  hasSavedPassword?: boolean;
   onChange: (formData: DBConnectionFormData) => void;
 }
 
@@ -19,6 +20,7 @@ export const NetworkConnectionFields: React.FC<NetworkConnectionFieldsProps> = (
   formData,
   showDatabaseName,
   showUsername,
+  hasSavedPassword,
   onChange,
 }) => {
   const { t } = useTranslation();
@@ -122,6 +124,7 @@ export const NetworkConnectionFields: React.FC<NetworkConnectionFieldsProps> = (
             id="db-password"
             type="password"
             value={formData.password}
+            placeholder={hasSavedPassword ? t('database.passwordKeepCurrent') : undefined}
             onChange={(e) => onChange({ ...formData, password: e.target.value })}
           />
         </div>

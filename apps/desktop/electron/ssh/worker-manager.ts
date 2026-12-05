@@ -17,6 +17,7 @@ import { app, BrowserWindow } from 'electron';
 import path from 'path';
 import { logger } from '../logger';
 import type { ConnectOptionsInput } from './ssh2-compat';
+import { cancelHostKeyClaim, handshakeDeadline, runHostKeyClaim } from './host-key';
 
 // Message types from worker
 interface WorkerDataMessage {
@@ -34,6 +35,12 @@ interface WorkerHostKeyClaimMessage {
   type: 'host-key-claim';
   sessionId: string;
   fingerprint: string;
+  keyType: string;
+}
+
+interface WorkerHostKeyClaimCancelMessage {
+  type: 'host-key-claim-cancel';
+  sessionId: string;
 }
 
 interface WorkerErrorMessage {
@@ -61,6 +68,7 @@ type WorkerMessage =
   | WorkerDataMessage
   | WorkerReadyMessage
   | WorkerHostKeyClaimMessage
+  | WorkerHostKeyClaimCancelMessage
   | WorkerErrorMessage
   | WorkerCloseMessage
   | WorkerExecResultMessage;
@@ -152,6 +160,7 @@ class SSHWorkerManager {
 
     // Handle worker errors
     worker.on('error', (error) => {
+      cancelHostKeyClaim(config.hostKey);
       logger.error('SSH worker error', {
         sessionId,
         error: error.message,
@@ -182,6 +191,7 @@ class SSHWorkerManager {
 
     // Handle worker exit
     worker.on('exit', (code) => {
+      cancelHostKeyClaim(config.hostKey);
       logger.info('SSH worker exited', { sessionId, code });
 
       const existingSession = this.workers.get(sessionId);
@@ -204,13 +214,15 @@ class SSHWorkerManager {
       session.connectPromise = { resolve, reject };
 
       // Timeout for connection
-      const connectTimeout = setTimeout(() => {
+      // Waits while the user answers a host key prompt (the worker's own deadline does too).
+      const stopDeadline = handshakeDeadline(config.hostKey, config.readyTimeout || 20000, () => {
+        cancelHostKeyClaim(config.hostKey);
         if (session.connectPromise) {
           session.connectPromise.reject(new Error('Connection timeout'));
           session.connectPromise = undefined;
           this.terminate(sessionId);
         }
-      }, config.readyTimeout || 20000);
+      });
 
       // Listen for worker-ready message first
       const onWorkerReady = (msg: WorkerMessage) => {
@@ -224,21 +236,22 @@ class SSHWorkerManager {
             config: { ...config, hostKey: { hostId, expected } },
           });
         } else if (msg.type === 'host-key-claim' && msg.sessionId === sessionId) {
-          const claim = config.hostKey.claim;
-          const respond = (stored: string | null) =>
-            worker.postMessage({ type: 'host-key-claim-result', stored });
-          if (!claim) respond(null);
-          else claim(msg.fingerprint).then(respond, () => respond(null));
+          void runHostKeyClaim(config.hostKey, msg.fingerprint, `${config.host}:${config.port}`, msg.keyType).then(
+            (stored) => worker.postMessage({ type: 'host-key-claim-result', stored })
+          );
+        } else if (msg.type === 'host-key-claim-cancel' && msg.sessionId === sessionId) {
+          cancelHostKeyClaim(config.hostKey);
         } else if (msg.type === 'ready' && msg.sessionId === sessionId) {
           // SSH connection established
-          clearTimeout(connectTimeout);
+          stopDeadline();
           session.status = 'connected';
           if (session.connectPromise) {
             session.connectPromise.resolve();
             session.connectPromise = undefined;
           }
         } else if (msg.type === 'error' && msg.sessionId === sessionId) {
-          clearTimeout(connectTimeout);
+          stopDeadline();
+          cancelHostKeyClaim(config.hostKey);
           if (session.connectPromise) {
             session.connectPromise.reject(new Error(msg.error));
             session.connectPromise = undefined;

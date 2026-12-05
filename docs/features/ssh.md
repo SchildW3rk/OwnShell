@@ -7,7 +7,7 @@
 Add a host with **Label**, **Address**, **Port** (default 22) and **Username**.
 
 - **Connection type**: *SSH + SFTP* (terminal and all tools) or *SFTP Only* (file transfers, no terminal).
-- **Authentication**: *Password* or *Key*. Passwords are encrypted with your master password. When editing, leave the password empty to keep the current one. ssh-agent is not used.
+- **Authentication**: *Password* or *Key*. Passwords are encrypted with your master password. When editing, leave the password empty to keep the current one. The built-in SSH client does not use ssh-agent; the native terminal uses your OpenSSH setup.
 - **Jump host**: *Direct* or another saved host (see [Jump hosts](#jump-hosts)).
 
 Hosts, S3 connections and databases can be organized in sidebar **folders** and marked as **favorites**. Saving a host needs OwnShell to be unlocked.
@@ -105,14 +105,16 @@ The export never contains passwords, keys or notes. On your phone, create a key 
 
 ## Host key verification
 
-- **Built-in SSH connections** (Files, Tunnels, Docker, Database tabs, jump hosts, the built-in terminal) use **trust on first use**: the first connection stores the server's SHA256 host key fingerprint for that host. Every later connection must present the same key. If it changes, OwnShell refuses to connect and shows both fingerprints.
-- If the server key changed on purpose (reinstall, new server), open the host's edit form, check the stored fingerprint and click **Reset host key**. The next connection trusts the new key. Changing a host's address or port clears the stored key automatically.
+- **Built-in SSH connections** (Files, Tunnels, Docker, Database tabs, jump hosts, the built-in terminal): on the first connection OwnShell shows the server address, port, key type and SHA256 host key fingerprint in a system dialog and waits up to two minutes for you to confirm it, like OpenSSH's prompt. The key is stored only for the address that was shown. SSH authentication waits until you click **Trust and connect**, so your password or key is not sent before; **Cancel** closes the connection. The confirmed fingerprint is stored for that host, and every later connection must present the same key. If it changes, OwnShell refuses to connect and shows both fingerprints.
+- If the server key changed on purpose (reinstall, new server), open the host's edit form, check the stored fingerprint and click **Reset host key** and confirm in the system dialog. The next connection shows the new fingerprint for you to confirm. Changing a host's address or port clears the stored key, so the next connection asks again.
 - Jump hosts are verified the same way, each against its own stored key.
-- The **native OpenSSH terminal** uses OpenSSH's own `~/.ssh/known_hosts` and prompts, independent of the key stored in OwnShell.
+- A connection that starts while the OwnShell window is hidden cannot ask, so an unknown key is refused. Open the window and connect again.
+- The **native OpenSSH terminal** uses the key stored in OwnShell when there is one: `ssh` then accepts only that key, whatever `~/.ssh/known_hosts` or `~/.ssh/config` say; shared connections (`ControlMaster`), DNS fingerprints and the localhost exception are turned off for that session. Without a stored key, OpenSSH uses your `~/.ssh/known_hosts` and asks for unknown servers; a shared connection your config already opened is reused without a new check. `ProxyJump` hops from your `~/.ssh/config` are checked by OpenSSH against `~/.ssh/known_hosts`.
+- OwnShell's built-in SSH does not use outdated algorithms (SHA-1 key exchange, `ssh-rsa` and `ssh-dss` host keys, CBC ciphers). RSA host keys work through `rsa-sha2-256`/`rsa-sha2-512`. A server that offers nothing newer gets a clear error; update its SSH configuration.
 
 ## Jump hosts
 
-Pick a jump host in the host form. If that jump host has its own jump host, OwnShell follows the chain, so multi-hop setups work. Loops are rejected when you save. Each hop uses its own saved credentials, with a 30-second timeout per hop.
+Pick a jump host in the host form. If that jump host has its own jump host, OwnShell follows the chain, so multi-hop setups work. Loops are rejected when you save. Each hop uses its own saved credentials, with a 30-second timeout per hop (paused while a host key confirmation is open).
 
 Jump hosts apply to the built-in terminal, SFTP, tunnels, Docker and databases. Hosts with a jump host always use the built-in terminal.
 

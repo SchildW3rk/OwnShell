@@ -12,6 +12,7 @@ async function runTest(name) {
     platform: 'node',
     target: 'node22',
     format: 'cjs',
+    external: ['ssh2', 'node-pty'],
     write: false,
     logLevel: 'silent',
     plugins: [
@@ -46,7 +47,9 @@ async function runTest(name) {
               exports.app = {
                 isPackaged: true,
                 getPath: () => process.env.TMPDIR || '/tmp',
-                getVersion: () => '0.0.0-test'
+                getVersion: () => '0.0.0-test',
+                getPreferredSystemLanguages: () => [],
+                getLocale: () => 'en-US'
               };
               exports.ipcMain = {
                 handle(channel, handler) {
@@ -55,7 +58,12 @@ async function runTest(name) {
                 on() {}
               };
               exports.BrowserWindow = class BrowserWindow {};
-              exports.dialog = {};
+              exports.dialog = {
+                showMessageBox: async () => ({ response: 0 }),
+                showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+                showSaveDialog: async () => ({ canceled: true })
+              };
+              exports.webUtils = { getPathForFile: () => { throw new TypeError('Expected an Electron File'); } };
               exports.shell = {};
             `,
           }));

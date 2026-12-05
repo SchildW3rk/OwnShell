@@ -14,6 +14,14 @@ import { AutoLockManager } from '../security/auto-lock';
 import { logger } from '../logger';
 import { safeHandle, safeHandleArgs } from './safe-ipc';
 import { encryptLegacyAuthSecrets } from './api-client/oauth';
+import { migrateLegacyConnectionUris } from './database-explorer/connections';
+import { cancelOAuthRequests } from '../http/oauth';
+import { s3ClientCache } from '../s3/s3-adapter';
+
+function clearCredentialCaches(): void {
+  cancelOAuthRequests();
+  s3ClientCache.clear();
+}
 
 let autoLockManager: AutoLockManager | null = null;
 
@@ -102,6 +110,7 @@ export function setupCryptoHandlers(mainWindow: BrowserWindow, db: Kysely<Databa
         const result = await cryptoManager.resetWithRecoveryKey(recoveryKey, newPassword);
 
         if (result.success) {
+          clearCredentialCaches();
           logger.info('Password reset successful');
         }
 
@@ -120,18 +129,30 @@ export function setupCryptoHandlers(mainWindow: BrowserWindow, db: Kysely<Databa
     try {
       logger.info('IPC: crypto:unlock');
 
+      const generation = cryptoManager.getLockGeneration();
       const success = await cryptoManager.unlock(password);
 
       if (success) {
         // Start auto-lock timer
         startAutoLock(mainWindow);
-        // Encrypt API auth secrets saved in plaintext by older versions; needs the unlocked key.
-        void encryptLegacyAuthSecrets(db).catch((error) =>
+        // Encrypt API auth secrets saved in plaintext by older versions; needs the unlocked key, so
+        // this is the earliest point. Awaited: done before the app is usable or can quit again.
+        await encryptLegacyAuthSecrets(db).catch((error) =>
           logger.warn('Could not encrypt legacy API auth secrets', error)
         );
+        // Same for passwords and secret options in database connection strings.
+        const cleanedDbProfiles = await migrateLegacyConnectionUris(db).catch((error) => {
+          logger.warn('Could not move secrets out of stored database connection strings', error);
+          return [];
+        });
+        // Locked during the migration: report failure, the lock handler already wiped the key.
+        if (generation !== cryptoManager.getLockGeneration()) {
+          throw new Error('App was locked while unlocking');
+        }
 
         logger.info('App unlocked successfully');
-        return { success: true };
+        // Shown once: the next unlock finds nothing left to remove.
+        return cleanedDbProfiles.length ? { success: true, cleanedDbProfiles } : { success: true };
       } else {
         logger.warn('Unlock failed - invalid password');
         return { success: false, error: 'Invalid password' };
@@ -154,6 +175,7 @@ export function setupCryptoHandlers(mainWindow: BrowserWindow, db: Kysely<Databa
 
       // Wipe master key from memory
       cryptoManager.lock();
+      clearCredentialCaches();
 
       logger.info('App locked successfully');
 
@@ -211,18 +233,7 @@ export function setupCryptoHandlers(mainWindow: BrowserWindow, db: Kysely<Databa
     }
   });
 
-  /**
-   * Decrypt data with master key
-   */
-  safeHandle('crypto:decrypt-data', secretStringSchema, async (_event, encrypted) => {
-    try {
-      logger.debug('IPC: crypto:decrypt-data');
-      return cryptoManager.decryptData(encrypted);
-    } catch (error) {
-      logger.error('Failed to decrypt data', error);
-      throw error;
-    }
-  });
+  // No generic decrypt channel: secrets are decrypted in the main process only, where they are used.
 
   logger.info('Crypto IPC handlers setup complete');
 }
@@ -240,6 +251,7 @@ function startAutoLock(mainWindow: BrowserWindow) {
     () => {
       // On lock callback
       cryptoManager.lock();
+      clearCredentialCaches();
     },
     autoLockMinutes
   );

@@ -1,21 +1,39 @@
 import { v4 as uuidv4 } from 'uuid';
-import type { DBConnectionsTable } from '@ownshell/core';
+import type { Database, DBConnectionsTable, SettingsQueries } from '@ownshell/core';
+import type { Kysely } from 'kysely';
 import { promises as fs } from 'node:fs';
-import { dialog } from 'electron';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { BrowserWindow, dialog } from 'electron';
 import { z } from 'zod';
 import { dbConnectionManager } from '../../db-explorer/connection-manager';
 import {
   caCertificateFingerprint,
   MAX_CA_PEM_LENGTH,
+  resolveSslMode,
   type DbSslMode,
 } from '../../db-explorer/connection/tls-options';
+import { guardMongoDestinations } from '../../db-explorer/connection/test-connection';
+import type { TestConnectionConfig } from '../../db-explorer/connection/types';
+import { resolveDestination } from '../../s3/endpoint';
+import { cliTls, pgDatabaseArg } from '../../db-explorer/dump/command-builders';
+import {
+  applyUriCredentials,
+  assertNoSecretUriOptions,
+  connectionUriForRenderer,
+  MongoUriOptionError,
+  splitUriCredentials,
+  type SplitUri,
+} from '../../db-explorer/connection/uri-credentials';
 import { localPtyManager } from '../../pty/local-pty-manager';
 import { cryptoManager } from '../../security/crypto';
 import { logger } from '../../logger';
 import { resolveExecutable } from '../../utils/executable-resolver';
 import { safeHandle, safeHandleArgs } from '../safe-ipc';
+import { confirmPrivateDestination } from '../s3/private-destination';
 import { idSchema, noPayloadSchema, dbConnectionBaseSchema, dbConnectionUpdateArgsSchema, dbConnectionTestSchema } from '../schemas/database-explorer';
 import { DBExplorerHandlerContext } from './context';
+import { confirmMongoDestination } from './core';
 
 const createDbShellPtySchema = z.object({
   connectionId: idSchema,
@@ -23,13 +41,101 @@ const createDbShellPtySchema = z.object({
   rows: z.number().finite().positive().optional(),
 });
 
-/** The encrypted CA stays in the main process; the renderer sees only its fingerprint. */
-function toRendererConnection<T extends Partial<DBConnectionsTable>>(
-  connection: T
-): Omit<T, 'ssl_ca_encrypted'> {
-  const rest = { ...connection };
-  delete rest.ssl_ca_encrypted;
-  return rest;
+/** Profile columns the renderer may see: never the encrypted password or CA. */
+const RENDERER_COLUMNS = [
+  'id', 'name', 'type', 'host', 'port', 'database', 'username', 'connection_mode', 'ssh_host_id',
+  'ssh_tunnel_enabled', 'ssl_enabled', 'ssl_mode', 'ssl_ca_fingerprint', 'ssl_legacy_hint',
+  'read_only', 'color', 'file_path', 'is_remote', 'remote_path', 'remote_host_id',
+  'local_cache_path', 'last_sync_at', 'auth_database', 'replica_set', 'connection_uri',
+  'direct_connection', 'read_preference', 'execution_mode', 'docker_container', 'favorite',
+  'folder_id', 'sort_order', 'created_at', 'updated_at',
+] as const satisfies readonly (keyof DBConnectionsTable)[];
+
+export type RendererDBConnection = Partial<Pick<DBConnectionsTable, (typeof RENDERER_COLUMNS)[number]>> & {
+  hasPassword: boolean;
+};
+
+/** The renderer gets whether a password is saved, never its ciphertext (or the CA's). */
+function toRendererConnection(connection: Partial<DBConnectionsTable>): RendererDBConnection {
+  const view: Record<string, unknown> = { hasPassword: !!connection.password_encrypted };
+  for (const column of RENDERER_COLUMNS) {
+    if (column in connection) view[column] = connection[column];
+  }
+  // Rows saved by older versions can still hold a password or secret option in the string.
+  if ('connection_uri' in view) view.connection_uri = connectionUriForRenderer(connection.connection_uri);
+  return view as RendererDBConnection;
+}
+
+/**
+ * Moves secrets out of connection strings saved by older versions: a URI password goes to the
+ * encrypted column (a password already stored there wins), the user name to its column if empty.
+ * Secret options and strings that cannot be split are dropped: there is no encrypted column for
+ * them, and the driver could not use an unsplittable string either. Idempotent (a clean string
+ * splits to itself) and atomic. Returns the names of profiles that lost something, to tell the user.
+ */
+export async function migrateLegacyConnectionUris(db: Kysely<Database>): Promise<string[]> {
+  if (!cryptoManager.isUnlocked()) return [];
+  const changedProfiles: string[] = [];
+  await db.transaction().execute(async (trx) => {
+    const rows = await trx
+      .selectFrom('db_connections')
+      .select(['id', 'name', 'connection_uri', 'username', 'password_encrypted'])
+      .where('connection_uri', 'is not', null)
+      .execute();
+    for (const row of rows) {
+      let split: SplitUri | null = null;
+      try {
+        split = splitUriCredentials(row.connection_uri as string);
+      } catch {
+        logger.warn('Removed a stored connection string that is not valid', { id: row.id });
+      }
+      if (split?.uri === row.connection_uri) continue;
+      const patch: { connection_uri: string | null; username?: string; password_encrypted?: string } = {
+        connection_uri: split?.uri ?? null,
+      };
+      if (split?.username && !row.username) patch.username = split.username;
+      if (split?.password && !row.password_encrypted) {
+        patch.password_encrypted = cryptoManager.encryptData(split.password);
+      }
+      // Two different passwords: the saved one wins, so the user must check which one is right.
+      const droppedPassword = !!split?.password && !!row.password_encrypted;
+      if (droppedPassword) {
+        logger.warn('Removed a password from a stored connection string, kept the saved password', { id: row.id });
+      }
+      if (split?.secretOptions.length) {
+        logger.warn('Removed secret options from a stored connection string', { id: row.id, options: split.secretOptions });
+      }
+      if (!split || split.secretOptions.length || droppedPassword) changedProfiles.push(row.name);
+      await trx.updateTable('db_connections').set(patch).where('id', '=', row.id).execute();
+    }
+  });
+  return changedProfiles;
+}
+
+/** Profile columns an open session or shell was started with. */
+const SESSION_COLUMNS = [
+  'type', 'host', 'port', 'database', 'username', 'connection_uri', 'connection_mode',
+  'ssh_host_id', 'ssh_tunnel_enabled', 'ssl_mode', 'ssl_enabled', 'ssl_ca_fingerprint',
+  'read_only', 'auth_database', 'replica_set', 'direct_connection', 'read_preference',
+  'file_path', 'is_remote', 'remote_host_id', 'execution_mode', 'docker_container',
+] as const satisfies readonly (keyof DBConnectionsTable)[];
+
+/** Shell PTYs started per profile. shortcut: ids of exited shells stay until the profile changes (kill ignores them), prune on PTY exit if this grows. */
+const shellSessions = new Map<string, Set<string>>();
+
+/** Ends a profile's open sessions and shells, so a reconnect has to read it again. */
+async function endProfileSessions(id: string): Promise<void> {
+  await dbConnectionManager.disconnectForConfig(id);
+  for (const sessionId of shellSessions.get(id) ?? []) localPtyManager.kill(sessionId);
+  shellSessions.delete(id);
+}
+
+/** Ends every profile's sessions and shells, e.g. after a backup restore replaced the rows. */
+export async function endAllProfileSessions(): Promise<void> {
+  dbConnectionManager.invalidateAllConfigs();
+  await dbConnectionManager.disconnectAll();
+  for (const ids of shellSessions.values()) for (const sessionId of ids) localPtyManager.kill(sessionId);
+  shellSessions.clear();
 }
 
 /** Validated CA columns for a create/update; null clears them. */
@@ -59,31 +165,17 @@ function getStoredPassword(connection: DBConnectionsTable): string | undefined {
 
 function sanitizeConnectionUriForStorage(value?: string | null): string | null {
   if (!value) return null;
-
-  try {
-    const url = new URL(value);
-    url.username = '';
-    url.password = '';
-    return url.toString();
-  } catch {
-    return value;
-  }
+  const split = splitUriCredentials(value);
+  assertNoSecretUriOptions(split);
+  return split.uri;
 }
 
-function buildMongoUri(connection: DBConnectionsTable, password?: string): string {
+/** The mongosh URI with the user name but never the password (see buildShellLaunch). */
+function buildMongoUri(connection: DBConnectionsTable): string {
   if (connection.connection_uri) {
-    try {
-      const url = new URL(connection.connection_uri);
-      if (connection.username && !url.username) {
-        url.username = connection.username;
-      }
-      if (password && !url.password) {
-        url.password = password;
-      }
-      return url.toString();
-    } catch {
-      return connection.connection_uri;
-    }
+    // Also drops a password or secret option that an older version stored in the string.
+    const split = splitUriCredentials(connection.connection_uri);
+    return applyUriCredentials(split.uri, connection.username || split.username);
   }
 
   const host = getHost(connection) || '127.0.0.1';
@@ -100,26 +192,30 @@ function buildMongoUri(connection: DBConnectionsTable, password?: string): strin
   if (connection.read_preference) params.set('readPreference', connection.read_preference);
   const uriQuery = params.size > 0 ? `?${params.toString()}` : '';
   const username = connection.username?.trim();
-  const auth =
-    username && password
-      ? `${encodeURIComponent(username)}:${encodeURIComponent(password)}@`
-      : '';
+  const auth = username ? `${encodeURIComponent(username)}@` : '';
 
   return `mongodb://${auth}${host}:${port}${uriPath}${uriQuery}`;
 }
 
-function buildShellLaunch(connection: DBConnectionsTable): {
+export function buildShellLaunch(connection: DBConnectionsTable, caPath?: string): {
   shell: string | null;
   args: string[];
   env?: Record<string, string>;
   tool?: string;
-  reason?: 'ssh' | 'unsupported' | 'missing-target' | 'missing-tool';
+  reason?: 'ssh' | 'unsupported' | 'missing-target' | 'missing-tool' | 'read-only' | 'redis-tls-verify';
 } {
+  // The raw CLI gets the stored (writable) credentials; read-only is only enforced in OwnShell's
+  // own query paths, so no shell for read-only profiles, whatever the renderer asks.
+  if (connection.read_only === 1) {
+    return { shell: null, args: [], reason: 'read-only' };
+  }
   if (connection.connection_mode === 'ssh') {
     return { shell: null, args: [], reason: 'ssh' };
   }
 
   const password = getStoredPassword(connection);
+  // The profile's TLS settings, as the dump tools use them (cliTls); the CA file comes from the handler.
+  const tls = cliTls({ type: connection.type, sslMode: resolveSslMode(connection) } as Parameters<typeof cliTls>[0], caPath);
 
   switch (connection.type) {
     case 'postgres': {
@@ -134,13 +230,13 @@ function buildShellLaunch(connection: DBConnectionsTable): {
       appendArg(args, '-h', host);
       appendArg(args, '-p', getPort(connection, 5432));
       appendArg(args, '-U', connection.username);
-      appendArg(args, '-d', connection.database);
+      if (connection.database) appendArg(args, '-d', pgDatabaseArg(connection.database));
 
       return {
         shell,
         args,
         tool,
-        env: password ? { PGPASSWORD: password } : undefined,
+        env: { ...tls.env, ...(password ? { PGPASSWORD: password } : {}) },
       };
     }
 
@@ -156,6 +252,7 @@ function buildShellLaunch(connection: DBConnectionsTable): {
       appendArg(args, '-h', host);
       appendArg(args, '-P', getPort(connection, 3306));
       appendArg(args, '-u', connection.username);
+      args.push(...tls.args);
       if (connection.database) {
         args.push(connection.database);
       }
@@ -176,34 +273,24 @@ function buildShellLaunch(connection: DBConnectionsTable): {
       const shell = resolveExecutable(tool);
       if (!shell) return { shell: null, args: [], reason: 'missing-tool', tool };
 
-      if (password) {
-        return {
-          shell: '/bin/zsh',
-          args: ['-lc', 'exec "$OWNSHELL_DB_CLI" "$OWNSHELL_DB_URI"'],
-          tool,
-          env: {
-            OWNSHELL_DB_CLI: shell,
-            OWNSHELL_DB_URI: buildMongoUri(connection, password),
-          },
-        };
-      }
-
-      const port = getPort(connection, 27017);
-      const database = connection.database?.trim() || '';
-      const uriPath = database ? `/${encodeURIComponent(database)}` : '';
-      const args = [`mongodb://${host}:${port}${uriPath}`];
-
-      appendArg(args, '--username', connection.username);
-      if (connection.username) {
-        appendArg(args, '--authenticationDatabase', connection.auth_database || 'admin');
-      }
-
+      // mongosh takes a password only in its arguments or the URI, which every local process can
+      // read (ps). So it gets the URI with the user name only and asks for the password itself.
+      // TLS as the explorer's driver uses it; the CA file is added by the handler (--tlsCAFile).
+      const args = [buildMongoUri(connection)];
+      const sslMode = resolveSslMode(connection);
+      if (sslMode !== 'disabled') args.push('--tls');
+      if (sslMode === 'require-no-verify') args.push('--tlsAllowInvalidCertificates');
+      if (sslMode === 'require' && caPath) args.push('--tlsCAFile', caPath);
       return { shell, args, tool };
     }
 
     case 'redis': {
       const host = getHost(connection);
       if (!host) return { shell: null, args: [], reason: 'missing-target' };
+
+      // redis-cli checks the CA chain but not the host name (no option for it, 8.x included), so
+      // another server with a certificate from the same CA could pose as this one. As for exports.
+      if (resolveSslMode(connection) === 'require') return { shell: null, args: [], reason: 'redis-tls-verify' };
 
       const tool = 'redis-cli';
       const shell = resolveExecutable(tool);
@@ -212,6 +299,7 @@ function buildShellLaunch(connection: DBConnectionsTable): {
       const args: string[] = [];
       appendArg(args, '-h', host);
       appendArg(args, '-p', getPort(connection, 6379));
+      args.push(...tls.args);
 
       const dbIndex = Number(connection.database);
       if (Number.isInteger(dbIndex) && dbIndex >= 0) {
@@ -241,7 +329,61 @@ function buildShellLaunch(connection: DBConnectionsTable): {
   }
 }
 
-export function setupDBConnectionHandlers(ctx: DBExplorerHandlerContext) {
+/**
+ * A PostgreSQL host that is one absolute path: libpq's Unix socket directory, a local socket that
+ * needs no destination check. A list (`/tmp,db.example.com`) is not: it can also reach a network host.
+ */
+export function isPgSocketDir(connection: Pick<DBConnectionsTable, 'type' | 'host'>): boolean {
+  return connection.type === 'postgres' && /^\/[^,]*$/.test(connection.host?.trim() ?? '');
+}
+
+/**
+ * Destination rules for a CLI shell, as for the explorer's own connect. Returns false when the user
+ * declined a private MongoDB destination; throws on a metadata destination.
+ * shortcut: the CLI resolves and dials hosts itself (mongosh also finds replica set members), so the
+ * explorer's per-socket lookup hook cannot apply: a DNS answer that changes after this check, or a
+ * member the server announces, is not checked. Upgrade only by proxying the CLI's traffic.
+ */
+async function checkShellDestination(
+  connection: DBConnectionsTable,
+  confirm: (destination: string) => Promise<boolean>
+): Promise<boolean> {
+  if (connection.type === 'mongodb') {
+    const guard = await guardMongoDestinations({
+      type: 'mongodb',
+      host: getHost(connection) ?? '',
+      port: getPort(connection, 27017),
+      database: connection.database || undefined,
+      username: connection.username || undefined,
+      connectionUri: connection.connection_uri || undefined,
+      authDatabase: connection.auth_database || undefined,
+      replicaSet: connection.replica_set || undefined,
+      directConnection: connection.direct_connection === 1,
+      readPreference: connection.read_preference || undefined,
+      // mongosh dials the saved URI (or host) directly, also for profiles with a tunnel.
+      connectionMode: 'local',
+      sshTunnelEnabled: false,
+    } satisfies TestConnectionConfig, confirm);
+    return guard !== null;
+  }
+  // Throws on a metadata address; private targets are what these shells are mostly for.
+  if (connection.type !== 'sqlite' && !isPgSocketDir(connection)) await resolveDestination(getHost(connection) ?? '');
+  return true;
+}
+
+/** The profile's CA in a private temp dir for the shell's CA option, or null when it needs none. */
+async function writeShellCa(connection: DBConnectionsTable): Promise<{ dir: string; file: string } | null> {
+  if (connection.type === 'sqlite' || !connection.ssl_ca_encrypted || resolveSslMode(connection) !== 'require') return null;
+  const dir = await fs.mkdtemp(path.join(tmpdir(), 'ownshell-ca-'));
+  const file = path.join(dir, 'ca.pem');
+  await fs.writeFile(file, cryptoManager.decryptData(connection.ssl_ca_encrypted), { mode: 0o600 });
+  return { dir, file };
+}
+
+export function setupDBConnectionHandlers(
+  ctx: DBExplorerHandlerContext,
+  settings?: Pick<SettingsQueries, 'get'>
+) {
   const { dbConnectionQueries } = ctx;
   // ============================================
   // DATABASE CONNECTIONS CRUD
@@ -284,8 +426,14 @@ export function setupDBConnectionHandlers(ctx: DBExplorerHandlerContext) {
    * Secrets are decrypted in the main process and passed via environment variables,
    * so credentials do not get typed into terminal history.
    */
-  safeHandle('db:dbconnections:create-shell-pty', createDbShellPtySchema, async (_event, params) => {
+  safeHandle('db:dbconnections:create-shell-pty', createDbShellPtySchema, async (event, params) => {
+    let ca: { dir: string; file: string } | null = null;
     try {
+      // Same as dbexplorer:connect, also for profiles without a stored password.
+      if (!cryptoManager.isUnlocked()) {
+        return { success: false, code: 'APP_LOCKED', error: 'App is locked' };
+      }
+      const revision = dbConnectionManager.configRevision(params.connectionId);
       const connection = await dbConnectionQueries.getById(params.connectionId);
       if (!connection) {
         return { success: false, error: 'Connection configuration not found' };
@@ -302,20 +450,53 @@ export function setupDBConnectionHandlers(ctx: DBExplorerHandlerContext) {
               ? `${result.tool || 'Database CLI'} is not installed or not in PATH`
               : result.reason === 'ssh'
                 ? 'Shell is available for local/direct connections'
-                : 'Shell command cannot be built for this connection',
+                : result.reason === 'read-only'
+                  ? 'Shell is disabled for read-only connections'
+                  : result.reason === 'redis-tls-verify'
+                    ? "redis-cli can't verify the server's host name"
+                    : 'Shell command cannot be built for this connection',
         };
       }
 
+      const allowed = await checkShellDestination(connection, (destination) => confirmMongoDestination(
+        connection.id, destination, settings, BrowserWindow.fromWebContents?.(event.sender)
+      ));
+      if (!allowed) {
+        return { success: false, code: 'DESTINATION_NOT_ALLOWED', error: 'The database destination is not allowed' };
+      }
+      // Checked after every await: a lock or an edit during the dialog or the CA write refuses the stale shell.
+      const stale = () =>
+        !cryptoManager.isUnlocked()
+          ? { success: false, code: 'APP_LOCKED', error: 'App is locked' }
+          : dbConnectionManager.configRevision(params.connectionId) !== revision
+            ? { success: false, code: 'PROFILE_CHANGED', error: 'The connection profile changed. Try again.' }
+            : null;
+      const staleBeforeCa = stale();
+      if (staleBeforeCa) return staleBeforeCa;
+
+      ca = await writeShellCa(connection);
+      const staleAfterCa = stale();
+      if (staleAfterCa) {
+        if (ca) await fs.rm(ca.dir, { recursive: true, force: true });
+        return staleAfterCa;
+      }
+      const launch = ca ? buildShellLaunch(connection, ca.file) : result;
       const pty = localPtyManager.create({
-        shell: result.shell,
-        args: result.args,
+        shell: launch.shell ?? result.shell,
+        args: launch.args,
         cols: params.cols,
         rows: params.rows,
-        env: result.env,
+        env: launch.env,
+        cleanupPaths: ca ? [ca.dir] : undefined,
       });
+      ca = null;
+
+      const sessions = shellSessions.get(connection.id) ?? new Set<string>();
+      shellSessions.set(connection.id, sessions.add(pty.sessionId));
 
       return { success: true, sessionId: pty.sessionId, pid: pty.pid, tool: result.tool };
     } catch (error) {
+      if (ca) await fs.rm(ca.dir, { recursive: true, force: true });
       logger.error('Failed to create database shell PTY', {
         connectionId: params.connectionId,
         error,
@@ -423,8 +604,9 @@ export function setupDBConnectionHandlers(ctx: DBExplorerHandlerContext) {
 
         logger.info('Database connection created', { id, name: data.name, type: data.type });
 
-        return { success: true, connection: toRendererConnection({ ...newConnection, id }) };
+        return { success: true, connection: toRendererConnection({ ...newConnection, id } as Partial<DBConnectionsTable>) };
       } catch (error) {
+        if (error instanceof MongoUriOptionError) return { success: false, i18nKey: error.i18nKey };
         logger.error('Failed to create database connection', error);
         return {
           success: false,
@@ -497,12 +679,23 @@ export function setupDBConnectionHandlers(ctx: DBExplorerHandlerContext) {
             : null;
         }
 
+        const before = await dbConnectionQueries.getById(id);
+        // Open sessions and shells keep the settings they started with; end them so a reconnect
+        // applies a new read-only flag, target or credentials.
+        const endsSessions =
+          update.password !== undefined ||
+          SESSION_COLUMNS.some((column) => column in dbUpdate && dbUpdate[column] !== before?.[column]);
+        // Before the write: a connect that read the old row can no longer register its session.
+        if (endsSessions) dbConnectionManager.invalidateConfig(id);
         await dbConnectionQueries.update(id, dbUpdate as any);
+        // After the write too: catches a connect that read the old row between the two.
+        if (endsSessions) await endProfileSessions(id);
 
         logger.info('Database connection updated', { id });
 
         return { success: true };
       } catch (error) {
+        if (error instanceof MongoUriOptionError) return { success: false, i18nKey: error.i18nKey };
         logger.error('Failed to update database connection', { id, error });
         return {
           success: false,
@@ -517,13 +710,10 @@ export function setupDBConnectionHandlers(ctx: DBExplorerHandlerContext) {
    */
   safeHandle('db:dbconnections:delete', idSchema, async (_event, id) => {
     try {
-      // Disconnect if connected
-      const state = dbConnectionManager.getConnectionState(id);
-      if (state) {
-        await dbConnectionManager.disconnect(state.connectionId);
-      }
-
+      // Refuse connects in flight, delete, then end what was opened before the row was gone.
+      dbConnectionManager.invalidateConfig(id);
       await dbConnectionQueries.delete(id);
+      await endProfileSessions(id);
 
       logger.info('Database connection deleted', { id });
 
@@ -543,36 +733,51 @@ export function setupDBConnectionHandlers(ctx: DBExplorerHandlerContext) {
   safeHandle(
     'db:dbconnections:test',
     dbConnectionTestSchema,
-    async (_event, data) => {
-      let sslCa = data.sslCa;
-      if (!sslCa && data.configId) {
-        const stored = await dbConnectionQueries.getById(data.configId);
-        sslCa = stored?.ssl_ca_encrypted
-          ? cryptoManager.decryptData(stored.ssl_ca_encrypted)
-          : undefined;
+    async (event, data) => {
+      const isMongo = data.type === 'mongodb';
+      if (isMongo && !cryptoManager.isUnlocked()) return { success: false };
+      try {
+        let sslCa = data.sslCa;
+        if (!sslCa && data.configId) {
+          const stored = await dbConnectionQueries.getById(data.configId);
+          sslCa = stored?.ssl_ca_encrypted
+            ? cryptoManager.decryptData(stored.ssl_ca_encrypted)
+            : undefined;
+        }
+        // testConnection() handles its own error catching and logging internally
+        if (isMongo && !cryptoManager.isUnlocked()) return { success: false };
+        const result = await dbConnectionManager.testConnection({
+          type: data.type,
+          name: data.name,
+          host: data.host,
+          port: data.port,
+          database: data.database,
+          username: data.username,
+          password: data.password,
+          connectionUri: data.connectionUri,
+          connectionMode: data.connectionMode,
+          sshHostId: data.sshHostId,
+          sshTunnelEnabled: data.sshTunnelEnabled,
+          sslMode: data.sslMode ?? 'disabled',
+          sslCa,
+          authDatabase: data.authDatabase,
+          replicaSet: data.replicaSet,
+          directConnection: data.directConnection,
+          readPreference: data.readPreference,
+          executionMode: data.executionMode,
+          dockerContainer: data.dockerContainer,
+        }, isMongo ? (service, destination) => confirmPrivateDestination(
+          service, destination, settings, BrowserWindow.fromWebContents?.(event.sender)
+        ) : undefined);
+        if (!isMongo || result.success) return result;
+        if (result.code === 'MONGO_TEST_SSH_SESSION_REQUIRED' || result.code === 'MONGO_TEST_SSH_IP_REQUIRED') {
+          return { success: false, code: result.code };
+        }
+        return { success: false };
+      } catch (error) {
+        if (!isMongo) throw error;
+        return { success: false };
       }
-      // testConnection() handles its own error catching and logging internally
-      return dbConnectionManager.testConnection({
-        type: data.type,
-        name: data.name,
-        host: data.host,
-        port: data.port,
-        database: data.database,
-        username: data.username,
-        password: data.password,
-        connectionUri: data.connectionUri,
-        connectionMode: data.connectionMode,
-        sshHostId: data.sshHostId,
-        sshTunnelEnabled: data.sshTunnelEnabled,
-        sslMode: data.sslMode ?? 'disabled',
-        sslCa,
-        authDatabase: data.authDatabase,
-        replicaSet: data.replicaSet,
-        directConnection: data.directConnection,
-        readPreference: data.readPreference,
-        executionMode: data.executionMode,
-        dockerContainer: data.dockerContainer,
-      });
     }
   );
 

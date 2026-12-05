@@ -2,8 +2,9 @@ import type { DBType } from '@ownshell/core';
 import { resolveExecutable } from '../../utils/executable-resolver';
 
 interface ToolConfig {
-  dump: string;
-  restore: string;
+  /** Accepted names, first found wins. */
+  dump: string[];
+  restore: string[];
   installHint: {
     darwin: string;
     linux: string;
@@ -13,8 +14,8 @@ interface ToolConfig {
 
 const DB_TOOLS: Record<string, ToolConfig> = {
   postgres: {
-    dump: 'pg_dump',
-    restore: 'psql',
+    dump: ['pg_dump'],
+    restore: ['psql'],
     installHint: {
       darwin: 'brew install libpq && brew link --force libpq',
       linux: 'sudo apt install postgresql-client',
@@ -22,8 +23,9 @@ const DB_TOOLS: Record<string, ToolConfig> = {
     },
   },
   mysql: {
-    dump: 'mysqldump',
-    restore: 'mysql',
+    // MariaDB 11+ installs only mariadb-dump / mariadb.
+    dump: ['mysqldump', 'mariadb-dump'],
+    restore: ['mysql', 'mariadb'],
     installHint: {
       darwin: 'brew install mysql-client && brew link --force mysql-client',
       linux: 'sudo apt install mysql-client',
@@ -31,8 +33,8 @@ const DB_TOOLS: Record<string, ToolConfig> = {
     },
   },
   mongodb: {
-    dump: 'mongodump',
-    restore: 'mongorestore',
+    dump: ['mongodump'],
+    restore: ['mongorestore'],
     installHint: {
       darwin: 'brew install mongodb-database-tools',
       linux: 'sudo apt install mongodb-database-tools',
@@ -40,8 +42,8 @@ const DB_TOOLS: Record<string, ToolConfig> = {
     },
   },
   redis: {
-    dump: 'redis-cli',
-    restore: 'redis-cli',
+    dump: ['redis-cli'],
+    restore: ['redis-cli'],
     installHint: {
       darwin: 'brew install redis',
       linux: 'sudo apt install redis-tools',
@@ -54,6 +56,15 @@ export async function findTool(toolName: string): Promise<string | null> {
   return resolveExecutable(toolName);
 }
 
+async function findFirstTool(names: string[]): Promise<string | null> {
+  for (const name of names) {
+    const found = await findTool(name);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** dumpTool/restoreTool: what a local run spawns (the resolved client, or docker). */
 export async function checkLocalTools(
   dbType: DBType,
   executionMode?: 'direct' | 'docker'
@@ -88,8 +99,8 @@ export async function checkLocalTools(
   }
 
   const platform = process.platform as 'darwin' | 'linux' | 'win32';
-  const dumpPath = await findTool(tools.dump);
-  const restorePath = await findTool(tools.restore);
+  const dumpPath = await findFirstTool(tools.dump);
+  const restorePath = await findFirstTool(tools.restore);
 
   if (!dumpPath || !restorePath) {
     return {

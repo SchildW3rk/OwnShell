@@ -30,7 +30,7 @@ There is currently no "change master password" function. To use a new password, 
 
 ### How your data is protected
 
-- The key is derived from your master password with PBKDF2-HMAC-SHA256 (100,000 iterations, random salt).
+- A random encryption key is protected by your master password through scrypt (N = 2¹⁷, r = 8, p = 1, random salt). Vaults from 2.2.0 or older keep their key, which is protected the new way on the next unlock.
 - Secrets are encrypted with **AES-256-GCM** before they are written to the local database.
 - The key lives only in memory while OwnShell is unlocked and is wiped when it locks.
 

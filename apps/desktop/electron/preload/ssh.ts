@@ -19,17 +19,7 @@ export function createSSHApi(ipcRenderer: IpcRenderer) {
       ipcRenderer.invoke('ssh:broadcast:run', { hostIds, command }) as Promise<
         BroadcastHostResult[]
       >,
-    connect: (params: {
-      hostId: string;
-      hostname: string;
-      port: number;
-      username: string;
-      passwordEncrypted?: string;
-      privateKeyEncrypted?: string;
-      passphraseEncrypted?: string;
-      authType: 'password' | 'key';
-      jumpHostId?: string | null; // Jump host to connect through (multi-hop SSH)
-    }) => ipcRenderer.invoke('ssh:connect', params),
+    connect: (params: { hostId: string }) => ipcRenderer.invoke('ssh:connect', params),
     // Fire-and-forget for minimal latency - no Promise overhead
     send: (sessionId: string, data: string): void => {
       ipcRenderer.send('ssh:send', { sessionId, data });
@@ -116,32 +106,6 @@ export function createSftpApi(ipcRenderer: IpcRenderer) {
       }>,
     writeFile: (sessionId: string, path: string, content: string, encoding: 'utf-8' | 'latin1') =>
       ipcRenderer.invoke('ssh:sftp:write-file', { sessionId, path, content, encoding }),
-
-    // Temp file operations (for SQLite remote files)
-    downloadToTemp: (sessionId: string, remotePath: string, prefix?: string) =>
-      ipcRenderer.invoke('ssh:sftp:download-to-temp', {
-        sessionId,
-        remotePath,
-        prefix,
-      }) as Promise<{
-        success: boolean;
-        localPath?: string;
-        remotePath?: string;
-        error?: { message: string };
-      }>,
-    uploadFromTemp: (sessionId: string, localPath: string, remotePath: string) =>
-      ipcRenderer.invoke('ssh:sftp:upload-from-temp', {
-        sessionId,
-        localPath,
-        remotePath,
-      }) as Promise<{
-        success: boolean;
-        error?: { message: string };
-      }>,
-    cleanupTemp: (localPath: string) =>
-      ipcRenderer.invoke('ssh:sftp:cleanup-temp', { localPath }) as Promise<{
-        success: boolean;
-      }>,
 
     onProgress: (
       callback: (event: {

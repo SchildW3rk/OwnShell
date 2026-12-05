@@ -26,6 +26,7 @@ interface ImportDatabaseModalProps {
     stage?: 'preparing' | 'exporting' | 'importing' | 'completed' | 'error';
   } | null;
   databaseName?: string;
+  databaseType?: string;
 }
 
 const DEFAULT_OPTIONS: ImportDatabaseOptions = {
@@ -39,6 +40,7 @@ export const ImportDatabaseModal: React.FC<ImportDatabaseModalProps> = ({
   isImporting,
   progress,
   databaseName,
+  databaseType,
 }) => {
   const { t } = useTranslation();
   const [options, setOptions] = useState<ImportDatabaseOptions>(DEFAULT_OPTIONS);
@@ -49,6 +51,20 @@ export const ImportDatabaseModal: React.FC<ImportDatabaseModalProps> = ({
   };
 
   const isDestructive = options.clearMode !== 'none';
+  // The import cannot clear a MongoDB or Redis target first.
+  const canClear = databaseType !== 'mongodb' && databaseType !== 'redis';
+  const truncateScope =
+    databaseType === 'postgres'
+      ? t('db.import.truncateScopePostgres')
+      : databaseType === 'mysql'
+        ? t('db.import.truncateScopeMysql')
+        : t('db.import.truncateWarningDesc');
+  const dropScope =
+    databaseType === 'postgres'
+      ? t('db.import.dropScopePostgres')
+      : databaseType === 'mysql'
+        ? t('db.import.dropScopeMysql')
+        : t('db.import.dropWarningDesc');
   const progressPercentage =
     typeof progress?.percentage === 'number'
       ? Math.min(100, Math.max(0, progress.percentage))
@@ -99,33 +115,37 @@ export const ImportDatabaseModal: React.FC<ImportDatabaseModalProps> = ({
               )}
             />
 
-            {/* Truncate */}
-            <ClearModeOption
-              selected={options.clearMode === 'truncate'}
-              onClick={() => setOptions({ clearMode: 'truncate' })}
-              disabled={isImporting}
-              icon={<Trash2 className="w-5 h-5 text-warning" />}
-              label={t('db.import.truncate', 'Clear all data (TRUNCATE)')}
-              description={t(
-                'db.import.truncateDesc',
-                'Delete all data but keep table structures. Fast and safe.'
-              )}
-              warning
-            />
+            {canClear && (
+              <>
+                {/* Truncate */}
+                <ClearModeOption
+                  selected={options.clearMode === 'truncate'}
+                  onClick={() => setOptions({ clearMode: 'truncate' })}
+                  disabled={isImporting}
+                  icon={<Trash2 className="w-5 h-5 text-warning" />}
+                  label={t('db.import.truncate', 'Clear all data (TRUNCATE)')}
+                  description={t(
+                    'db.import.truncateDesc',
+                    'Delete all data but keep table structures. Fast and safe.'
+                  )}
+                  warning
+                />
 
-            {/* Drop & Recreate */}
-            <ClearModeOption
-              selected={options.clearMode === 'drop'}
-              onClick={() => setOptions({ clearMode: 'drop' })}
-              disabled={isImporting}
-              icon={<RefreshCw className="w-5 h-5 text-destructive" />}
-              label={t('db.import.drop', 'Drop & recreate tables')}
-              description={t(
-                'db.import.dropDesc',
-                'Delete all tables and recreate from dump. Most thorough but destructive.'
-              )}
-              danger
-            />
+                {/* Drop & Recreate */}
+                <ClearModeOption
+                  selected={options.clearMode === 'drop'}
+                  onClick={() => setOptions({ clearMode: 'drop' })}
+                  disabled={isImporting}
+                  icon={<RefreshCw className="w-5 h-5 text-destructive" />}
+                  label={t('db.import.drop', 'Drop & recreate tables')}
+                  description={t(
+                    'db.import.dropDesc',
+                    'Delete all tables and recreate from dump. Most thorough but destructive.'
+                  )}
+                  danger
+                />
+              </>
+            )}
           </div>
         </div>
 
@@ -152,15 +172,7 @@ export const ImportDatabaseModal: React.FC<ImportDatabaseModalProps> = ({
                   : t('db.import.dropWarningTitle', 'All tables will be dropped and recreated')}
               </div>
               <div className="text-muted-foreground mt-1">
-                {options.clearMode === 'truncate'
-                  ? t(
-                      'db.import.truncateWarningDesc',
-                      'This will delete all rows from all tables. Table structures remain intact.'
-                    )
-                  : t(
-                      'db.import.dropWarningDesc',
-                      'This will delete all tables including their structure. Make sure your dump file contains CREATE TABLE statements.'
-                    )}
+                {options.clearMode === 'truncate' ? truncateScope : dropScope}
               </div>
             </div>
           </div>
@@ -172,9 +184,7 @@ export const ImportDatabaseModal: React.FC<ImportDatabaseModalProps> = ({
               <Loader2 className="h-4 w-4 animate-spin text-primary" />
               <span className="font-medium">{progressLabel}</span>
               {progressPercentage !== undefined && (
-                <span className="ml-auto text-xs text-muted-foreground">
-                  {progressPercentage}%
-                </span>
+                <span className="ml-auto text-xs text-muted-foreground">{progressPercentage}%</span>
               )}
             </div>
             <div className="h-1.5 overflow-hidden rounded-full bg-secondary">
@@ -184,9 +194,7 @@ export const ImportDatabaseModal: React.FC<ImportDatabaseModalProps> = ({
                   progressPercentage === undefined && 'w-1/3 animate-pulse'
                 )}
                 style={
-                  progressPercentage !== undefined
-                    ? { width: `${progressPercentage}%` }
-                    : undefined
+                  progressPercentage !== undefined ? { width: `${progressPercentage}%` } : undefined
                 }
               />
             </div>

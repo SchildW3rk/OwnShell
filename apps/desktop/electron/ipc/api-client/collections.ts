@@ -14,11 +14,13 @@ import {
   toPublicVariables,
   type VariableInput,
 } from '../../http/api-variables';
-import { assertSecureOAuthUrls, publicAuthConfig, storedAuthConfig } from '../../http/oauth';
+import { assertRetainedOAuthEndpoints, assertSecureOAuthUrls, AUTH_SECRET_FIELDS, retainsStoredSecret, publicAuthConfig, storedAuthConfig } from '../../http/oauth';
+import { resolveAuth } from '../../http/prepare-request';
+import { confirmAuthDestination, confirmVariableAuth, hasStoredAuth, loadCollectionChain } from './request-context';
 import { logger } from '../../logger';
 import { cryptoManager } from '../../security/crypto';
 import { safeHandle, safeHandleArgs } from '../safe-ipc';
-import { encryptLegacyAuthSecrets, encryptSecret } from './oauth';
+import { clearOAuthTokens, encryptLegacyAuthSecrets, encryptSecret } from './oauth';
 import {
   collectionSchema,
   collectionUpdateArgsSchema,
@@ -99,7 +101,7 @@ export function registerApiCollectionHandlers(db: Kysely<Database>): void {
     handleCreateCollection(db, _event, data)
   );
   safeHandleArgs('api:collections:update', collectionUpdateArgsSchema, (_event, [id, data]) =>
-    handleUpdateCollection(db, _event, id, data)
+    db.transaction().execute((trx) => handleUpdateCollection(trx, _event, id, data))
   );
   safeHandle('api:collections:delete', idSchema, async (_event, id) =>
     handleDeleteCollection(db, _event, id)
@@ -164,6 +166,7 @@ async function handleCreateCollection(
       updated_at: now,
     };
 
+    await confirmVariableAuth(db, collection.auth_type, data.auth_config ?? collection.auth_config);
     await db.insertInto('api_collections').values(collection).execute();
 
     logger.info('API collection created', { id: collection.id, name: collection.name });
@@ -192,17 +195,33 @@ async function handleUpdateCollection(
       ...data,
       updated_at: Date.now(),
     };
-    if (data.auth_config !== undefined || data.auth_type !== undefined) {
-      const existing = await db
-        .selectFrom('api_collections')
-        .select(['auth_type', 'auth_config'])
-        .where('id', '=', id)
-        .executeTakeFirst();
-      const authType = data.auth_type ?? existing?.auth_type ?? 'inherit';
-      // Check the config that will be in effect, also when only the type changes.
-      assertSecureOAuthUrls(authType, data.auth_config ?? existing?.auth_config ?? '{}');
-      if (data.auth_config !== undefined) {
-        update.auth_config = storedAuthConfig(authType, data.auth_config, existing?.auth_config, encryptSecret);
+    const existing = await db.selectFrom('api_collections').selectAll().where('id', '=', id).executeTakeFirst();
+    if (existing) {
+      const authType = data.auth_type ?? existing.auth_type;
+      if (data.auth_config !== undefined || data.auth_type !== undefined) {
+        assertSecureOAuthUrls(authType, data.auth_config ?? existing.auth_config);
+        if (data.auth_config !== undefined) {
+          assertRetainedOAuthEndpoints(existing.auth_config, data.auth_config);
+          update.auth_config = storedAuthConfig(authType, data.auth_config, existing.auth_config, encryptSecret);
+        }
+      }
+      if (authType !== existing.auth_type ||
+          (update.auth_config !== undefined && update.auth_config !== existing.auth_config)) {
+        await confirmVariableAuth(db, authType, data.auth_config ?? existing.auth_config);
+      }
+      const nextParent = data.parent_id === undefined ? existing.parent_id : data.parent_id;
+      if (authType === 'inherit' && (nextParent !== existing.parent_id || existing.auth_type !== 'inherit')) {
+        const chain = await loadCollectionChain(db, nextParent);
+        const { sourceId } = resolveAuth(authType, '{}', chain);
+        const source = chain.find((entry) => entry.id === sourceId);
+        if (source && hasStoredAuth(source.auth_type, source.auth_config)) {
+          await confirmAuthDestination(db);
+        }
+      } else if (authType !== existing.auth_type) {
+        const field = AUTH_SECRET_FIELDS[authType as keyof typeof AUTH_SECRET_FIELDS];
+        if (field && retainsStoredSecret(field, existing.auth_config, data.auth_config)) {
+          await confirmAuthDestination(db);
+        }
       }
     }
 
@@ -229,7 +248,7 @@ async function handleDeleteCollection(
 ) {
   try {
     await db.deleteFrom('api_collections').where('id', '=', id).execute();
-    await db.deleteFrom('api_oauth_tokens').where('owner_key', '=', `collection:${id}`).execute();
+    await clearOAuthTokens(db, `collection:${id}`);
     logger.info('API collection deleted', { id });
   } catch (error) {
     logger.error('Failed to delete API collection', { id, error });

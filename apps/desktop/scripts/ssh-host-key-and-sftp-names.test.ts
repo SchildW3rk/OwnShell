@@ -5,7 +5,7 @@ import {
   createHostVerifier,
   decideHostKey,
   hostKeyFingerprint,
-  hostKeyMismatchMessage,
+  hostKeyRefusal,
   type HostKeyCheck,
 } from '../electron/ssh/host-key';
 import { collectRemoteFiles, isSafeRemoteName } from '../electron/sftp/bulk-transfer/collector';
@@ -23,7 +23,7 @@ test('hostKeyFingerprint is OpenSSH-style SHA256 base64 without padding', () => 
 });
 
 const verifyWith = (check: HostKeyCheck, key: string) =>
-  new Promise<boolean>((resolve) => createHostVerifier(check)(Buffer.from(key), resolve));
+  new Promise<boolean>((resolve) => createHostVerifier(check, 'h:22')(Buffer.from(key), resolve));
 
 /** In-memory stand-in for HostQueries.claimHostKey: store only if nothing is stored yet. */
 function fakeStore() {
@@ -38,11 +38,11 @@ test('host verifier accepts a new key, refuses a changed one and explains why', 
   const first: HostKeyCheck = { hostId: 'h1', expected: null, claim: fakeStore() };
   assert.equal(await verifyWith(first, 'k1'), true);
   assert.equal(first.seen, hostKeyFingerprint(Buffer.from('k1')));
-  assert.equal(hostKeyMismatchMessage(first, 'srv'), null);
+  assert.equal(hostKeyRefusal(first, 'srv'), null);
 
   const changed: HostKeyCheck = { hostId: 'h1', expected: first.seen! };
   assert.equal(await verifyWith(changed, 'k2'), false);
-  const message = hostKeyMismatchMessage(changed, 'srv');
+  const message = hostKeyRefusal(changed, 'srv')?.message;
   assert.ok(message?.includes(first.seen!));
   assert.ok(message?.includes(hostKeyFingerprint(Buffer.from('k2'))));
   assert.ok(message?.includes('changed'));
@@ -55,13 +55,22 @@ test('concurrent first connections: only the first key is trusted', async () => 
   const [legitOk, attackerOk] = await Promise.all([verifyWith(legit, 'real'), verifyWith(attacker, 'evil')]);
   assert.equal(legitOk, true);
   assert.equal(attackerOk, false);
-  assert.ok(hostKeyMismatchMessage(attacker, 'srv')?.includes('changed'));
+  assert.equal(hostKeyRefusal(attacker, 'srv')?.code, 'HOST_KEY_CHANGED');
 });
 
 test('unknown key is refused when it cannot be stored', async () => {
   assert.equal(await verifyWith({ hostId: 'h1', expected: null }, 'k1'), false);
   const failing: HostKeyCheck = { hostId: 'h1', expected: null, claim: () => Promise.reject(new Error('db')) };
   assert.equal(await verifyWith(failing, 'k1'), false);
+});
+
+test('unknown key the user declines is refused before credentials, with a clear reason', async () => {
+  // claim resolves null when the user cancels the fingerprint prompt (or nobody can be asked).
+  const declined: HostKeyCheck = { hostId: 'h1', expected: null, claim: async () => null };
+  assert.equal(await verifyWith(declined, 'k1'), false);
+  const refusal = hostKeyRefusal(declined, 'srv');
+  assert.equal(refusal?.code, 'HOST_KEY_UNCONFIRMED');
+  assert.ok(refusal?.message.includes(hostKeyFingerprint(Buffer.from('k1'))));
 });
 
 test('isSafeRemoteName rejects names that could escape the target folder', () => {

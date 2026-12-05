@@ -3,6 +3,7 @@ import type { ISSHSFTP, SFTPFileEntry, SFTPTransferProgress } from '@ownshell/co
 import { SFTPError } from '@ownshell/core';
 import { logger } from '../logger';
 import * as fs from 'fs';
+import type { FileHandle } from 'node:fs/promises';
 import * as path from 'path';
 import type { Readable, Writable } from 'stream';
 
@@ -111,161 +112,162 @@ export class SSH2SFTP implements ISSHSFTP {
 
   async downloadFile(
     remotePath: string,
-    localPath: string,
+    destination: string | FileHandle,
     onProgress?: (progress: SFTPTransferProgress) => void
   ): Promise<void> {
-    return new Promise((resolve, reject) => {
-      logger.info('Downloading file', { remotePath, localPath });
+    const localPath = typeof destination === 'string' ? destination : undefined;
+    logger.info('Downloading file', { remotePath, localPath });
 
-      this.sftp.stat(remotePath, (statErr, stats) => {
-        if (statErr) {
-          logger.error('Failed to stat remote file', { remotePath, error: statErr.message });
-          reject(new SFTPError(statErr.message, (statErr as any).code));
-          return;
-        }
-
-        const totalSize = stats.size;
-        let transferred = 0;
-        let settled = false;
-
-        const readStream = this.sftp.createReadStream(remotePath);
-        let remoteOpened = false;
-        readStream.once('open', () => { remoteOpened = true; });
-        const writeStream = fs.createWriteStream(localPath);
-        const fail = (error: unknown, remoteFailed = false) => {
-          if (settled) return;
-          settled = true;
-          this.rejectAfterStreamClose(readStream, writeStream, { stream: readStream, opened: remoteOpened, failed: remoteFailed }, error, reject);
-        };
-
-        readStream.on('data', (chunk: Buffer) => {
-          transferred += chunk.length;
-          if (onProgress && totalSize > 0) {
-            try {
-              onProgress({
-                total: totalSize,
-                transferred,
-                percentage: Math.round((transferred / totalSize) * 100),
-              });
-            } catch (error) {
-              // This listener runs on ssh2's packet parsing stack. A cooperative
-              // transfer abort must not escape and corrupt the shared transport.
-              fail(error);
-            }
-          }
-        });
-
-        readStream.on('error', (err: Error) => {
-          if (settled) return;
-          logger.error('Download read error', { remotePath, error: err.message });
-          fail(new SFTPError(err.message), true);
-        });
-
-        writeStream.on('error', (err: Error) => {
-          if (settled) return;
-          logger.error('Download write error', { localPath, error: err.message });
-          fail(new SFTPError(err.message));
-        });
-
-        writeStream.on('finish', () => {
-          if (settled) return;
-          settled = true;
-          logger.info('File downloaded successfully', { remotePath, localPath });
-          resolve();
-        });
-
-        readStream.pipe(writeStream);
+    const totalSize = await new Promise<number>((resolve, reject) => {
+      this.sftp.stat(remotePath, (error, stats) => {
+        if (error) reject(new SFTPError(error.message, (error as any).code));
+        else resolve(stats.size);
       });
+    });
+
+    return new Promise((resolve, reject) => {
+      let transferred = 0;
+      let settled = false;
+
+      const readStream = this.sftp.createReadStream(remotePath);
+      let remoteOpened = false;
+      readStream.once('open', () => { remoteOpened = true; });
+      const writeStream = typeof destination === 'string'
+        ? fs.createWriteStream(destination)
+        : fs.createWriteStream('', {
+            fd: destination.fd,
+            // The grant owns the descriptor through the final identity check and rename.
+            fs: { write: fs.write, writev: fs.writev, close: (_fd, done) => done(null) },
+          });
+      const fail = (error: unknown, remoteFailed = false) => {
+        if (settled) return;
+        settled = true;
+        this.rejectAfterStreamClose(readStream, writeStream, { stream: readStream, opened: remoteOpened, failed: remoteFailed }, error, reject);
+      };
+
+      readStream.on('data', (chunk: Buffer) => {
+        transferred += chunk.length;
+        if (onProgress && totalSize > 0) {
+          try {
+            onProgress({
+              total: totalSize,
+              transferred,
+              percentage: Math.round((transferred / totalSize) * 100),
+            });
+          } catch (error) {
+            // This listener runs on ssh2's packet parsing stack. A cooperative
+            // transfer abort must not escape and corrupt the shared transport.
+            fail(error);
+          }
+        }
+      });
+
+      readStream.on('error', (err: Error) => {
+        if (settled) return;
+        logger.error('Download read error', { remotePath, error: err.message });
+        fail(new SFTPError(err.message), true);
+      });
+
+      writeStream.on('error', (err: Error) => {
+        if (settled) return;
+        logger.error('Download write error', { localPath, error: err.message });
+        fail(new SFTPError(err.message));
+      });
+
+      writeStream.on('finish', () => {
+        if (settled) return;
+        settled = true;
+        logger.info('File downloaded successfully', { remotePath, localPath });
+        resolve();
+      });
+
+      readStream.pipe(writeStream);
     });
   }
 
   async uploadFile(
-    localPath: string,
+    source: string | FileHandle,
     remotePath: string,
     onProgress?: (progress: SFTPTransferProgress) => void
   ): Promise<void> {
+    const localPath = typeof source === 'string' ? source : undefined;
+    logger.info('Uploading file', { localPath, remotePath });
+
+    const stats = await (typeof source === 'string' ? fs.promises.stat(source) : source.stat()).catch((error) => {
+      throw new SFTPError(error.message);
+    });
     return new Promise((resolve, reject) => {
-      logger.info('Uploading file', { localPath, remotePath });
+      const totalSize = stats.size;
+      let transferred = 0;
+      let resolved = false;
 
-      fs.stat(localPath, (statErr, stats) => {
-        if (statErr) {
-          logger.error('Failed to stat local file', { localPath, error: statErr.message });
-          reject(new SFTPError(statErr.message));
-          return;
+      const writeStream = this.sftp.createWriteStream(remotePath);
+      const readStream = typeof source === 'string' ? fs.createReadStream(source) : source.createReadStream();
+      let remoteOpened = false;
+      writeStream.once('open', () => { remoteOpened = true; });
+      const fail = (error: unknown, remoteFailed = false) => {
+        if (resolved) return;
+        resolved = true;
+        this.rejectAfterStreamClose(readStream, writeStream, { stream: writeStream, opened: remoteOpened, failed: remoteFailed }, error, reject);
+      };
+
+      const complete = () => {
+        if (resolved) return;
+        resolved = true;
+        logger.info('File uploaded successfully', {
+          localPath,
+          remotePath,
+          transferred,
+          totalSize,
+        });
+        resolve();
+      };
+
+      readStream.on('data', (chunk: Buffer | string) => {
+        const chunkLength = typeof chunk === 'string' ? Buffer.byteLength(chunk) : chunk.length;
+        transferred += chunkLength;
+        if (onProgress && totalSize > 0) {
+          try {
+            onProgress({
+              total: totalSize,
+              transferred,
+              percentage: Math.round((transferred / totalSize) * 100),
+            });
+          } catch (error) {
+            fail(error);
+          }
         }
-
-        const totalSize = stats.size;
-        let transferred = 0;
-        let resolved = false;
-
-        const readStream = fs.createReadStream(localPath);
-        const writeStream = this.sftp.createWriteStream(remotePath);
-        let remoteOpened = false;
-        writeStream.once('open', () => { remoteOpened = true; });
-        const fail = (error: unknown, remoteFailed = false) => {
-          if (resolved) return;
-          resolved = true;
-          this.rejectAfterStreamClose(readStream, writeStream, { stream: writeStream, opened: remoteOpened, failed: remoteFailed }, error, reject);
-        };
-
-        const complete = () => {
-          if (resolved) return;
-          resolved = true;
-          logger.info('File uploaded successfully', {
-            localPath,
-            remotePath,
-            transferred,
-            totalSize,
-          });
-          resolve();
-        };
-
-        readStream.on('data', (chunk: Buffer | string) => {
-          const chunkLength = typeof chunk === 'string' ? Buffer.byteLength(chunk) : chunk.length;
-          transferred += chunkLength;
-          if (onProgress && totalSize > 0) {
-            try {
-              onProgress({
-                total: totalSize,
-                transferred,
-                percentage: Math.round((transferred / totalSize) * 100),
-              });
-            } catch (error) {
-              fail(error);
-            }
-          }
-        });
-
-        readStream.on('error', (err) => {
-          if (resolved) return;
-          logger.error('Upload read error', { localPath, error: err.message });
-          fail(new SFTPError(err.message));
-        });
-
-        readStream.on('end', () => {
-          logger.debug('Upload read stream ended', { localPath, transferred });
-        });
-
-        writeStream.on('error', (err: Error) => {
-          if (resolved) return;
-          logger.error('Upload write error', { remotePath, error: err.message });
-          fail(new SFTPError(err.message), true);
-        });
-
-        writeStream.on('finish', () => {
-          logger.debug('Upload write stream finish event', { remotePath });
-          complete();
-        });
-
-        writeStream.on('close', () => {
-          logger.debug('Upload write stream close event', { remotePath, transferred, totalSize });
-          if (transferred >= totalSize) {
-            complete();
-          }
-        });
-
-        readStream.pipe(writeStream);
       });
+
+      readStream.on('error', (err) => {
+        if (resolved) return;
+        logger.error('Upload read error', { localPath, error: err.message });
+        fail(new SFTPError(err.message));
+      });
+
+      readStream.on('end', () => {
+        logger.debug('Upload read stream ended', { localPath, transferred });
+      });
+
+      writeStream.on('error', (err: Error) => {
+        if (resolved) return;
+        logger.error('Upload write error', { remotePath, error: err.message });
+        fail(new SFTPError(err.message), true);
+      });
+
+      writeStream.on('finish', () => {
+        logger.debug('Upload write stream finish event', { remotePath });
+        complete();
+      });
+
+      writeStream.on('close', () => {
+        logger.debug('Upload write stream close event', { remotePath, transferred, totalSize });
+        if (transferred >= totalSize) {
+          complete();
+        }
+      });
+
+      readStream.pipe(writeStream);
     });
   }
 

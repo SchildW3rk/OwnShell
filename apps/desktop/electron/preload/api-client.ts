@@ -199,9 +199,10 @@ export function createApiClientApi(ipcRenderer: IpcRenderer) {
       /** Requests a new token (Authorization Code opens the system browser). */
       getToken: (
         config: HttpRequestConfig,
-        owner: ApiAuthOwner
+        owner: ApiAuthOwner,
+        resourceOrigin?: string
       ): Promise<{ ok: boolean; errorCode?: string; errorDetail?: string; errorScopes?: string[] }> =>
-        ipcRenderer.invoke('api:oauth:get-token', { config, owner }),
+        ipcRenderer.invoke('api:oauth:get-token', { config, owner, resourceOrigin }),
       clearToken: (owner: ApiAuthOwner): Promise<void> => ipcRenderer.invoke('api:oauth:clear-token', owner),
     },
     cookies: {

@@ -3,6 +3,8 @@ import { isUtf8 } from 'node:buffer';
 import * as path from 'path';
 import * as os from 'os';
 import { logger } from '../../logger';
+import { createLocalTransferGrant } from '../../sftp/bulk-transfer/local-grants';
+import { downloadGrantedFile, uploadGrantedFile } from '../../sftp/bulk-transfer/executor';
 import { safeHandle } from '../safe-ipc';
 import { sshSftpChmodSchema, sshSftpPathSchema, sshSftpReadFileSchema, sshSftpRemotePathSchema, sshSftpRenameSchema, sshSftpWriteFileSchema } from '../schemas/ssh';
 import type { SSHIPCContext } from './context';
@@ -91,9 +93,10 @@ export function setupSSHSftpHandlers(ctx: SSHIPCContext) {
         }
 
         const localPath = result.filePath;
+        const grant = await createLocalTransferGrant(localPath, 'download', false);
 
         // Download file with progress
-        await session.sftpClient!.downloadFile(params.remotePath, localPath, (progress) => {
+        await downloadGrantedFile(session.sftpClient!, localPath, params.remotePath, grant, (progress) => {
           // Send progress updates to renderer
           mainWindow.webContents.send('ssh:sftp:progress', {
             sessionId: params.sessionId,
@@ -153,6 +156,7 @@ export function setupSSHSftpHandlers(ctx: SSHIPCContext) {
         }
 
         const localPath = result.filePaths[0];
+        const grant = await createLocalTransferGrant(localPath, 'upload', false);
         const fileName = path.basename(localPath);
         const fullRemotePath = path.posix.join(params.remotePath, fileName);
 
@@ -163,7 +167,7 @@ export function setupSSHSftpHandlers(ctx: SSHIPCContext) {
         });
 
         // Upload file with progress
-        await session.sftpClient!.uploadFile(localPath, fullRemotePath, (progress) => {
+        await uploadGrantedFile(session.sftpClient!, localPath, fullRemotePath, grant, (progress) => {
           // Send progress updates to renderer
           mainWindow.webContents.send('ssh:sftp:progress', {
             sessionId: params.sessionId,

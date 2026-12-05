@@ -1,38 +1,21 @@
+import type { HostsTable } from '@ownshell/core';
 import type { JumpHostConfig } from '../../ssh/ssh2-adapter';
-import { SSHConnectionError } from '@ownshell/core';
 import { cryptoManager } from '../../security/crypto';
-import type { GetHostById, GetKeyById } from './types';
+import type { GetKeyById } from './types';
 import { loadHostKeyCheck } from '../../ssh/host-key-store';
 
 /**
- * Build jump host chain by following jump_host_id references.
- * Returns array ordered from first hop to target hop.
+ * Jump hosts of `route` (from loadHostRoute: target first, then its jump hosts), ordered from
+ * first hop to the hop next to the target. Each hop's host key check uses the same snapshot.
  */
 export async function buildJumpChain(
-  hostId: string | null | undefined,
-  getHostById: GetHostById,
+  route: HostsTable[],
   getKeyById: GetKeyById
 ): Promise<JumpHostConfig[]> {
-  if (!hostId) return [];
-
   const chain: JumpHostConfig[] = [];
-  const visited = new Set<string>();
-  let currentId: string | null | undefined = hostId;
 
-  while (currentId) {
-    if (visited.has(currentId)) {
-      const visitedList = Array.from(visited).join(' -> ');
-      throw new SSHConnectionError(
-        'Circular jump host reference detected: ' + visitedList + ' -> ' + currentId
-      );
-    }
-    visited.add(currentId);
-
-    const host = await getHostById(currentId);
-    if (!host) {
-      throw new SSHConnectionError('Jump host not found: ' + currentId);
-    }
-
+  for (let i = route.length - 1; i >= 1; i--) {
+    const host = route[i];
     let password: string | undefined;
     let privateKey: string | undefined;
     let passphrase: string | undefined;
@@ -42,14 +25,14 @@ export async function buildJumpChain(
     } else if (host.auth_type === 'key' && host.key_id) {
       const key = await getKeyById(host.key_id);
       if (key) {
-        privateKey = cryptoManager.decryptData(key.private_key_encrypted);
+        privateKey = cryptoManager.decryptData(key.private_key_encrypted).trim() + '\n';
         if (key.passphrase_encrypted) {
           passphrase = cryptoManager.decryptData(key.passphrase_encrypted);
         }
       }
     }
 
-    chain.unshift({
+    chain.push({
       label: host.label,
       host: host.hostname,
       port: host.port,
@@ -57,10 +40,8 @@ export async function buildJumpChain(
       password,
       privateKey,
       passphrase,
-      hostKey: await loadHostKeyCheck(host.id),
+      hostKey: loadHostKeyCheck(route.slice(i)),
     });
-
-    currentId = host.jump_host_id;
   }
 
   return chain;

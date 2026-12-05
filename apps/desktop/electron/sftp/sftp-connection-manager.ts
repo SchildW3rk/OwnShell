@@ -13,11 +13,12 @@
  */
 
 import { v4 as uuidv4 } from 'uuid';
-import { SSH2Adapter, JumpHostConfig } from '../ssh/ssh2-adapter';
+import { SSH2Adapter } from '../ssh/ssh2-adapter';
 import { ISSHSFTP, SSHConnectionError } from '@ownshell/core';
 import { cryptoManager } from '../security/crypto';
 import { logger } from '../logger';
-import { loadHostKeyCheck } from '../ssh/host-key-store';
+import { loadHostKeyCheck, loadHostRoute } from '../ssh/host-key-store';
+import { buildJumpChain } from '../ipc/ssh/jump-chain';
 
 /**
  * SFTP Connection status
@@ -33,9 +34,6 @@ export interface SFTPConnectionConfig {
   port: number;
   username: string;
   authType: 'password' | 'key';
-  passwordEncrypted?: string | null;
-  privateKeyEncrypted?: string | null;
-  passphraseEncrypted?: string | null;
   jumpHostId?: string | null;
 }
 
@@ -136,74 +134,40 @@ class SFTPConnectionManager {
     this.connections.set(connectionId, connection);
 
     try {
+      // One snapshot of the host and its jump hosts: the connection and every host key check use it.
+      const route = await loadHostRoute(config.hostId);
+      const host = route[0];
+      if (!this.getKeyById) {
+        throw new SSHConnectionError('SFTP connection manager is not initialized');
+      }
+
       // Decrypt credentials
       let password: string | undefined;
       let privateKey: string | undefined;
       let passphrase: string | undefined;
 
-      if (config.authType === 'password') {
-        // Password auth: either use provided password or load from database
-        if (config.passwordEncrypted) {
-          password = cryptoManager.decryptData(config.passwordEncrypted);
-        } else if (this.getHostById) {
-          // Load password from database
-          const host = await this.getHostById(config.hostId);
-          if (host?.password_encrypted) {
-            password = cryptoManager.decryptData(host.password_encrypted);
-            logger.debug('Loaded password from database for SFTP connection', { connectionId });
-          } else {
-            throw new SSHConnectionError(
-              'Password authentication requires a password, but none stored'
-            );
-          }
-        } else {
-          throw new SSHConnectionError('Password authentication failed: database not initialized');
+      if (host.auth_type === 'password') {
+        if (!host.password_encrypted) {
+          throw new SSHConnectionError(
+            'Password authentication requires a password, but none stored'
+          );
         }
-      } else if (config.authType === 'key') {
-        // Key auth: either use provided key or load from database
-        if (config.privateKeyEncrypted) {
-          privateKey = cryptoManager.decryptData(config.privateKeyEncrypted);
-        } else if (this.getHostById && this.getKeyById) {
-          // Load key from database via host's key_id
-          const host = await this.getHostById(config.hostId);
-          if (host?.key_id) {
-            const key = await this.getKeyById(host.key_id);
-            if (key) {
-              privateKey = cryptoManager.decryptData(key.private_key_encrypted);
-              if (key.passphrase_encrypted) {
-                passphrase = cryptoManager.decryptData(key.passphrase_encrypted);
-              }
-              logger.debug('Loaded SSH key from database for SFTP connection', {
-                connectionId,
-                keyId: host.key_id,
-              });
-            } else {
-              throw new SSHConnectionError(`SSH key not found: ${host.key_id}`);
-            }
-          } else {
-            throw new SSHConnectionError('Key authentication requires a key, but none configured');
-          }
-        } else {
-          throw new SSHConnectionError('Key authentication failed: database not initialized');
+        password = cryptoManager.decryptData(host.password_encrypted);
+      } else if (host.auth_type === 'key') {
+        if (!host.key_id) {
+          throw new SSHConnectionError('Key authentication requires a key, but none configured');
         }
-
-        // Normalize private key
-        if (privateKey) {
-          privateKey = privateKey.trim();
-          if (!privateKey.endsWith('\n')) {
-            privateKey += '\n';
-          }
-        }
-
-        if (config.passphraseEncrypted) {
-          passphrase = cryptoManager.decryptData(config.passphraseEncrypted);
+        const key = await this.getKeyById(host.key_id);
+        if (!key) throw new SSHConnectionError(`SSH key not found: ${host.key_id}`);
+        privateKey = cryptoManager.decryptData(key.private_key_encrypted).trim() + '\n';
+        if (key.passphrase_encrypted) {
+          passphrase = cryptoManager.decryptData(key.passphrase_encrypted);
         }
       }
 
       // Build jump host chain if needed
-      let jumpChain: JumpHostConfig[] = [];
-      if (config.jumpHostId && this.getHostById && this.getKeyById) {
-        jumpChain = await this.buildJumpChain(config.jumpHostId);
+      const jumpChain = await buildJumpChain(route, this.getKeyById);
+      if (jumpChain.length > 0) {
         logger.info('Jump host chain built for SFTP', {
           connectionId,
           chainLength: jumpChain.length,
@@ -212,15 +176,15 @@ class SFTPConnectionManager {
 
       // Connection configuration
       const connectionConfig = {
-        host: config.hostname,
-        port: config.port,
-        username: config.username,
+        host: host.hostname,
+        port: host.port,
+        username: host.username,
         password,
         privateKey,
         passphrase,
         readyTimeout: 30000,
         keepaliveInterval: 10000,
-        hostKey: await loadHostKeyCheck(config.hostId),
+        hostKey: loadHostKeyCheck(route),
       };
 
       // Connect (with or without jump hosts)
@@ -437,71 +401,6 @@ class SFTPConnectionManager {
     }
 
     logger.info('All SFTP connections disconnected', { count: connectionIds.length });
-  }
-
-  /**
-   * Build jump host chain for a given jump host ID
-   */
-  private async buildJumpChain(jumpHostId: string): Promise<JumpHostConfig[]> {
-    if (!this.getHostById || !this.getKeyById) {
-      throw new Error('SFTP Connection Manager not initialized with database functions');
-    }
-
-    const chain: JumpHostConfig[] = [];
-    const visited = new Set<string>();
-    let currentId: string | null | undefined = jumpHostId;
-
-    while (currentId) {
-      // Detect circular reference
-      if (visited.has(currentId)) {
-        throw new SSHConnectionError(`Circular jump host reference detected`);
-      }
-      visited.add(currentId);
-
-      const host = await this.getHostById(currentId);
-      if (!host) {
-        throw new SSHConnectionError(`Jump host not found: ${currentId}`);
-      }
-
-      // Decrypt credentials
-      let password: string | undefined;
-      let privateKey: string | undefined;
-      let passphrase: string | undefined;
-
-      if (host.auth_type === 'password' && host.password_encrypted) {
-        password = cryptoManager.decryptData(host.password_encrypted);
-      } else if (host.auth_type === 'key' && host.key_id) {
-        const key = await this.getKeyById(host.key_id);
-        if (key) {
-          privateKey = cryptoManager.decryptData(key.private_key_encrypted);
-          if (privateKey) {
-            privateKey = privateKey.trim();
-            if (!privateKey.endsWith('\n')) {
-              privateKey += '\n';
-            }
-          }
-          if (key.passphrase_encrypted) {
-            passphrase = cryptoManager.decryptData(key.passphrase_encrypted);
-          }
-        }
-      }
-
-      // Add to chain (prepend)
-      chain.unshift({
-        label: host.label,
-        host: host.hostname,
-        port: host.port,
-        username: host.username,
-        password,
-        privateKey,
-        passphrase,
-        hostKey: await loadHostKeyCheck(currentId),
-      });
-
-      currentId = host.jump_host_id;
-    }
-
-    return chain;
   }
 
   /**

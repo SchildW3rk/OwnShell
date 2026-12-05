@@ -5,6 +5,7 @@
  * Handles connection lifecycle, tunnel creation, and error recovery.
  */
 
+import { isBlockedMongoHost } from './adapters/mongodb-adapter';
 import { v4 as uuidv4 } from 'uuid';
 import type { BrowserWindow } from 'electron';
 import {
@@ -18,7 +19,8 @@ import { logger } from '../logger';
 import { createNetworkAdapter, createSQLiteAdapter } from './connection/adapter-factory';
 import { describeConnectionError, formatConnectionError } from './connection/errors';
 import { downloadRemoteSqlite, removeRemoteSqliteCopy } from './connection/remote-sqlite';
-import { testDatabaseConnection } from './connection/test-connection';
+import { guardMongoDestinations, mongoAuthority, testDatabaseConnection } from './connection/test-connection';
+import { cryptoManager } from '../security/crypto';
 import {
   disconnectAutoCreatedSshSessionIfUnused,
   setupDatabaseTunnel,
@@ -33,6 +35,10 @@ type ConnectionMode = 'local' | 'ssh';
  */
 export class DBConnectionManager {
   private connections: Map<string, ActiveConnection> = new Map();
+  /** Bumped whenever a profile's sessions are ended because it changed or was deleted. */
+  private configRevisions = new Map<string, number>();
+  /** Added to every profile's revision; bumped when all profiles change at once (backup restore). */
+  private revisionEpoch = 0;
   private mainWindow: BrowserWindow | null = null;
 
   /**
@@ -42,10 +48,30 @@ export class DBConnectionManager {
     this.mainWindow = window;
   }
 
+  /** Read before loading a profile and pass to connect(), which refuses if the profile changed since. */
+  configRevision(configId: string): number {
+    return this.revisionEpoch + (this.configRevisions.get(configId) ?? 0);
+  }
+
+  /** Makes every connect that read the profile before now refuse to register its session. */
+  invalidateConfig(configId: string): void {
+    this.configRevisions.set(configId, (this.configRevisions.get(configId) ?? 0) + 1);
+  }
+
+  /** invalidateConfig for every profile, e.g. before a backup restore replaces all rows. */
+  invalidateAllConfigs(): void {
+    this.revisionEpoch++;
+  }
+
   /**
    * Connect to a database.
    */
-  async connect(config: DBConnectionConfig, sshSessionId?: string): Promise<string> {
+  async connect(
+    config: DBConnectionConfig,
+    sshSessionId?: string,
+    revision = this.configRevision(config.id),
+    confirmDestination?: (destination: string) => Promise<boolean>
+  ): Promise<string> {
     const connectionId = uuidv4();
     const connectionMode = (config.connectionMode ||
       (config.sshTunnelEnabled ? 'ssh' : 'local')) as ConnectionMode;
@@ -64,6 +90,8 @@ export class DBConnectionManager {
     const connection: ActiveConnection = {
       id: connectionId,
       configId: config.id,
+      config: { ...config },
+      configRevision: revision,
       type: config.type,
       adapter: null as unknown as AnyAdapter,
       readOnly: config.readOnly === true,
@@ -79,7 +107,8 @@ export class DBConnectionManager {
         connectionMode,
         sshSessionId,
         connectionId,
-        connection
+        connection,
+        confirmDestination
       );
 
       connection.adapter = adapter;
@@ -89,6 +118,10 @@ export class DBConnectionManager {
       const isConnected = await adapter.testConnection();
       if (!isConnected) {
         throw new DBConnectionError('Connection test failed', 'CONNECTION_TEST_FAILED');
+      }
+      // The profile was changed or deleted while connecting: this adapter may use the old settings.
+      if (this.configRevision(config.id) !== revision) {
+        throw new DBConnectionError('The connection profile changed while connecting. Connect again.', 'PROFILE_CHANGED');
       }
 
       connection.status = 'connected';
@@ -226,6 +259,8 @@ export class DBConnectionManager {
    * Get connection info for dump/export operations.
    */
   getConnectionInfo(connectionId: string): {
+    config: DBConnectionConfig;
+    configRevision: number;
     sshSessionId?: string;
     localPort?: number;
     type: DBType;
@@ -238,6 +273,8 @@ export class DBConnectionManager {
     }
 
     return {
+      config: connection.config,
+      configRevision: connection.configRevision,
       sshSessionId: connection.sshSessionId,
       localPort: connection.localPort,
       type: connection.type,
@@ -284,6 +321,19 @@ export class DBConnectionManager {
   }
 
   /**
+   * Disconnect every session opened from a saved profile, e.g. after its read-only flag,
+   * target or credentials changed: a reconnect is the only way they apply.
+   */
+  async disconnectForConfig(configId: string): Promise<number> {
+    this.invalidateConfig(configId);
+    const connectionIds = Array.from(this.connections.values())
+      .filter((connection) => connection.configId === configId)
+      .map((connection) => connection.id);
+    await Promise.all(connectionIds.map((id) => this.disconnect(id)));
+    return connectionIds.length;
+  }
+
+  /**
    * Disconnect all connections for a specific SSH session.
    */
   async disconnectForSession(sshSessionId: string): Promise<void> {
@@ -307,9 +357,10 @@ export class DBConnectionManager {
    * Test a database connection without saving it.
    */
   async testConnection(
-    config: TestConnectionConfig
+    config: TestConnectionConfig,
+    confirm?: Parameters<typeof testDatabaseConnection>[1]
   ): Promise<{ success: boolean; error?: string; code?: string }> {
-    return testDatabaseConnection(config);
+    return testDatabaseConnection(config, confirm);
   }
 
   private async createAdapterForConnection(
@@ -317,7 +368,8 @@ export class DBConnectionManager {
     connectionMode: ConnectionMode,
     sshSessionId: string | undefined,
     connectionId: string,
-    connection: ActiveConnection
+    connection: ActiveConnection,
+    confirmDestination: (destination: string) => Promise<boolean> = async () => false
   ): Promise<AnyAdapter> {
     if (config.type === 'sqlite') {
       if (!(config as { isRemote?: boolean }).isRemote) {
@@ -335,8 +387,24 @@ export class DBConnectionManager {
     let effectiveHost: string | null = config.host;
     let effectivePort: number | null = config.port;
 
-    if (connectionMode === 'ssh' && config.sshHostId) {
-      const tunnelResult = await setupDatabaseTunnel(config, sshSessionId, connectionId);
+    const isMongo = config.type === 'mongodb';
+    const tunneled = connectionMode === 'ssh' && !!config.sshHostId;
+    // MongoDB gets the same destination rules as its connection test (testDatabaseConnection).
+    const assertUnlocked = () => {
+      if (!cryptoManager.isUnlocked()) throw new DBConnectionError('App is locked', 'APP_LOCKED');
+    };
+    const refuse = () => new DBConnectionError('The database destination is not allowed', 'DESTINATION_NOT_ALLOWED');
+
+    if (tunneled) {
+      const tunnelResult = await setupDatabaseTunnel(config, sshSessionId, connectionId, isMongo ? {
+        validateRemoteHost: async (remoteHost, sshHostname) => {
+          const target = remoteHost.replace(/^\[|\]$/g, '');
+          // The SSH server resolves hostnames, so aliases to metadata are outside this check.
+          if (isBlockedMongoHost(target)) throw refuse();
+          if (!await confirmDestination(`${mongoAuthority(target, config.port ?? 27017)} via ${sshHostname}`)) throw refuse();
+          assertUnlocked();
+        },
+      } : undefined);
       effectiveHost = '127.0.0.1';
       effectivePort = tunnelResult.localPort;
       connection.tunnelId = tunnelResult.tunnelId;
@@ -362,6 +430,17 @@ export class DBConnectionManager {
       throw new DBConnectionError(`Host and port are required for ${config.type}`, 'INVALID_CONFIG');
     }
 
+    if (isMongo && !tunneled) {
+      const guard = await guardMongoDestinations(
+        // The adapter dials the saved URI (or host) directly: check exactly that.
+        { ...config, connectionMode: 'local', sshTunnelEnabled: false } as unknown as TestConnectionConfig,
+        confirmDestination
+      );
+      if (!guard) throw refuse();
+      assertUnlocked();
+      return createNetworkAdapter({ ...config, mongoDestinationGuard: guard }, effectiveHost, effectivePort);
+    }
+
     return createNetworkAdapter(config, effectiveHost, effectivePort);
   }
 
@@ -385,8 +464,9 @@ export class DBConnectionManager {
       }
     }
 
+    // Close an adapter that did connect (failed test, profile changed meanwhile).
+    await connection.adapter?.disconnect().catch(() => undefined);
     if (connection.tempDir) {
-      await connection.adapter?.disconnect().catch(() => undefined);
       await removeRemoteSqliteCopy(connection.tempDir);
     }
 

@@ -3,7 +3,7 @@ import { BrowserWindow, dialog, type WebContents } from 'electron';
 import { realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { Kysely } from 'kysely';
-import { openHostStream } from '../../http/host-stream';
+import { establishApiSshPins, openHostStream } from '../../http/host-stream';
 import {
   sendPreparedRequest,
   type EventStreamHooks,
@@ -26,16 +26,21 @@ import {
   type PickedFiles,
 } from '../../http/request-files';
 import { logger } from '../../logger';
+import { cryptoManager } from '../../security/crypto';
+import { hostRouteKey } from '../../ssh/host-key-store';
 import { safeHandle } from '../safe-ipc';
 import type { TokenStore } from '../../http/oauth';
 import { createCookieJar } from './cookies';
-import { createTokenStore, oauthTokenProvider } from './oauth';
+import { confirmOAuthEndpoints, createTokenStore, oauthTokenProvider } from './oauth';
 import {
+  confirmSecretVariables,
   exportCurl,
   loadCollectionChain,
+  loadRequestSshRoute,
   loadVariableScopes,
   revealAuthSecret,
   saveHistory,
+  approveSavedAuthDestination,
 } from './request-context';
 import {
   cancelRequestSchema,
@@ -160,23 +165,48 @@ export async function prepareForSend(
   config: HttpRequestConfig,
   signal: AbortSignal,
   options: ExecuteOptions & { webSocket?: boolean } = {}
-): Promise<PreparedRequest> {
+): Promise<PreparedRequest & { sshRouteKey?: string }> {
   const owner = config.requestId ? ({ type: 'request', id: config.requestId } as const) : null;
   const revealed = await revealAuthSecret(db, config, await loadCollectionChain(db, config.collectionId), owner);
+  const { savedRequest } = revealed;
+  const hostId = config.networkHostId;
+  const readRoute = () => loadRequestSshRoute(db, hostId!);
+  let sshRoute = hostId ? await readRoute() : undefined;
+  const assertActive = () => {
+    if (signal.aborted) throw new ApiRequestError('CANCELLED', 'Request cancelled');
+  };
+  const establishPins = async () => {
+    assertActive();
+    if (hostId && sshRoute) sshRoute = await establishApiSshPins(hostId, sshRoute, readRoute);
+    assertActive();
+    return sshRoute;
+  };
   const { scopes, locked } = await loadVariableScopes(db, config, revealed.chain);
   if (options.runtimeVariables) scopes.unshift({ scope: 'runtime', variables: options.runtimeVariables });
-  return prepareRequest(
+  const prepared = await prepareRequest(
     { ...config, authConfig: revealed.authConfig },
     {
       scopes,
       variablesLocked: locked,
+      confirmSecretVariables: async (urls, used, direct) => {
+        await confirmSecretVariables(db, config, urls, used, direct, direct ? undefined : await establishPins());
+        if (!cryptoManager.isUnlocked()) throw new ApiRequestError('VAULT_LOCKED', 'Unlock OwnShell to use secret variables');
+        if (signal.aborted) throw new ApiRequestError('CANCELLED', 'Request cancelled');
+      },
       authChain: revealed.chain,
+      validateAuthDestination: savedRequest && ((url, headers) =>
+        approveSavedAuthDestination(db, savedRequest, config, url, headers, signal, establishPins)),
       // Token endpoint requests go direct, never through the request's SSH host; Cancel reaches them too.
-      oauthToken: oauthTokenProvider(tokens, owner, { signal }),
+      oauthToken: oauthTokenProvider(tokens, owner, { signal, confirmEndpoints: (urls) => confirmOAuthEndpoints(db, urls) }),
       loadFile: (filePath, maxBytes) => loadRequestFile(filePath, pickedFiles, maxBytes),
       webSocket: options.webSocket,
     }
   );
+  if ((savedRequest || prepared.secretVariables?.length) && !cryptoManager.isUnlocked()) {
+    throw new ApiRequestError('VAULT_LOCKED', 'Unlock OwnShell to use saved auth');
+  }
+  await establishPins();
+  return { ...prepared, sshRouteKey: sshRoute?.length ? hostRouteKey(sshRoute) : undefined };
 }
 
 export async function handleExecuteRequest(
@@ -195,7 +225,7 @@ export async function handleExecuteRequest(
     const prepareMs = performance.now() - started;
 
     const sent = await sendPreparedRequest(prepared, config.networkHostId, {
-      openHostStream,
+      openHostStream: (id, hostname, port) => openHostStream(id, hostname, port, prepared.sshRouteKey),
       timeoutMs: (config.timeoutSeconds ?? 30) * 1000,
       followRedirects: config.followRedirects,
       verifyTls: config.verifyTls,

@@ -1,4 +1,4 @@
-import type { IpcRenderer, IpcRendererEvent } from 'electron';
+import { webUtils, type IpcRenderer, type IpcRendererEvent } from 'electron';
 
 export interface SftpTransferProgressEvent {
   transferId: string;
@@ -25,18 +25,7 @@ export interface SftpQueueChangedEvent {
 export function createSftpStandaloneApi(ipcRenderer: IpcRenderer) {
   return {
     // Connection management
-    connect: (params: {
-      hostId: string;
-      hostname: string;
-      port: number;
-      username: string;
-      authType: 'password' | 'key';
-      passwordEncrypted?: string;
-      privateKeyEncrypted?: string;
-      passphraseEncrypted?: string;
-      jumpHostId?: string | null;
-      hostLabel?: string;
-    }) => ipcRenderer.invoke('sftp:connect', params),
+    connect: (params: { hostId: string }) => ipcRenderer.invoke('sftp:connect', params),
     disconnect: (connectionId: string) => ipcRenderer.invoke('sftp:disconnect', { connectionId }),
     getConnections: () => ipcRenderer.invoke('sftp:get-connections'),
     isConnected: (connectionId: string) =>
@@ -73,8 +62,17 @@ export function createSftpStandaloneApi(ipcRenderer: IpcRenderer) {
     // File dialogs
     showSaveDialog: (params?: { defaultPath?: string; title?: string }) =>
       ipcRenderer.invoke('sftp:show-save-dialog', params || {}),
-    showOpenDialog: (params?: { title?: string; multiple?: boolean; directories?: boolean }) =>
+    showOpenDialog: (params?: { title?: string; multiple?: boolean; directories?: boolean; transferFolder?: boolean }) =>
       ipcRenderer.invoke('sftp:show-open-dialog', params || {}),
+
+    grantDroppedFiles: async (files: File[]): Promise<{
+      success: boolean;
+      files?: Array<{ path: string; isDirectory: boolean; size: number }>;
+      error?: { message: string };
+    }> => {
+      const paths = files.slice(0, 500).map((file) => webUtils.getPathForFile(file)).filter(Boolean);
+      return paths.length ? ipcRenderer.invoke('sftp:grant-dropped-files', paths) : { success: false };
+    },
 
     // Local filesystem operations (for standalone browser dual-pane)
     listLocalDirectory: (path: string) =>

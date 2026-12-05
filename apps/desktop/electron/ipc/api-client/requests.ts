@@ -10,9 +10,11 @@ import type {
 import type { IpcMainInvokeEvent } from 'electron';
 import type { Kysely } from 'kysely';
 import { v4 as uuidv4 } from 'uuid';
-import { assertSecureOAuthUrls, publicAuthConfig, storedAuthConfig } from '../../http/oauth';
+import { assertRetainedOAuthEndpoints, assertSecureOAuthUrls, AUTH_SECRET_FIELDS, retainsStoredSecret, publicAuthConfig, storedAuthConfig } from '../../http/oauth';
+import { ApiRequestError, resolveAuth } from '../../http/prepare-request';
+import { confirmAuthDestination, confirmVariableAuth, hasStoredAuth, loadCollectionChain, savedRequestOrigin } from './request-context';
 import { logger } from '../../logger';
-import { encryptLegacyAuthSecrets, encryptSecret } from './oauth';
+import { clearOAuthTokens, encryptLegacyAuthSecrets, encryptSecret } from './oauth';
 import { safeHandle, safeHandleArgs } from '../safe-ipc';
 import {
   collectionIdSchema,
@@ -54,10 +56,10 @@ export function registerApiRequestHandlers(db: Kysely<Database>): void {
     handleGetRequestsByCollection(db, _event, collectionId)
   );
   safeHandle('api:requests:create', requestSchema, async (_event, data) =>
-    handleCreateRequest(db, _event, data)
+    db.transaction().execute((trx) => handleCreateRequest(trx, _event, data))
   );
   safeHandleArgs('api:requests:update', requestUpdateArgsSchema, (_event, [id, data]) =>
-    handleUpdateRequest(db, _event, id, data)
+    db.transaction().execute((trx) => handleUpdateRequest(trx, _event, id, data))
   );
   safeHandle('api:requests:delete', idSchema, async (_event, id) =>
     handleDeleteRequest(db, _event, id)
@@ -133,6 +135,22 @@ async function handleGetRequestsByCollection(
   }
 }
 
+async function confirmInheritedAuth(
+  db: Kysely<Database>,
+  authType: RequestAuthType,
+  collectionId: string | null,
+  url: string
+): Promise<void> {
+  const origin = savedRequestOrigin(url);
+  if (!origin || !collectionId || authType !== 'inherit') return;
+  const chain = await loadCollectionChain(db, collectionId);
+  const { sourceId } = resolveAuth(authType, '{}', chain);
+  const source = chain.find((entry) => entry.id === sourceId);
+  if (source && hasStoredAuth(source.auth_type, source.auth_config)) {
+    await confirmAuthDestination(db, origin);
+  }
+}
+
 async function handleCreateRequest(
   db: Kysely<Database>,
   _event: IpcMainInvokeEvent,
@@ -178,6 +196,8 @@ async function handleCreateRequest(
       last_executed_at: null,
     };
 
+    await confirmInheritedAuth(db, request.auth_type, request.collection_id, request.url);
+    await confirmVariableAuth(db, request.auth_type, data.auth_config ?? request.auth_config, savedRequestOrigin(request.url));
     await db.insertInto('api_requests').values(request).execute();
 
     logger.info('API request created', {
@@ -203,17 +223,39 @@ async function handleUpdateRequest(
       ...data,
       updated_at: Date.now(),
     };
+    const existing = await db.selectFrom('api_requests').selectAll().where('id', '=', id).executeTakeFirst();
+    const authType = data.auth_type ?? existing?.auth_type ?? 'none';
     if (data.auth_config !== undefined || data.auth_type !== undefined) {
-      const existing = await db
-        .selectFrom('api_requests')
-        .select(['auth_type', 'auth_config'])
-        .where('id', '=', id)
-        .executeTakeFirst();
-      const authType = data.auth_type ?? existing?.auth_type ?? 'none';
-      // Check the config that will be in effect, also when only the type changes.
       assertSecureOAuthUrls(authType, data.auth_config ?? existing?.auth_config ?? '{}');
       if (data.auth_config !== undefined) {
+        if (existing) assertRetainedOAuthEndpoints(existing.auth_config, data.auth_config);
         update.auth_config = storedAuthConfig(authType, data.auth_config, existing?.auth_config, encryptSecret);
+      }
+    }
+    const destinationChanged = existing &&
+        ((data.url !== undefined && data.url !== existing.url &&
+          (!savedRequestOrigin(existing.url) || savedRequestOrigin(data.url) !== savedRequestOrigin(existing.url))) ||
+         (data.network_host_id !== undefined && data.network_host_id !== existing.network_host_id) ||
+         (data.verify_tls === 0 && existing.verify_tls !== 0));
+    if (existing && destinationChanged &&
+        Object.values(AUTH_SECRET_FIELDS).some((field) => retainsStoredSecret(field, existing.auth_config, data.auth_config))) {
+      throw new ApiRequestError('AUTH_DESTINATION_CHANGED', 'Re-enter the stored auth secret when changing its destination');
+    }
+
+    if (existing) {
+      const next = { ...existing, ...update };
+      const authOwnerChanged = next.collection_id !== existing.collection_id || next.auth_type !== existing.auth_type;
+      if (destinationChanged || authOwnerChanged) {
+        await confirmInheritedAuth(db, authType, next.collection_id, next.url);
+        const previousChain = existing.auth_type === 'inherit'
+          ? await loadCollectionChain(db, existing.collection_id) : [];
+        const { type, sourceId } = resolveAuth(existing.auth_type, existing.auth_config, previousChain);
+        // A folder's tokens are per origin and bound to it, and serve its other requests: keep them.
+        if (type === 'oauth2' && !sourceId) await clearOAuthTokens(db, `request:${id}`);
+      }
+      if (destinationChanged || authOwnerChanged ||
+          (update.auth_config !== undefined && next.auth_config !== existing.auth_config)) {
+        await confirmVariableAuth(db, authType, data.auth_config ?? next.auth_config, savedRequestOrigin(next.url));
       }
     }
 
@@ -236,7 +278,7 @@ async function handleUpdateRequest(
 async function handleDeleteRequest(db: Kysely<Database>, _event: IpcMainInvokeEvent, id: string) {
   try {
     await db.deleteFrom('api_requests').where('id', '=', id).execute();
-    await db.deleteFrom('api_oauth_tokens').where('owner_key', '=', `request:${id}`).execute();
+    await clearOAuthTokens(db, `request:${id}`);
     logger.info('API request deleted', { id });
   } catch (error) {
     logger.error('Failed to delete API request', { id, error });
