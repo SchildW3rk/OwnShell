@@ -110,6 +110,12 @@ public enum TeamProtocol {
 
     // MARK: Items
 
+    static func itemRevisionNumber(_ revision: String) -> Int64? {
+        let pattern = #"\A[1-9][0-9]{0,14}:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z"#
+        guard revision.range(of: pattern, options: .regularExpression) != nil else { return nil }
+        return Int64(revision.prefix(while: { $0 != ":" }))
+    }
+
     public struct Item: Sendable, Identifiable, Equatable {
         public let kind: String
         public let id: String

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import * as electron from 'electron';
 import { HostQueries, SettingsQueries, SETTINGS_KEYS } from '@ownshell/core';
-import { PROTOCOL, PROTOCOL_HEADER } from '@ownshell/sync-protocol';
+import { itemRevisionNumber, PROTOCOL, PROTOCOL_HEADER } from '@ownshell/sync-protocol';
 import { createHub, loadCertificate } from '../../sync-hub/src/hub';
 import { dbConnectionManager } from '../electron/db-explorer/connection-manager';
 import { endDeletedHostSessions } from '../electron/db/host-deletion';
@@ -17,7 +17,7 @@ import { clearEncryptedData, cryptoManager } from '../electron/security/crypto';
 import { initHostKeyStore, loadHostRoute } from '../electron/ssh/host-key-store';
 import { claimHub, hubAdmin, hubMembers, joinHub, syncHub } from '../electron/team-hub/team';
 import { deleteTeamRows, withTeamLock } from '../electron/team-vault/sync';
-import { createMeta, nextFolderRevision, writeItem } from '../electron/team-vault/format';
+import { createMeta, nextFolderRevision, readItems, writeItem } from '../electron/team-vault/format';
 import { addHost, addLegacyTunnel, createDb, master as fakeMaster, T, uuid } from './team-test-helpers';
 
 type Handler = (event: unknown, ...args: unknown[]) => Promise<unknown>;
@@ -330,10 +330,16 @@ test('forced purges block surviving SSH routes and close their database sessions
       assert.equal((await hosts.getById(uuid(2)))?.jump_host_missing, 1);
       await assert.rejects(loadHostRoute(uuid(2)), /Jump Host für diese Route wurde entfernt/);
       await assert.rejects(loadHostRoute(uuid(3)), /Jump Host für diese Route wurde entfernt/);
+      for (const jumpHostId of [uuid(2), uuid(3)]) {
+        const result = await invoke('db:hosts:validate-jump-chain', { hostId: null, jumpHostId }) as { valid: boolean; error?: string };
+        assert.equal(result.valid, false);
+        assert.match(result.error ?? '', /Jump Host für diese Route wurde entfernt/);
+      }
       assert.deepEqual(await invoke('db:hosts:update', uuid(2), { label: 'New label' }), { success: true });
       await assert.rejects(loadHostRoute(uuid(3)), /Jump Host für diese Route wurde entfernt/);
       assert.deepEqual(await invoke('db:hosts:update', uuid(2), { jump_host_id: null }), { success: true });
       assert.deepEqual((await loadHostRoute(uuid(3))).map(({ id }) => id), [uuid(3), uuid(2)]);
+      assert.deepEqual(await invoke('db:hosts:validate-jump-chain', { hostId: null, jumpHostId: uuid(3) }), { valid: true, chain: [uuid(3), uuid(2)] });
       assert.equal((await db.selectFrom('db_connections').select('remote_host_id')
         .where('id', '=', 'remote-sqlite').executeTakeFirstOrThrow()).remote_host_id, uuid(3));
     });
@@ -396,6 +402,9 @@ test('password recovery closes affected tunnels and still rejects old folder con
   await invoke('team-vaults:setPassword', { id, password });
   await invoke('team-vaults:sync', id);
   assert.equal(await db.selectFrom('vault_credentials').select('id').executeTakeFirst(), undefined);
-  assert.deepEqual({ ...await state() }, { rev: deletedRev, hash: null });
+  const republished = (await readItems(folder, id, key)).items.get(`credential:${old.id}`);
+  assert.equal(republished?.deleted, true);
+  assert.equal(itemRevisionNumber(republished?.rev), itemRevisionNumber(deletedRev) + 1);
+  assert.deepEqual({ ...await state() }, { rev: republished?.rev, hash: null });
   assert.ok(await db.selectFrom('hosts').select('id').where('id', '=', uuid(1)).executeTakeFirst(), 'unchanged live item is re-imported');
 });

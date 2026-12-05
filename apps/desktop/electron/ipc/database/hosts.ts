@@ -2,7 +2,7 @@ import { HostQueries, HostUpdate, NewHost, SettingsQueries, type Database } from
 import { BrowserWindow } from 'electron';
 import type { Kysely } from 'kysely';
 import { confirmHostKeyReset } from '../../ssh/host-key-prompt';
-import { hostKeyResetSetting } from '../../ssh/host-key-store';
+import { assertJumpRouteAvailable, hostKeyResetSetting } from '../../ssh/host-key-store';
 import { v4 as uuidv4 } from 'uuid';
 import { logger } from '../../logger';
 import { endDeletedHostSessions, prepareHostDeletion, refuseIfJumpHost } from '../../db/host-deletion';
@@ -195,7 +195,7 @@ export function registerHostHandlers(hostQueries: HostQueries, db: Kysely<Databa
   safeHandle('db:hosts:validate-jump-chain', jumpChainSchema, async (_event, params) => {
     try {
       logger.debug('IPC: db:hosts:validate-jump-chain', params);
-      return await validateJumpChain(hostQueries, params.hostId, params.jumpHostId);
+      return await validateJumpChain(hostQueries, db, params.hostId, params.jumpHostId);
     } catch (error) {
       logger.error('Failed to validate jump chain', error);
       return {
@@ -208,6 +208,7 @@ export function registerHostHandlers(hostQueries: HostQueries, db: Kysely<Databa
 
 async function validateJumpChain(
   hostQueries: HostQueries,
+  db: Kysely<Database>,
   hostId: string | null,
   jumpHostId: string
 ): Promise<{ valid: boolean; error?: string; chain?: string[] }> {
@@ -251,6 +252,7 @@ async function validateJumpChain(
       };
     }
 
+    await assertJumpRouteAvailable([host], db);
     currentId = host.jump_host_id || null;
   }
 

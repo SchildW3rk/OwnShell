@@ -280,7 +280,9 @@ export async function keepUnsentAsPersonal(db: Trx, crypto: MasterCrypto, teamId
       const fields = localFields(crypto, kind, row, teamKeys, teamHosts);
       const hash = typeof fields === 'string' ? null : fieldsHash(hashKey, kind, fields);
       const previous = states.get(`${kind}:${row.id}`);
-      if (hashBeforeRestore(previous) !== undefined || (hash !== null && previous === hash)) continue;
+      const restored = hashBeforeRestore(previous);
+      // Legacy restore markers cannot distinguish team content from an offline edit.
+      if (restored === '' || (hash !== null && (restored ?? previous) === hash)) continue;
       await db.updateTable(TABLE[kind] as 'hosts').set({ team_vault_id: null }).where('id', '=', row.id).execute();
     }
   }
@@ -361,7 +363,7 @@ export async function syncItems(db: Kysely<Database>, crypto: MasterCrypto, targ
 
       const hosts = new HostQueries(trx);
       const hostApplies = new Map<string, { fields: TeamFields['host']; save: () => Promise<void> }>();
-      const hostDeletes = new Map<string, { rev: string; copy?: AnyRow }>();
+      const hostDeletes = new Map<string, { rev: string; copy?: AnyRow; restored: boolean }>();
       const applied = new Map<string, string>();
 
       const apply = async (payload: TeamPayload, exists: boolean, afterApply?: () => Promise<void>) => {
@@ -404,8 +406,8 @@ export async function syncItems(db: Kysely<Database>, crypto: MasterCrypto, targ
         result.deleted += 1;
       };
 
-      const acceptDeletion = async (file: TeamPayload, copy?: AnyRow) => {
-        if (kind === 'host') hostDeletes.set(file.id, { rev: file.rev, copy });
+      const acceptDeletion = async (file: TeamPayload, copy?: AnyRow, restored = false) => {
+        if (kind === 'host') hostDeletes.set(file.id, { rev: file.rev, copy, restored });
         else await remove(file.id, file.rev, copy);
       };
 
@@ -442,8 +444,8 @@ export async function syncItems(db: Kysely<Database>, crypto: MasterCrypto, targ
         const row = local.get(itemId);
         const file = remote.items.get(`${kind}:${itemId}`);
         if (!keepCopy && target.canWrite && target.canDelete && !row && file && !file.deleted && floor?.hash === null &&
-            itemRevisionNumber(file.rev) === itemRevisionNumber(floor.rev)) {
-          // A concurrent live version cannot undo a deletion this Mac has already accepted.
+            itemRevisionNumber(file.rev) <= itemRevisionNumber(floor.rev)) {
+          // Repair the folder when a stale or concurrent live version replaces an accepted tombstone.
           writes.push({
             payload: { kind, id: itemId, rev: outgoingRevision(itemId, file.rev), updatedAt: Date.now(), deleted: true },
             hash: null, parent: file.rev,
@@ -462,7 +464,7 @@ export async function syncItems(db: Kysely<Database>, crypto: MasterCrypto, targ
         }
         if (reconcile && !file) continue; // Wait for the authoritative item before comparing restored content.
         if (reconcile && row && file?.deleted) {
-          await acceptDeletion(file);
+          await acceptDeletion(file, undefined, true);
           continue;
         }
         const rowHash = row ? hashOf(row) : undefined;
@@ -570,8 +572,8 @@ export async function syncItems(db: Kysely<Database>, crypto: MasterCrypto, targ
       }
 
       if (hostDeletes.size > 0) {
-        // SET NULL would silently remove a hop from surviving hosts (including personal copies).
-        // A tombstone can wait until their updated routes or tombstones have been applied.
+        // Ordinary tombstones can wait for updated routes. A restored hop must honor the
+        // tombstone now, so prepareHostDeletion blocks the routes that still depend on it.
         const hostsWithJumps = await trx.selectFrom('hosts').select(['id', 'jump_host_id'])
           .where('jump_host_id', 'is not', null).execute();
         const jumps = new Map(hostsWithJumps.map((row) => [row.id, row.jump_host_id!]));
@@ -579,14 +581,19 @@ export async function syncItems(db: Kysely<Database>, crypto: MasterCrypto, targ
         for (const [hostId, jump] of jumps) {
           if (hostDeletes.has(hostId) && !hostDeletes.get(hostId)?.copy) continue;
           let next: string | undefined = jump;
-          while (next && hostDeletes.has(next) && !needed.has(next)) {
+          while (next && hostDeletes.has(next) && !hostDeletes.get(next)?.restored && !needed.has(next)) {
             needed.add(next);
             next = jumps.get(next);
           }
         }
-        affectedProfiles = await prepareHostDeletion(trx, [...hostDeletes.keys()].filter((id) => !needed.has(id)));
-        for (const [id, { rev, copy }] of hostDeletes) {
-          if (!needed.has(id)) await remove(id, rev, copy);
+        const deletions = [...hostDeletes].filter(([id]) => !needed.has(id));
+        // Create surviving copies before blocking routes that use a deleted hop.
+        for (const [, { copy }] of deletions) {
+          if (copy) await keepConflictCopy(copy);
+        }
+        affectedProfiles = await prepareHostDeletion(trx, deletions.map(([id]) => id));
+        for (const [id, { rev }] of hostDeletes) {
+          if (!needed.has(id)) await remove(id, rev);
           else result.issues.push({ reason: 'missing-ref', kind: 'host', id, label: rowLabel(kind, local.get(id)) });
         }
       }

@@ -11,7 +11,7 @@ import { migrateTransferHistoryHostId } from '../electron/db/init';
 import { clearEncryptedData, cryptoManager } from '../electron/security/crypto';
 import { nextFolderRevision, type TeamFields, type TeamPayload } from '../electron/team-vault/format';
 import { RESTORED_TEAM_HASH, syncItems, withTeamLock, type SyncTarget } from '../electron/team-vault/sync';
-import { addHost, createDb, master, T, uuid } from './team-test-helpers';
+import { addHost, addLegacyTunnel, createDb, master, T, uuid } from './team-test-helpers';
 
 const teamId = uuid(100);
 const hashKey = Buffer.alloc(32, 4);
@@ -283,7 +283,37 @@ test('a writable Mac honors a newer tombstone after restoring an older shared cr
   assert.deepEqual(writes, []);
 });
 
-test('a temporarily missing folder tombstone still rejects older revisions', async (t) => {
+test('a restored jump host is deleted and its personal dependents are blocked', async (t) => {
+  const app = await fixture(t);
+  const { db, crypto, sync, getHost, getState } = app;
+  t.mock.method(cryptoManager, 'isUnlocked', crypto.isUnlocked);
+  t.mock.method(cryptoManager, 'encryptData', crypto.encrypt);
+  t.mock.method(cryptoManager, 'decryptData', crypto.decrypt);
+  const rev = nextFolderRevision(undefined);
+  const folder = { conflicts: 'newer-wins' as const };
+  await sync([host(1, {}, rev)], folder);
+  await addHost(app, 2, 'Personal host', null, { jump_host_id: uuid(1) });
+  const manager = new BackupManager(db);
+  const backup = await manager.decryptVault(await manager.exportVault('test backup'), 'test backup');
+  await manager.restoreVault(backup);
+  await addLegacyTunnel(db, uuid(2), 'personal-tunnel');
+  const disconnect = t.mock.method(dbConnectionManager, 'disconnectForConfig', async (_id: string) => {
+    assert.equal(await getHost(1), undefined, 'cleanup runs after commit');
+  });
+
+  const deletedRev = nextFolderRevision(rev);
+  assert.equal((await sync([tombstone(1, deletedRev)], folder)).deleted, 1);
+  assert.equal(await getHost(1), undefined);
+  const personal = await getHost(2);
+  assert.equal(personal?.team_vault_id, null);
+  assert.equal(personal?.jump_host_id, null);
+  assert.equal(personal?.jump_host_missing, 1);
+  assert.equal((await getState(uuid(1)))?.rev, deletedRev);
+  assert.equal((await getState(uuid(1)))?.hash, null);
+  assert.deepEqual(disconnect.mock.calls.map(({ arguments: args }) => args), [['personal-tunnel']]);
+});
+
+test('a writable Mac republishes a folder tombstone over older and same-number live files', async (t) => {
   const { sync, getHost, getState, writes } = await fixture(t);
   const folder = { conflicts: 'newer-wins' as const };
   const firstRev = nextFolderRevision(undefined);
@@ -292,7 +322,16 @@ test('a temporarily missing folder tombstone still rejects older revisions', asy
   await sync([tombstone(1, deletedRev)], folder);
   await sync([], folder);
   assert.equal((await getState(uuid(1)))?.rev, deletedRev);
-  assert.equal((await sync([host(1, {}, firstRev)], folder)).received, 0);
-  assert.equal(await getHost(1), undefined);
-  assert.deepEqual(writes, []);
+  let accepted = deletedRev;
+  for (const liveRev of [firstRev, nextFolderRevision(deletedRev)]) {
+    const result = await sync([host(1, {}, liveRev)], folder);
+    assert.equal(result.received, 0);
+    assert.equal(result.sent, 1);
+    assert.equal(await getHost(1), undefined);
+    const republished = writes.at(-1)!;
+    assert.equal(republished.deleted, true);
+    assert.equal(Number(republished.rev.split(':')[0]), Number(accepted.split(':')[0]) + 1);
+    assert.equal((await getState(uuid(1)))?.rev, republished.rev);
+    accepted = republished.rev;
+  }
 });

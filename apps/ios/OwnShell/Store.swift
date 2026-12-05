@@ -16,13 +16,15 @@ enum Store {
         return try? JSONDecoder().decode(TeamConfig.self, from: data)
     }
 
-    static func saveConfig(_ config: TeamConfig) {
-        guard let data = try? JSONEncoder().encode(config) else { return }
+    static func saveConfig(_ config: TeamConfig) throws {
+        let data = try JSONEncoder().encode(config)
         let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
         let update: [String: Any] = [kSecValueData as String: data, kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
-        if SecItemUpdate(base as CFDictionary, update as CFDictionary) == errSecItemNotFound {
-            SecItemAdd(base.merging(update) { $1 } as CFDictionary, nil)
+        var status = SecItemUpdate(base as CFDictionary, update as CFDictionary)
+        if status == errSecItemNotFound {
+            status = SecItemAdd(base.merging(update) { $1 } as CFDictionary, nil)
         }
+        guard status == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
     }
 
     private static var cacheURL: URL {

@@ -53,6 +53,35 @@ final class ProtocolTests: XCTestCase {
         XCTAssertThrowsError(try Team.open(v["sync"]!, &cfg)) { XCTAssertEqual($0 as? TeamError, .removed) }
     }
 
+    func testPersistsRevisionFloorsForUpdatesAndTombstones() throws {
+        let v = try vectors()
+        let signed = try XCTUnwrap(v["sync"]?["policy"])
+        let original = try XCTUnwrap(v["sync"]?["items"]?.array)
+        let updated = try XCTUnwrap(v["revisions"]?["updatedCredential"])
+        let sameNumber = try XCTUnwrap(v["revisions"]?["otherCredentialRevision"])
+        let tombstone = try XCTUnwrap(v["revisions"]?["deletedHost"])
+        func response(_ items: [JSONValue]) -> JSONValue { .object(["policy": signed, "items": .array(items)]) }
+
+        let initial = try phoneConfig(v)
+        var cfg = try JSONDecoder().decode(TeamConfig.self, from: JSONEncoder().encode(initial))
+        XCTAssertNil(cfg.itemRevisions, "existing configurations have no item floors")
+        XCTAssertEqual(try Team.open(response([original[0], original[1]]), &cfg).items.count, 2)
+        let current = response([updated, tombstone])
+        let latest = try Team.open(current, &cfg)
+        XCTAssertEqual(latest.items.map(\.kind), ["credential"])
+        XCTAssertEqual(latest.items.first?.fields["notes"]?.string, "Updated notes")
+
+        // The app stores the configuration in the Keychain and opens the response again offline.
+        cfg = try JSONDecoder().decode(TeamConfig.self, from: JSONEncoder().encode(cfg))
+        XCTAssertEqual(try Team.open(current, &cfg).items, latest.items)
+        _ = try Team.open(response([]), &cfg)
+        let saved = cfg
+        for items in [[original[1], tombstone], [sameNumber, tombstone], [updated, original[0]]] {
+            XCTAssertThrowsError(try Team.open(response(items), &cfg)) { XCTAssertEqual($0 as? TeamProtocol.Failure, .badItem) }
+            XCTAssertEqual(cfg, saved)
+        }
+    }
+
     func testCodesAndRequestText() throws {
         let v = try vectors()
         let phone = try XCTUnwrap(v["phone"])

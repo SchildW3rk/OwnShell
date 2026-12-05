@@ -17,6 +17,8 @@ public struct TeamConfig: Codable, Equatable, Sendable {
     public var status: Status
     public var permission: String?
     public var joinCode: String
+    // Optional so existing Keychain entries can be decoded and seeded from the verified cache.
+    var itemRevisions: [String: String]? = nil
 }
 
 public struct HubInfo: Sendable {
@@ -111,13 +113,31 @@ public enum Team {
         let teamKey = try TeamProtocol.unwrapKey(me.key, box: cfg.keys.box, org: policy.org, epoch: policy.epoch, device: cfg.device)
         var items: [TeamProtocol.Item] = []
         var invalid = 0
+        var revisions = cfg.itemRevisions ?? [:]
+        var seen = Set<String>()
         for item in raw["items"]?.array ?? [] {
+            let opened: TeamProtocol.Item?
             do {
-                if let opened = try TeamProtocol.openItem(item, policy: policy, teamKey: teamKey) { items.append(opened) }
+                opened = try TeamProtocol.openItem(item, policy: policy, teamKey: teamKey)
             } catch {
                 invalid += 1
+                continue
             }
+            let envelope = item["envelope"]
+            guard let kind = envelope?["kind"]?.string, let id = envelope?["id"]?.string,
+                  let revision = envelope?["rev"]?.string, let number = TeamProtocol.itemRevisionNumber(revision) else {
+                invalid += 1
+                continue
+            }
+            let key = "\(kind):\(id)"
+            guard seen.insert(key).inserted else { throw TeamProtocol.Failure.badItem }
+            if let previous = revisions[key], previous != revision {
+                guard let floor = TeamProtocol.itemRevisionNumber(previous), number > floor else { throw TeamProtocol.Failure.badItem }
+            }
+            revisions[key] = revision // Tombstones set a floor as well.
+            if let opened { items.append(opened) }
         }
+        cfg.itemRevisions = revisions
         cfg.policyVersion = policy.version
         cfg.teamName = policy.name
         cfg.permission = me.permission

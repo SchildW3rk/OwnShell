@@ -105,12 +105,20 @@ export const HostForm: React.FC<HostFormProps> = ({
     }
   };
 
-  // Get hosts that can be used as jump hosts (exclude self and hosts that would create cycles)
-  const availableJumpHosts = hosts.filter((h) => {
-    // Can't use self as jump host
-    if (host && h.id === host.id) return false;
-    return true;
-  });
+  const availableJumpHosts = React.useMemo(() => {
+    const byId = new Map(hosts.map((candidate) => [candidate.id, candidate]));
+    return hosts.filter((candidate) => {
+      const visited = new Set([host?.id]);
+      let hop: HostsTable | undefined = candidate;
+      while (hop) {
+        if (hop.jump_host_missing === 1 || visited.has(hop.id)) return false;
+        if (!hop.jump_host_id) return true;
+        visited.add(hop.id);
+        hop = byId.get(hop.jump_host_id);
+      }
+      return false;
+    });
+  }, [hosts, host?.id]);
   const keyOptions: AppSelectOption[] = availableKeys.map((key) => ({
     value: key.id,
     label: `${key.label} (${key.type.toUpperCase()})`,

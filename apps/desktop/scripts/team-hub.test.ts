@@ -7,7 +7,9 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { createHub, loadCertificate } from '../../sync-hub/src/hub';
 import { PROTOCOL, PROTOCOL_HEADER, itemRevisionNumber, newSigningKey, sealItem } from '@ownshell/sync-protocol';
+import { BackupManager } from '../electron/backup/backup-manager';
 import { dbConnectionManager } from '../electron/db-explorer/connection-manager';
+import { cryptoManager } from '../electron/security/crypto';
 import { hubRequest } from '../electron/team-hub/client';
 import { claimHub, activateRecoveryCode, draftRecoveryCode, hubAdmin, hubMembers, joinHub, listHubTeams, probeHub, restoreHub, syncHub } from '../electron/team-hub/team';
 import { withTeamLock } from '../electron/team-vault/sync';
@@ -122,8 +124,14 @@ test('team server: owner, approval, read-only, write, conflict copy, removal wit
     assert.ok(await hostRow(b, 1), 'nothing deleted on an unsigned removal');
     hub.store.db.prepare("UPDATE meta SET value = ? WHERE key = 'policy'").run(policyRow.value);
 
-    // An edit B never got to send survives B's removal as a personal item.
+    // An offline edit restored from backup survives B's removal as a personal item.
     await b.db.updateTable('hosts').set({ label: 'B offline edit', updated_at: Date.now() }).where('id', '=', uuid(2)).execute();
+    t.mock.method(cryptoManager, 'isUnlocked', b.crypto.isUnlocked);
+    t.mock.method(cryptoManager, 'encryptData', b.crypto.encrypt);
+    t.mock.method(cryptoManager, 'decryptData', b.crypto.decrypt);
+    const backups = new BackupManager(b.db);
+    const backup = await backups.decryptVault(await backups.exportVault('test backup'), 'test backup');
+    await backups.restoreVault(backup);
 
     // Removal: new team key, every item re-signed by the owner; the removed Mac loses access.
     await addLegacyTunnel(b.db, uuid(1));

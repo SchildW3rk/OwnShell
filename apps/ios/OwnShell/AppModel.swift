@@ -18,6 +18,7 @@ final class AppModel {
     /// The person's own hosts and keys on this phone.
     private(set) var personal: [TeamProtocol.Item] = []
     private var skipLock = false
+    private var refreshing = false
 
     /// Own and team items together, so a host can use a key or jump host from either.
     var items: [TeamProtocol.Item] { personal + (snapshot?.items ?? []) }
@@ -32,8 +33,13 @@ final class AppModel {
         #endif
         config = Store.loadConfig()
         personal = PersonalItems.load()
-        if var cfg = config, cfg.status == .member, let raw = Store.loadCache() {
-            snapshot = try? Team.open(raw, &cfg)
+        if let saved = config, saved.status == .member, let raw = Store.loadCache() {
+            var cfg = saved
+            if let opened = try? Team.open(raw, &cfg) {
+                if cfg != saved { try? Store.saveConfig(cfg) }
+                config = cfg
+                snapshot = opened
+            }
         }
         if !hasSecrets { locked = false }
         #if DEBUG
@@ -70,7 +76,7 @@ final class AppModel {
         defer { busy = false }
         do {
             let cfg = try await Team.join(invite, deviceName: UIDevice.current.name)
-            Store.saveConfig(cfg)
+            try Store.saveConfig(cfg)
             config = cfg
             pendingInvite = nil
             message = nil
@@ -80,25 +86,33 @@ final class AppModel {
     }
 
     func refresh() async {
-        guard var cfg = config else { return }
+        guard !refreshing, var cfg = config else { return }
+        refreshing = true
+        defer { refreshing = false }
         do {
-            if let raw = try await Team.fetch(&cfg) {
+            let raw = try await Team.fetch(&cfg)
+            guard config?.device == cfg.device else { return }
+            if let raw {
                 let opened = try Team.open(raw, &cfg)
+                // Persist the accepted revisions before replacing the offline response.
+                try Store.saveConfig(cfg)
                 Store.saveCache(raw)
+                config = cfg
                 snapshot = opened
                 lastSync = Date()
             }
             message = nil
         } catch TeamError.removed {
+            guard config?.device == cfg.device else { return }
             // Access was taken away (shown by a member list signed by the team): drop the copies.
             Store.clear()
             cfg.status = .removed
+            config = cfg
             snapshot = nil
         } catch {
+            guard config?.device == cfg.device else { return }
             message = describe(error)
         }
-        config = cfg
-        if cfg.status != .removed { Store.saveConfig(cfg) }
     }
 
     func leave() {

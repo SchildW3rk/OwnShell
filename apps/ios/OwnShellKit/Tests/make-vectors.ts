@@ -41,10 +41,19 @@ const host = sealItem(teamKey, { id: admin.device, sign: admin.sign }, { org, ki
   fields: { label: 'web-1 😀', hostname: 'web-1.example', port: 22, username: 'deploy', auth_type: 'password', password: 'pa"ss\\w0rd', key_id: null, jump_host_id: null, connection_type: 'ssh', persistent_session: 0 },
 });
 const credId = randomUUID();
-const credential = sealItem(teamKey, { id: admin.device, sign: admin.sign }, { org, kind: 'credential', id: credId, parent: `5:${randomUUID()}`, epoch }, {
+const credentialContent = {
   kind: 'credential', id: credId, updatedAt: 1764850000001,
   fields: { title: 'Grafana', username: 'ops', password: 'secret', url: 'https://grafana.example', notes: 'line 1\nline 2', tags: '' },
+};
+const credentialBase = { org, kind: 'credential' as const, id: credId, parent: `5:${randomUUID()}`, epoch };
+const author = { id: admin.device, sign: admin.sign };
+const credential = sealItem(teamKey, author, credentialBase, credentialContent);
+const credentialUpdate = { ...credentialBase, parent: credential.envelope.rev };
+const updatedCredential = sealItem(teamKey, author, credentialUpdate, {
+  ...credentialContent, fields: { ...credentialContent.fields, notes: 'Updated notes' },
 });
+const otherCredentialRevision = sealItem(teamKey, author, credentialUpdate, credentialContent);
+const deletedHost = sealItem(teamKey, author, { org, kind: 'host', id: hostId, parent: host.envelope.rev, epoch }, null);
 const deletion = sealItem(teamKey, { id: admin.device, sign: admin.sign }, { org, kind: 'snippet', id: randomUUID(), parent: `9:${randomUUID()}`, epoch }, null);
 // Must be rejected: written by a read-only member, and one with a changed signature.
 const byReader = sealItem(teamKey, { id: reader.device, sign: reader.sign }, { org, kind: 'snippet', id: randomUUID(), parent: null, epoch }, {
@@ -56,6 +65,7 @@ process.stdout.write(JSON.stringify({
   root: root.pub,
   phone: { device: phone.device, sign: phone.sign.priv, box: phone.box.priv, signPub: phone.sign.pub, boxPub: phone.box.pub },
   sync: { policy: signed, items: [host, credential, deletion, byReader, tampered], requests: [], addresses: ['10.13.13.1'] },
+  revisions: { updatedCredential, otherCredentialRevision, deletedHost },
   expected: {
     host: { id: hostId, password: 'pa"ss\\w0rd', label: 'web-1 😀' },
     credential: { id: credId, notes: 'line 1\nline 2' },
