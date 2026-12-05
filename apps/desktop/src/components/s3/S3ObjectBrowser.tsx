@@ -353,7 +353,7 @@ export const S3ObjectBrowser: React.FC<S3ObjectBrowserProps> = ({
                     <td className="px-2 py-2 align-middle" />
                     <td className="px-4 py-2 align-middle">
                       <div className="flex items-center gap-2">
-                        <FolderOpen className="w-4 h-4 text-[#DCAD5A]" />
+                        <FolderOpen className="w-4 h-4 text-warning" />
                         <span className="text-sm text-foreground">..</span>
                       </div>
                     </td>
@@ -410,7 +410,7 @@ export const S3ObjectBrowser: React.FC<S3ObjectBrowserProps> = ({
                         onMouseLeave={handleImageLeave}
                       >
                         {obj.isFolder ? (
-                          <FolderOpen className="w-4 h-4 text-[#DCAD5A]" />
+                          <FolderOpen className="w-4 h-4 text-warning" />
                         ) : (
                           <File className="w-4 h-4 text-muted-foreground" />
                         )}
@@ -515,7 +515,7 @@ export const S3ObjectBrowser: React.FC<S3ObjectBrowserProps> = ({
         >
           <button
             type="button"
-            className="w-full flex items-center gap-2 px-3 py-2 text-sm text-foreground hover:bg-primary hover:text-white transition-colors text-left"
+            className="w-full flex items-center gap-2 px-3 py-2 text-sm text-foreground hover:bg-primary hover:text-primary-foreground transition-colors text-left"
             onClick={() => handleContextMenuAction('open')}
           >
             <Download className="w-4 h-4" />
@@ -523,7 +523,7 @@ export const S3ObjectBrowser: React.FC<S3ObjectBrowserProps> = ({
           </button>
           <button
             type="button"
-            className="w-full flex items-center gap-2 px-3 py-2 text-sm text-foreground hover:bg-primary hover:text-white transition-colors text-left"
+            className="w-full flex items-center gap-2 px-3 py-2 text-sm text-foreground hover:bg-primary hover:text-primary-foreground transition-colors text-left"
             onClick={() => handleContextMenuAction('copy')}
           >
             <Copy className="w-4 h-4" />

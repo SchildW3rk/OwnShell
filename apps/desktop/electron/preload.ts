@@ -26,6 +26,15 @@ import { createTeamVaultsApi } from './preload/team-vaults';
 import { createTeamHubApi } from './preload/team-hub';
 
 const api = {
+  appearance: {
+    setMenuLanguage: (language: 'de' | 'en') =>
+      ipcRenderer.invoke('appearance:setMenuLanguage', language) as Promise<void>,
+    onReset: (callback: () => void) => {
+      const handler = () => callback();
+      ipcRenderer.on('appearance:reset', handler);
+      return () => ipcRenderer.removeListener('appearance:reset', handler);
+    },
+  },
   localPty: createLocalPtyApi(ipcRenderer),
   nativeSsh: createNativeSshApi(ipcRenderer),
   crypto: createCryptoApi(ipcRenderer),

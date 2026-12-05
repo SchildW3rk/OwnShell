@@ -12,12 +12,13 @@ import { useSnippetStore } from '../stores/useSnippetStore';
 import { useQueryClient } from '@tanstack/react-query';
 import { getCurrentLanguage } from '../i18n/config';
 import { useUpdaterState } from '../hooks/useUpdaterState';
-import { Database, Info, Settings as SettingsIcon, X } from 'lucide-react';
+import { Database, FileText, Info, Settings as SettingsIcon, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 import { AboutTab } from './settings-view/AboutTab';
 import { DataTab } from './settings-view/DataTab';
 import { GeneralTab } from './settings-view/GeneralTab';
+import { LicensesTab } from './settings-view/LicensesTab';
 import { WhatsNewModal } from '../components/changelog/WhatsNewModal';
 import type { BackupMode, LanguageCode, SettingsTab } from './settings-view/types';
 
@@ -224,6 +225,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
     { id: 'general', label: t('settings.general'), icon: <SettingsIcon className="w-4 h-4" /> },
     { id: 'data', label: t('settings.dataStorage'), icon: <Database className="w-4 h-4" /> },
     { id: 'about', label: t('settings.about'), icon: <Info className="w-4 h-4" /> },
+    { id: 'licenses', label: t('settings.licenses.title'), icon: <FileText className="w-4 h-4" /> },
   ];
 
   return (
@@ -231,7 +233,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
       <PageHeader
         icon={SettingsIcon}
         title={t('settings.title')}
-        subtitle={t('settings.subtitle')}
         actions={
           onClose ? (
             <button
@@ -248,6 +249,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
           <Tabs
             tabs={tabs}
             activeTab={activeTab}
+            className="flex-wrap gap-x-1 [&>button]:gap-1.5 [&>button]:px-2"
             onChange={(tabId) => setActiveTab(tabId as SettingsTab)}
           />
         }
@@ -295,6 +297,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
         )}
 
         {activeTab === 'about' && <AboutTab appVersion={appVersion} />}
+        {activeTab === 'licenses' && <LicensesTab />}
       </div>
 
       {showUpdateDetails && availableVersion && (

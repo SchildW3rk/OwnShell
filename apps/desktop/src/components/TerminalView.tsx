@@ -10,7 +10,6 @@ import { FitAddon } from '@xterm/addon-fit';
 import { useAppearanceStore } from '../stores/useAppearanceStore';
 import { useTerminalStore } from '../stores/useTerminalStore';
 import { useTunnelStore } from '../stores/useTunnelStore';
-import { useThemeStore } from '../stores/useThemeStore';
 import { useWorkspaceStore } from '../stores/useWorkspaceStore';
 import { useTerminalChromeStore } from '../stores/useTerminalChromeStore';
 import { normalizeTerminalFontFamily } from '../utils/appearance';
@@ -35,7 +34,7 @@ import {
   type SSHErrorEvent,
   sshSessionIds,
 } from './terminal-view/runtime';
-import { TERMINAL_FONT_FAMILY, TERMINAL_THEMES } from './terminal-view/themes';
+import { getTerminalTheme } from './terminal-view/themes';
 import { useSnippetsShortcut } from './terminal-view/useSnippetsShortcut';
 import { useTerminalAppearance } from './terminal-view/useTerminalAppearance';
 import { useTerminalResize } from './terminal-view/useTerminalResize';
@@ -76,7 +75,6 @@ export const TerminalView: React.FC<TerminalViewProps> = ({ sessionId: termSessi
     }))
   );
   const session = useTerminalStore((state) => state.sessions.find((s) => s.id === termSessionId));
-  const resolvedTheme = useThemeStore((state) => state.getResolvedTheme());
   const isActivePane = useWorkspaceStore((state) =>
     state.panes.some(
       (pane) =>
@@ -428,18 +426,17 @@ export const TerminalView: React.FC<TerminalViewProps> = ({ sessionId: termSessi
     const mountId = Symbol(termSessionId);
     activeMounts.set(termSessionId, mountId);
 
-    const currentTheme = useThemeStore.getState().getResolvedTheme();
     const initialAppearance = useAppearanceStore.getState();
     const term = new Terminal({
       fontFamily: normalizeTerminalFontFamily(
-        initialAppearance.terminalFontFamily || TERMINAL_FONT_FAMILY
+        initialAppearance.terminalFontFamily
       ),
       fontSize: initialAppearance.terminalFontSize,
       lineHeight: 1.2,
       cursorBlink: isActivePane,
       cursorInactiveStyle: 'none',
       cursorStyle: 'block',
-      theme: TERMINAL_THEMES[currentTheme],
+      theme: getTerminalTheme(),
       scrollback: 5000,
       allowProposedApi: true,
     });
@@ -488,12 +485,6 @@ export const TerminalView: React.FC<TerminalViewProps> = ({ sessionId: termSessi
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only run once on mount
   }, []);
-
-  useEffect(() => {
-    if (terminal.current) {
-      terminal.current.options.theme = TERMINAL_THEMES[resolvedTheme];
-    }
-  }, [resolvedTheme]);
 
   useTerminalAppearance({
     terminal,

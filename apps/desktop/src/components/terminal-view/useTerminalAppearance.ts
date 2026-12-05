@@ -1,6 +1,8 @@
 import { MutableRefObject, useEffect } from 'react';
 import type { FitAddon } from '@xterm/addon-fit';
 import type { Terminal } from '@xterm/xterm';
+import { selectTerminalColors, useThemeStore } from '../../stores/useThemeStore';
+import { xtermTheme } from './themes';
 import { normalizeTerminalFontFamily } from '../../utils/appearance';
 
 interface UseTerminalAppearanceOptions {
@@ -18,6 +20,11 @@ export function useTerminalAppearance({
   fontSize,
   onResize,
 }: UseTerminalAppearanceOptions): void {
+  const colors = useThemeStore(selectTerminalColors);
+  useEffect(() => {
+    if (terminal.current) terminal.current.options.theme = xtermTheme(colors);
+  }, [terminal, colors]);
+
   useEffect(() => {
     if (!terminal.current || !fitAddon.current) return;
 

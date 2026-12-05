@@ -27,7 +27,7 @@
 
   /* --- Primary (Brand Cyan) --- */
   --primary: 187 92% 43%; /* #06b6d4 - Primary actions */
-  --primary-foreground: 0 0% 100%; /* White text on primary */
+  --primary-foreground: 240 10% 4%; /* Text on primary */
 
   /* --- Secondary --- */
   --secondary: 240 5% 96%; /* #f4f4f5 - Secondary backgrounds */
@@ -35,7 +35,7 @@
 
   /* --- Muted --- */
   --muted: 240 5% 96%; /* #f4f4f5 - Muted backgrounds */
-  --muted-foreground: 240 4% 46%; /* #71717a - Muted text */
+  --muted-foreground: 240 4% 43%; /* Muted text */
 
   /* --- Accent (VS Code Teal) --- */
   --accent: 172 66% 50%; /* #4ec9b0 - Highlights, links */
@@ -43,19 +43,19 @@
 
   /* --- Destructive --- */
   --destructive: 12 76% 70%; /* #f48771 - Errors, delete */
-  --destructive-foreground: 0 0% 100%; /* White text on destructive */
+  --destructive-foreground: 240 10% 4%; /* Text on destructive */
 
   /* --- Success --- */
   --success: 152 76% 40%; /* #0dbc79 - Success states */
-  --success-foreground: 0 0% 100%; /* White text on success */
+  --success-foreground: 240 10% 4%; /* Text on success */
 
   /* --- Warning --- */
   --warning: 38 92% 50%; /* #f59e0b - Warnings */
-  --warning-foreground: 0 0% 100%; /* White text on warning */
+  --warning-foreground: 240 10% 4%; /* Text on warning */
 
   /* --- Info --- */
   --info: 199 89% 48%; /* #0ea5e9 - Info states */
-  --info-foreground: 0 0% 100%; /* White text on info */
+  --info-foreground: 240 10% 4%; /* Text on info */
 
   /* --- Border & Input --- */
   --border: 240 6% 90%; /* #e4e4e7 - Default borders */
@@ -75,7 +75,7 @@
   --shell-rail-muted: 240 4% 46%;
   --shell-rail-hover: 240 5% 93%;
   --shell-rail-active: 187 92% 43%;
-  --shell-rail-active-foreground: 0 0% 100%;
+  --shell-rail-active-foreground: 240 10% 4%;
   --shell-rail-border: 240 6% 88%;
 
   --shell-panel: 0 0% 100%; /* Context sidebars and tool panels */
@@ -89,16 +89,26 @@
   --shell-control-foreground: 240 6% 10%;
   --shell-control-hover: 240 5% 92%;
   --shell-control-active: 187 92% 43%;
-  --shell-control-active-foreground: 0 0% 100%;
+  --shell-control-active-foreground: 240 10% 4%;
   --shell-control-border: 240 6% 88%;
   --shell-focus-soft: 187 92% 43%;
 
   /* --- Chart Colors (for data visualization) --- */
-  --chart-1: 187 92% 43%; /* Cyan */
-  --chart-2: 172 66% 50%; /* Teal */
-  --chart-3: 152 76% 40%; /* Green */
-  --chart-4: 38 92% 50%; /* Orange */
-  --chart-5: 12 76% 70%; /* Red */
+  --chart-1: 187 92% 34%; /* Cyan */
+  --chart-2: 172 66% 35%; /* Teal */
+  --chart-3: 152 76% 32%; /* Green */
+  --chart-4: 38 92% 37%; /* Orange */
+  --chart-5: 12 76% 53%; /* Red */
+
+  /* --- Editor --- */
+  --editor-background: 0 0% 100%;
+  --syntax-keyword: 299 63% 40%;
+  --syntax-string: 114 34% 38%;
+  --syntax-number: 40 99% 31%;
+  --syntax-function: 221 78% 48%;
+  --syntax-property: 5 61% 45%;
+  --syntax-operator: 197 100% 32%;
+  --syntax-comment: 240 4% 43%;
 }
 
 [data-theme='dark'] {
@@ -121,7 +131,7 @@
 
   /* --- Primary (Brand Cyan - same) --- */
   --primary: 187 92% 43%; /* #06b6d4 */
-  --primary-foreground: 0 0% 100%;
+  --primary-foreground: 240 10% 4%;
 
   /* --- Secondary (subtle contrast for inputs) --- */
   --secondary: 216 18% 10%; /* Subtle secondary surface */
@@ -133,23 +143,23 @@
 
   /* --- Accent (VS Code Teal - same) --- */
   --accent: 172 66% 50%; /* #4ec9b0 */
-  --accent-foreground: 214 18% 82%;
+  --accent-foreground: 240 10% 4%;
 
   /* --- Destructive (same) --- */
   --destructive: 12 76% 70%; /* #f48771 */
-  --destructive-foreground: 0 0% 100%;
+  --destructive-foreground: 240 10% 4%;
 
   /* --- Success (same) --- */
   --success: 152 76% 40%; /* #0dbc79 */
-  --success-foreground: 0 0% 100%;
+  --success-foreground: 240 10% 4%;
 
   /* --- Warning (same) --- */
   --warning: 38 92% 50%; /* #f59e0b */
-  --warning-foreground: 0 0% 100%;
+  --warning-foreground: 240 10% 4%;
 
   /* --- Info (same) --- */
   --info: 199 89% 48%; /* #0ea5e9 */
-  --info-foreground: 0 0% 100%;
+  --info-foreground: 240 10% 4%;
 
   /* --- Border & Input --- */
   --border: 215 18% 18%; /* Softer dark borders */
@@ -193,4 +203,14 @@
   --chart-3: 152 76% 40%;
   --chart-4: 38 92% 50%;
   --chart-5: 12 76% 70%;
+
+  /* --- Editor --- */
+  --editor-background: 220 13% 18%;
+  --syntax-keyword: 286 60% 67%;
+  --syntax-string: 95 38% 62%;
+  --syntax-number: 29 54% 61%;
+  --syntax-function: 207 82% 66%;
+  --syntax-property: 355 65% 67%;
+  --syntax-operator: 187 47% 55%;
+  --syntax-comment: 220 12% 65%;
 }
