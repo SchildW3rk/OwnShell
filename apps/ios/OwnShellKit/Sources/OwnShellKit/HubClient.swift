@@ -49,6 +49,7 @@ public final class HubClient: NSObject, URLSessionDelegate, @unchecked Sendable 
             var request = URLRequest(url: base.appendingPathComponent(String(path.dropFirst())))
             request.httpMethod = method
             request.setValue("application/json", forHTTPHeaderField: "content-type")
+            request.setValue(String(TeamProtocol.version), forHTTPHeaderField: TeamProtocol.versionHeader)
             if !data.isEmpty { request.httpBody = data }
             if let device, let keys {
                 let time = String(Int64(Date().timeIntervalSince1970 * 1000))

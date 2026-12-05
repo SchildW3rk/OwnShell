@@ -15,6 +15,7 @@ export interface HostsTable {
   password_encrypted: string | null; // AES-256-GCM encrypted, null if using key
   key_id: string | null; // Foreign key to keys table, null if using password
   jump_host_id: string | null; // Self-referencing FK for SSH jump host (bastion/gateway)
+  jump_host_missing?: number | null; // 1 when a forced purge removed the jump host
   connection_type: HostConnectionType; // v1.16.0: 'ssh' (default) or 'sftp_only'
   favorite: number; // SQLite boolean (0/1) for sidebar favorites
   folder_id: string | null; // Optional sidebar folder
@@ -54,6 +55,7 @@ export interface HostUpdate {
   password_encrypted?: string | null;
   key_id?: string | null;
   jump_host_id?: string | null;
+  jump_host_missing?: number | null;
   connection_type?: HostConnectionType; // v1.16.0
   favorite?: number;
   folder_id?: string | null;

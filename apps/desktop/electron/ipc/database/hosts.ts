@@ -5,7 +5,9 @@ import { confirmHostKeyReset } from '../../ssh/host-key-prompt';
 import { hostKeyResetSetting } from '../../ssh/host-key-store';
 import { v4 as uuidv4 } from 'uuid';
 import { logger } from '../../logger';
+import { endDeletedHostSessions, prepareHostDeletion, refuseIfJumpHost } from '../../db/host-deletion';
 import { cryptoManager } from '../../security/crypto';
+import { withTeamLock } from '../../team-vault/sync';
 import { safeHandle, safeHandleArgs } from '../safe-ipc';
 import {
   hostSchema,
@@ -107,6 +109,7 @@ export function registerHostHandlers(hostQueries: HostQueries, db: Kysely<Databa
         ...hostUpdateData,
         updated_at: Date.now(),
       };
+      if (update.jump_host_id !== undefined) update.jump_host_missing = null;
 
       const existing = await hostQueries.getById(id);
       const usesKey = (update.auth_type ?? existing?.auth_type) === 'key';
@@ -142,7 +145,15 @@ export function registerHostHandlers(hostQueries: HostQueries, db: Kysely<Databa
   safeHandle('db:hosts:delete', idSchema, async (_event, id) => {
     try {
       logger.info('IPC: db:hosts:delete', { id });
-      await hostQueries.delete(id);
+      await withTeamLock(async () => {
+        const profiles = await db.transaction().execute(async (trx) => {
+          await refuseIfJumpHost(trx, [id]);
+          const affected = await prepareHostDeletion(trx, [id]);
+          await new HostQueries(trx).delete(id);
+          return affected;
+        });
+        await endDeletedHostSessions(profiles);
+      });
       logger.info('Host deleted successfully', { id });
       return { success: true };
     } catch (error) {

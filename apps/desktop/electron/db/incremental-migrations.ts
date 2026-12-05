@@ -375,6 +375,7 @@ export function runIncrementalMigrations(sqlite: Database.Database): void {
     addColumnIfMissing('hosts', 'folder_id', 'folder_id TEXT');
     addColumnIfMissing('hosts', 'sort_order', 'sort_order INTEGER NOT NULL DEFAULT 0');
     addColumnIfMissing('hosts', 'host_key_fingerprint', 'host_key_fingerprint TEXT');
+    addColumnIfMissing('hosts', 'jump_host_missing', 'jump_host_missing INTEGER');
     addColumnIfMissing('hosts', 'persistent_session', 'persistent_session INTEGER NOT NULL DEFAULT 0');
 
     addColumnIfMissing('s3_connections', 'favorite', 'favorite INTEGER NOT NULL DEFAULT 0');

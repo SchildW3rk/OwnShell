@@ -12,6 +12,9 @@ import {
   type HostsTable,
 } from '@ownshell/core';
 import type { Kysely } from 'kysely';
+import { hosts as de } from '../../src/i18n/locales/de/common.json';
+import { hosts as en } from '../../src/i18n/locales/en/common.json';
+import { nativeDialogLanguage } from '../ipc/dialog-language';
 import { logger } from '../logger';
 import type { HostKeyCheck } from './host-key';
 import { confirmHostKey } from './host-key-prompt';
@@ -32,11 +35,18 @@ export type PinnedHostRouteHop = HostRouteHop & {
   resetMarker?: string;
 };
 
+export async function assertJumpRouteAvailable(route: HostsTable[], db?: Kysely<Database>): Promise<void> {
+  if (!route.some((hop) => hop.jump_host_missing === 1)) return;
+  const language = await nativeDialogLanguage(db && new SettingsQueries(db));
+  throw new SSHConnectionError((language === 'de' ? de : en).jumpHostMissingHelp);
+}
+
 export async function readPinnedHostRoute(queries: HostQueries, hostId: string, db?: Kysely<Database>) {
   const readResets = async () => new Map(db ? (await db.selectFrom('app_settings').select(['key', 'value'])
     .where('key', 'like', resetKeyPrefix + '%').execute()).map(({ key, value }) => [key, value]) : []);
   const before = await readResets();
   const route = await queries.getRouteSnapshot(hostId);
+  await assertJumpRouteAvailable(route, db);
   const after = await readResets();
   return route.map((hop) => {
     const key = hostKeyResetSetting(hop.id);

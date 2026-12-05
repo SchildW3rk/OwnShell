@@ -124,7 +124,7 @@ const SESSION_COLUMNS = [
 const shellSessions = new Map<string, Set<string>>();
 
 /** Ends a profile's open sessions and shells, so a reconnect has to read it again. */
-async function endProfileSessions(id: string): Promise<void> {
+export async function endProfileSessions(id: string): Promise<void> {
   await dbConnectionManager.disconnectForConfig(id);
   for (const sessionId of shellSessions.get(id) ?? []) localPtyManager.kill(sessionId);
   shellSessions.delete(id);

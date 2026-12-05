@@ -10,6 +10,7 @@ import { createServer, type ServerOptions } from 'node:https';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { isDeepStrictEqual } from 'node:util';
 import {
   AUTH_HEADERS,
   AUTH_WINDOW_MS,
@@ -18,6 +19,8 @@ import {
   MAX_PENDING_PER_ADDRESS,
   MAX_TEAM_BYTES,
   PENDING_TTL_MS,
+  PROTOCOL,
+  PROTOCOL_HEADER,
   allows,
   checkItem,
   claimBodySchema,
@@ -72,7 +75,7 @@ export function openStore(file: string) {
   db.exec(`
     PRAGMA journal_mode = WAL;
     CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS items (kind TEXT NOT NULL, id TEXT NOT NULL, rev INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY (kind, id));
+    CREATE TABLE IF NOT EXISTS items (kind TEXT NOT NULL, id TEXT NOT NULL, rev TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (kind, id));
     CREATE TABLE IF NOT EXISTS requests (device TEXT PRIMARY KEY, body TEXT NOT NULL, created_at INTEGER NOT NULL, address TEXT NOT NULL DEFAULT '');
     -- Removed devices may still fetch the signed member list, so they can see they were removed.
     CREATE TABLE IF NOT EXISTS former (device TEXT PRIMARY KEY, sign TEXT NOT NULL);
@@ -110,17 +113,12 @@ export function createHub(options: { dataDir: string; name: string; port: number
   const policy = (): Policy | null => signedPolicy()?.policy ?? null;
   if (!policy() && !store.get('setup_code')) store.set('setup_code', newSetupCode());
 
-  const nextRev = () => {
-    const rev = Number(store.get('seq') ?? '0') + 1;
-    store.set('seq', String(rev));
-    return rev;
-  };
   const currentItems = () =>
-    (db.prepare('SELECT kind, id, rev, body FROM items ORDER BY rev').all() as Array<{ kind: string; id: string; rev: number; body: string }>);
+    (db.prepare('SELECT kind, id, rev, body FROM items ORDER BY kind, id').all() as Array<{ kind: string; id: string; rev: string; body: string }>);
 
   const info = (): HubInfo => {
     const p = policy();
-    return { ownshellHub: 1, name: options.name, claimed: !!p, org: p?.org ?? null, root: p?.root ?? null, teamName: p?.name ?? null, addresses: options.addresses };
+    return { ownshellHub: PROTOCOL, name: options.name, claimed: !!p, org: p?.org ?? null, root: p?.root ?? null, teamName: p?.name ?? null, addresses: options.addresses };
   };
 
   /** Verifies the request signature; returns the member, pending or removed device that sent it. */
@@ -192,13 +190,13 @@ export function createHub(options: { dataDir: string; name: string; port: number
     const requests = member.permission === 'admin'
       ? (db.prepare('SELECT body FROM requests WHERE created_at >= ? ORDER BY created_at').all(Date.now() - PENDING_TTL_MS) as Array<{ body: string }>).map((r) => JSON.parse(r.body) as JoinRequest)
       : [];
-    const items = currentItems().map((row) => ({ ...(JSON.parse(row.body) as WireItem), rev: String(row.rev) }));
+    const items = currentItems().map((row) => JSON.parse(row.body) as WireItem);
     return { policy: signedPolicy()!, items, requests, addresses: options.addresses };
   }
 
   function putItem(member: Member, body: string) {
     const parsed = wireItemSchema.safeParse(JSON.parse(body));
-    if (!parsed.success || parsed.data.rev !== undefined) throw new HttpError(400, 'bad-request');
+    if (!parsed.success) throw new HttpError(400, 'bad-request');
     const item = parsed.data;
     const { envelope } = item;
     if (envelope.device !== member.device) throw new HttpError(403, 'forbidden');
@@ -209,16 +207,15 @@ export function createHub(options: { dataDir: string; name: string; port: number
       throw new HttpError(403, 'forbidden');
     }
     return store.transaction(() => {
-      const current = db.prepare('SELECT rev FROM items WHERE kind = ? AND id = ?').get(envelope.kind, envelope.id) as { rev: number } | undefined;
-      if ((current ? String(current.rev) : null) !== envelope.parent) throw new HttpError(409, 'conflict');
+      const current = db.prepare('SELECT rev FROM items WHERE kind = ? AND id = ?').get(envelope.kind, envelope.id) as { rev: string } | undefined;
+      if ((current?.rev ?? null) !== envelope.parent) throw new HttpError(409, 'conflict');
       if (!current && envelope.deleted) throw new HttpError(409, 'conflict');
       if (!current && (db.prepare('SELECT COUNT(*) AS n FROM items').get() as { n: number }).n >= MAX_ITEMS) throw new HttpError(413, 'too-many-items');
       const stored = (db.prepare('SELECT COALESCE(SUM(LENGTH(body)), 0) AS n FROM items WHERE NOT (kind = ? AND id = ?)').get(envelope.kind, envelope.id) as { n: number }).n;
       if (stored + body.length > MAX_TEAM_BYTES) throw new HttpError(413, 'too-large');
-      const rev = nextRev();
       db.prepare('INSERT INTO items (kind, id, rev, body) VALUES (?, ?, ?, ?) ON CONFLICT(kind, id) DO UPDATE SET rev = excluded.rev, body = excluded.body')
-        .run(envelope.kind, envelope.id, rev, JSON.stringify(item));
-      return { rev: String(rev) };
+        .run(envelope.kind, envelope.id, envelope.rev, JSON.stringify(item));
+      return { rev: envelope.rev };
     });
   }
 
@@ -245,12 +242,17 @@ export function createHub(options: { dataDir: string; name: string; port: number
     if (!rotate && items.length > 0) throw new HttpError(400, 'bad-request');
 
     return store.transaction(() => {
+      for (const request of parsed.data.reject ?? []) {
+        const row = db.prepare('SELECT body FROM requests WHERE device = ? AND created_at >= ?')
+          .get(request.device, Date.now() - PENDING_TTL_MS) as { body: string } | undefined;
+        if (!row || !isDeepStrictEqual(joinRequestSchema.parse(JSON.parse(row.body)), request)) throw new HttpError(409, 'conflict');
+      }
       if (rotate) {
-        const existing = new Map(currentItems().map((row) => [`${row.kind}:${row.id}`, String(row.rev)]));
+        const existing = new Map(currentItems().map((row) => [`${row.kind}:${row.id}`, row.rev]));
         const seen = new Set<string>();
         for (const item of items) {
           const key = `${item.envelope.kind}:${item.envelope.id}`;
-          if (seen.has(key) || existing.get(key) !== item.envelope.parent || item.envelope.device !== member.device || item.rev !== undefined) throw new HttpError(409, 'conflict');
+          if (seen.has(key) || existing.get(key) !== item.envelope.parent || item.envelope.device !== member.device) throw new HttpError(409, 'conflict');
           seen.add(key);
           try {
             checkItem(item, next);
@@ -260,7 +262,7 @@ export function createHub(options: { dataDir: string; name: string; port: number
         }
         if (seen.size !== existing.size) throw new HttpError(409, 'conflict');
         for (const item of items) {
-          db.prepare('UPDATE items SET rev = ?, body = ? WHERE kind = ? AND id = ?').run(nextRev(), JSON.stringify(item), item.envelope.kind, item.envelope.id);
+          db.prepare('UPDATE items SET rev = ?, body = ? WHERE kind = ? AND id = ?').run(item.envelope.rev, JSON.stringify(item), item.envelope.kind, item.envelope.id);
         }
       }
       store.set('policy', JSON.stringify(parsed.data.policy));
@@ -268,17 +270,22 @@ export function createHub(options: { dataDir: string; name: string; port: number
         if (!next.members.some((m) => m.device === old.device)) db.prepare('INSERT OR REPLACE INTO former (device, sign) VALUES (?, ?)').run(old.device, old.sign);
       }
       for (const m of next.members) db.prepare('DELETE FROM requests WHERE device = ?').run(m.device);
-      for (const device of parsed.data.reject ?? []) db.prepare('DELETE FROM requests WHERE device = ?').run(device);
+      for (const request of parsed.data.reject ?? []) db.prepare('DELETE FROM requests WHERE device = ?').run(request.device);
       return {};
     });
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
     const send = (status: number, value: unknown) => {
-      res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', [PROTOCOL_HEADER]: String(PROTOCOL) });
       res.end(JSON.stringify(value));
     };
     try {
+      const current = policy();
+      if (req.headers[PROTOCOL_HEADER] !== String(PROTOCOL) || (current && current.protocol !== PROTOCOL)) {
+        req.resume();
+        return send(409, { error: 'incompatible-version' });
+      }
       const route = `${req.method} ${(req.url ?? '').split('?')[0]}`;
       const body = await readBody(req, route === 'POST /v1/policy' ? MAX_POLICY_BODY : MAX_BODY);
       switch (route) {
@@ -320,7 +327,7 @@ export function createHub(options: { dataDir: string; name: string; port: number
 
   const discoveryReply = () => {
     const p = policy();
-    return Buffer.from(JSON.stringify({ ownshellHub: 1, name: options.name, port: options.port, fp, claimed: !!p, teamName: p?.name ?? null, address: options.address ?? null }));
+    return Buffer.from(JSON.stringify({ ownshellHub: PROTOCOL, name: options.name, port: options.port, fp, claimed: !!p, teamName: p?.name ?? null, address: options.address ?? null }));
   };
 
   return { server, store, info, discoveryReply, setupCode: () => (policy() ? null : store.get('setup_code') ?? null) };

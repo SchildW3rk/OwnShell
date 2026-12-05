@@ -49,8 +49,9 @@ import { caCertificateFingerprint } from '../db-explorer/connection/tls-options'
 import { splitUriCredentials } from '../db-explorer/connection/uri-credentials';
 import { dbConnectionManager } from '../db-explorer/connection-manager';
 import { endAllProfileSessions } from '../ipc/database-explorer/connections';
+import { prepareHostDeletion } from '../db/host-deletion';
 import { logger } from '../logger';
-import { withTeamLock } from '../team-vault/sync';
+import { markTeamItemsRestored, withTeamLock } from '../team-vault/sync';
 import {
   VaultData,
   VaultEnvironment,
@@ -449,8 +450,8 @@ export class BackupManager {
         .execute();
 
       // Team vault ownership is not part of a backup: remember it, give it back to restored
-      // rows below and drop the sync state, so the next sync compares afresh instead of
-      // reading the restore as "everything deleted" and telling the team.
+      // rows below and reset the content comparison. Keep the revision floor to reject older
+      // items, while letting the next sync reconcile without publishing the missing backup rows as deletions.
       const teamTables = ['hosts', 'keys', 'snippets', 'vault_credentials'] as const;
       const teamOwners: Array<{ table: (typeof teamTables)[number]; id: string; team: string }> = [];
       for (const table of teamTables) {
@@ -467,8 +468,11 @@ export class BackupManager {
       await trx.deleteFrom('host_tunnels').execute();
       // Hosts are upserted, not deleted and re-inserted: deleting a host fires its ON DELETE
       // actions, which would unlink rows the backup may not contain (db connections,
-      // environments, projects) and fails on transfer_history.host_id (NOT NULL + SET NULL).
+      // environments, projects).
       const restoredHostIds = vaultData.hosts.map((host) => host.id);
+      let removedHosts = trx.selectFrom('hosts').select('id');
+      if (restoredHostIds.length) removedHosts = removedHosts.where('id', 'not in', restoredHostIds);
+      await prepareHostDeletion(trx, (await removedHosts.execute()).map(({ id }) => id));
       if (restoredHostIds.length > 0) {
         await trx.deleteFrom('transfer_history').where('host_id', 'not in', restoredHostIds).execute();
         await trx.deleteFrom('hosts').where('id', 'not in', restoredHostIds).execute();
@@ -499,6 +503,7 @@ export class BackupManager {
           password_encrypted: host.password ? cryptoManager.encryptData(host.password) : null,
           key_id: host.key_id,
           jump_host_id: host.jump_host_id ?? null,
+          jump_host_missing: host.jump_host_missing ?? null,
           connection_type: host.connection_type ?? 'ssh', // v1.16.0
           favorite: host.favorite ?? 0,
           folder_id: host.folder_id ?? null,
@@ -718,7 +723,7 @@ export class BackupManager {
           .where('id', '=', owner.id)
           .execute();
       }
-      await trx.deleteFrom('team_vault_items').execute();
+      await markTeamItemsRestored(trx);
 
       logger.info('Vault restore complete');
     }));
@@ -744,6 +749,7 @@ export class BackupManager {
       auth_type: h.auth_type,
       key_id: h.key_id,
       jump_host_id: h.jump_host_id,
+      jump_host_missing: h.jump_host_missing === 1 ? 1 : undefined,
       connection_type: h.connection_type, // v1.16.0
       favorite: h.favorite ?? 0,
       folder_id: h.folder_id ?? null,

@@ -12,6 +12,8 @@ import {
   AUTH_HEADERS,
   DEFAULT_PORT,
   DISCOVER_MESSAGE,
+  PROTOCOL,
+  PROTOCOL_HEADER,
   discoverReplySchema,
   requestText,
   sha256,
@@ -31,11 +33,28 @@ export interface DeviceAuth {
   sign: KeyPair;
 }
 
+interface RequestOptions {
+  body?: unknown;
+  auth?: DeviceAuth;
+  headers?: (body: string) => Record<string, string>;
+  signal?: AbortSignal;
+}
+
 const MAX_RESPONSE = 80 * 1024 * 1024;
 const KNOWN_ERRORS = new Set([
   'conflict', 'forbidden', 'not-member', 'claimed', 'not-claimed', 'wrong-setup-code', 'too-many-attempts',
-  'too-many-requests', 'device-taken', 'unknown-device', 'clock', 'too-many-items', 'too-large', 'bad-policy',
+  'too-many-requests', 'device-taken', 'unknown-device', 'clock', 'too-many-items', 'too-large', 'bad-policy', 'incompatible-version',
 ]);
+
+export async function withHubDeadline<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(new Error('team:sync-timeout')), 60_000);
+  try {
+    return await run(controller.signal);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 
 function target(url: string): { host: string; port: number } {
   const parsed = new URL(url);
@@ -63,10 +82,10 @@ export function fetchCertificate(url: string): Promise<{ cert: string; fp: strin
   });
 }
 
-function reachable(url: string, timeoutMs = 3000): Promise<void> {
+function reachable(url: string, signal?: AbortSignal): Promise<void> {
   const { host, port } = target(url);
   return new Promise((resolve, reject) => {
-    const socket = net.connect({ host, port, timeout: timeoutMs }, () => {
+    const socket = net.connect({ host, port, timeout: 3000, signal }, () => {
       socket.destroy();
       resolve();
     });
@@ -81,12 +100,14 @@ function reachable(url: string, timeoutMs = 3000): Promise<void> {
 // Address that answered last per server (by certificate), e.g. the VPN address while away.
 const lastWorking = new Map<string, string>();
 
-async function pickUrl(endpoint: HubEndpoint): Promise<string> {
+async function pickUrl(endpoint: HubEndpoint, signal?: AbortSignal): Promise<string> {
+  signal?.throwIfAborted();
   const urls = [endpoint.url, ...(endpoint.alternatives ?? [])];
   if (urls.length === 1) return endpoint.url;
   const known = lastWorking.get(endpoint.fp);
   if (known && urls.includes(known)) return known;
-  const url = await Promise.any(urls.map((u) => reachable(u).then(() => u))).catch(() => endpoint.url);
+  const url = await Promise.any(urls.map((u) => reachable(u, signal).then(() => u))).catch(() => endpoint.url);
+  signal?.throwIfAborted();
   lastWorking.set(endpoint.fp, url);
   return url;
 }
@@ -99,15 +120,15 @@ export async function hubRequest<T>(
   endpoint: HubEndpoint,
   method: 'GET' | 'POST' | 'PUT',
   path: string,
-  options: { body?: unknown; auth?: DeviceAuth; headers?: (body: string) => Record<string, string> } = {}
+  options: RequestOptions = {}
 ): Promise<T> {
-  const url = await pickUrl(endpoint);
+  const url = await pickUrl(endpoint, options.signal);
   try {
     return await requestAt<T>({ ...endpoint, url }, method, path, options);
   } catch (error) {
     if ((error as Error).message !== 'team:unreachable' || !endpoint.alternatives?.length) throw error;
     lastWorking.delete(endpoint.fp); // the network changed: look again
-    const next = await pickUrl(endpoint);
+    const next = await pickUrl(endpoint, options.signal);
     if (next === url) throw error;
     return requestAt<T>({ ...endpoint, url: next }, method, path, options);
   }
@@ -117,10 +138,13 @@ function requestAt<T>(
   endpoint: HubEndpoint,
   method: 'GET' | 'POST' | 'PUT',
   path: string,
-  options: { body?: unknown; auth?: DeviceAuth; headers?: (body: string) => Record<string, string> } = {}
+  options: RequestOptions
 ): Promise<T> {
+  options.signal?.throwIfAborted();
   const body = options.body === undefined ? '' : JSON.stringify(options.body);
-  const headers: Record<string, string> = { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(body)) };
+  const headers: Record<string, string> = {
+    'content-type': 'application/json', 'content-length': String(Buffer.byteLength(body)), [PROTOCOL_HEADER]: String(PROTOCOL),
+  };
   if (options.auth) {
     const time = String(Date.now());
     headers[AUTH_HEADERS.device] = options.auth.device;
@@ -132,6 +156,10 @@ function requestAt<T>(
   let wrongServer = false;
 
   return new Promise<T>((resolve, reject) => {
+    const fail = (error: Error) => {
+      if (options.signal?.aborted) return reject(options.signal.reason);
+      reject(new Error(wrongServer ? 'team:wrong-server' : /^team:/.test(error.message) ? error.message : 'team:unreachable'));
+    };
     const req = https.request(
       {
         host,
@@ -141,6 +169,7 @@ function requestAt<T>(
         headers,
         agent: false,
         timeout: 20_000,
+        signal: options.signal,
         minVersion: 'TLSv1.3',
         // The pinned certificate is the only trust anchor, and it must be exactly that one.
         ca: endpoint.cert,
@@ -151,6 +180,14 @@ function requestAt<T>(
         },
       },
       (res) => {
+        res.on('error', fail);
+        if (res.headers[PROTOCOL_HEADER] !== String(PROTOCOL)) {
+          req.destroy(new Error('team:incompatible-version'));
+          return;
+        }
+        res.on('close', () => {
+          if (!res.complete) fail(new Error('team:unreachable'));
+        });
         const chunks: Buffer[] = [];
         let size = 0;
         res.on('data', (chunk: Buffer) => {
@@ -159,6 +196,7 @@ function requestAt<T>(
           else chunks.push(chunk);
         });
         res.on('end', () => {
+          if (options.signal?.aborted) return reject(options.signal.reason);
           let json: unknown;
           try {
             json = JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -173,7 +211,7 @@ function requestAt<T>(
       }
     );
     req.on('timeout', () => req.destroy(new Error('team:unreachable')));
-    req.on('error', (error) => reject(new Error(wrongServer ? 'team:wrong-server' : /^team:/.test(error.message) ? error.message : 'team:unreachable')));
+    req.on('error', fail);
     req.end(body);
   });
 }

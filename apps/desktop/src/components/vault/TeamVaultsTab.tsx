@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
-import { AlertTriangle, FolderOpen, RefreshCw, Share2, Users } from 'lucide-react';
+import { AlertTriangle, RefreshCw, Share2, Users } from 'lucide-react';
 import { Button, ConfirmDialog, FormField, FormInput, Modal } from '@ownshell/ui';
 import { i18n } from '../../i18n';
 
@@ -33,18 +33,12 @@ const TeamForm: React.FC<{ mode: 'create' | 'join'; onClose: () => void; onDone:
   const { t } = useTranslation();
   const showResult = useResultToast();
   const [name, setName] = useState('');
-  const [folder, setFolder] = useState('');
   const [password, setPassword] = useState('');
   const [repeat, setRepeat] = useState('');
   const [busy, setBusy] = useState(false);
   const tooShort = mode === 'create' && password.length > 0 && password.length < 8;
   const mismatch = mode === 'create' && repeat.length > 0 && repeat !== password;
-  const ready = folder && password && (mode === 'join' || (name.trim() && password.length >= 8 && repeat === password));
-
-  const pick = async () => {
-    const picked = await window.electronAPI.teamVaults.pickFolder();
-    if (picked) setFolder(picked);
-  };
+  const ready = password && (mode === 'join' || (name.trim() && password.length >= 8 && repeat === password));
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -52,10 +46,13 @@ const TeamForm: React.FC<{ mode: 'create' | 'join'; onClose: () => void; onDone:
     setBusy(true);
     try {
       if (mode === 'create') {
-        await window.electronAPI.teamVaults.create({ name: name.trim(), folder, password });
+        const created = await window.electronAPI.teamVaults.create({ name: name.trim(), password });
+        if (!created) return;
         toast.success(t('teamVaults.created'));
       } else {
-        showResult((await window.electronAPI.teamVaults.join({ folder, password })).result);
+        const joined = await window.electronAPI.teamVaults.join({ password });
+        if (!joined) return;
+        showResult(joined.result);
       }
       onDone();
     } catch (error) {
@@ -74,15 +71,6 @@ const TeamForm: React.FC<{ mode: 'create' | 'join'; onClose: () => void; onDone:
             <FormInput aria-label={t('teamVaults.name')} value={name} maxLength={100} placeholder={t('teamVaults.namePlaceholder')} onChange={(e) => setName(e.target.value)} autoFocus />
           </FormField>
         )}
-        <FormField label={t('teamVaults.folder')} hint={t('teamVaults.folderHint')}>
-          <div className="flex gap-2">
-            <FormInput aria-label={t('teamVaults.folder')} value={folder} readOnly placeholder={t('teamVaults.noFolder')} className="font-mono text-xs" />
-            <Button type="button" variant="secondary" className="shrink-0 gap-1.5" onClick={() => void pick()}>
-              <FolderOpen className="h-4 w-4" />
-              {t('teamVaults.chooseFolder')}
-            </Button>
-          </div>
-        </FormField>
         <FormField label={t('teamVaults.password')} error={tooShort ? t('teamVaults.passwordTooShort') : undefined} hint={mode === 'create' ? t('teamVaults.passwordHint') : undefined}>
           <FormInput type="password" aria-label={t('teamVaults.password')} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
         </FormField>
@@ -91,6 +79,7 @@ const TeamForm: React.FC<{ mode: 'create' | 'join'; onClose: () => void; onDone:
             <FormInput type="password" aria-label={t('teamVaults.passwordRepeat')} value={repeat} onChange={(e) => setRepeat(e.target.value)} autoComplete="new-password" />
           </FormField>
         )}
+        <p className="text-sm text-muted-foreground">{t('teamShareConfirmation.chooseOnSubmit')}</p>
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
           <Button type="submit" disabled={!ready || busy}>{t(mode === 'create' ? 'teamVaults.create' : 'teamVaults.join')}</Button>

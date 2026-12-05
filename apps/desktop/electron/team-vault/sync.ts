@@ -12,12 +12,16 @@
  * Without write or delete permission (team server) local changes are undone instead of sent.
  */
 import { randomUUID } from 'crypto';
-import type { Kysely, Transaction } from 'kysely';
-import type { Database, TeamItemKind, TeamVaultItemsTable } from '@ownshell/core';
+import { sql, type Kysely, type Transaction } from 'kysely';
+import { HostQueries, type Database, type HostUpdate, type TeamItemKind, type TeamVaultItemsTable } from '@ownshell/core';
+import { itemRevisionNumber } from '@ownshell/sync-protocol';
+import { endDeletedHostSessions, prepareHostDeletion, refuseIfJumpHost } from '../db/host-deletion';
 import {
   TEAM_KINDS,
   UUID_RE,
   fieldsHash,
+  isStaleFolderRevision,
+  nextFolderRevision,
   readItems,
   writeItem,
   type RemoteItems,
@@ -31,6 +35,20 @@ export interface MasterCrypto {
   decrypt(ciphertext: string): string;
 }
 
+/** Restore keeps the accepted hash and revision, while deferring local changes to reconciliation. */
+export const RESTORED_TEAM_HASH = 'restore';
+
+export async function markTeamItemsRestored(db: Transaction<Database>): Promise<void> {
+  await db.updateTable('team_vault_items')
+    .set({ hash: sql<string>`${RESTORED_TEAM_HASH + ':'} || hash` })
+    .where('hash', 'not like', `${RESTORED_TEAM_HASH}%`).execute();
+}
+
+/** Older restore markers lacked a hash. An empty value signals restore with an unknown baseline. */
+function hashBeforeRestore(hash: string | null | undefined): string | undefined {
+  return hash?.startsWith(RESTORED_TEAM_HASH) ? hash.slice(RESTORED_TEAM_HASH.length + 1) : undefined;
+}
+
 export type TeamIssueReason =
   | 'remote-won' // both changed, the other member's newer edit replaced yours
   | 'local-won' // both changed, your newer edit replaced theirs
@@ -40,7 +58,9 @@ export type TeamIssueReason =
   | 'personal-key' // shared host uses a key that is not shared with this team
   | 'missing-ref' // shared host references a key or jump host that is not in the folder
   | 'invalid-file' // unreadable, damaged or foreign file in the team folder
-  | 'conflict-copy' // both changed (team server): theirs applied, yours kept as a personal copy
+  | 'item-too-large'
+  | 'item-invalid'
+  | 'conflict-copy' // remote version applied, local version kept as a personal copy
   | 'read-only'; // no permission for this change: undone, or kept as a personal item
 
 export interface TeamIssue {
@@ -102,7 +122,7 @@ function localFields(
   kind: TeamItemKind,
   row: AnyRow,
   teamKeys: Set<string>,
-  teamHosts: Set<string>
+  teamHosts: ReadonlyMap<string, AnyRow>
 ): TeamFields[TeamItemKind] | TeamIssueReason {
   const dec = (value: unknown) => (typeof value === 'string' && value !== '' ? crypto.decrypt(value) : null);
   switch (kind) {
@@ -115,9 +135,18 @@ function localFields(
         passphrase: dec(row.passphrase_encrypted),
       };
     case 'host': {
+      if (row.jump_host_missing === 1) return 'missing-ref';
       const keyId = (row.key_id as string | null) ?? null;
       if (keyId && !teamKeys.has(keyId)) return 'personal-key';
       const jump = (row.jump_host_id as string | null) ?? null;
+      const visited = new Set([row.id]);
+      for (let next = jump; next; ) {
+        const hop = teamHosts.get(next);
+        if (!hop || hop.jump_host_missing === 1 || visited.has(next)) return 'missing-ref';
+        if (typeof hop.key_id === 'string' && !teamKeys.has(hop.key_id)) return 'missing-ref';
+        visited.add(next);
+        next = (hop.jump_host_id as string | null) ?? null;
+      }
       return {
         label: row.label as string,
         hostname: row.hostname as string,
@@ -126,8 +155,7 @@ function localFields(
         auth_type: row.auth_type as 'password' | 'key',
         password: dec(row.password_encrypted),
         key_id: keyId,
-        // A personal jump host stays personal: the others connect directly.
-        jump_host_id: jump && teamHosts.has(jump) ? jump : null,
+        jump_host_id: jump,
         connection_type: (row.connection_type as 'ssh' | 'sftp_only') ?? 'ssh',
         persistent_session: row.persistent_session === 1 ? 1 : 0,
       };
@@ -246,23 +274,29 @@ export async function keepUnsentAsPersonal(db: Trx, crypto: MasterCrypto, teamId
     (await db.selectFrom('team_vault_items').selectAll().where('team_vault_id', '=', teamId).execute()).map((s) => [`${s.kind}:${s.item_id}`, s.hash])
   );
   const teamKeys = new Set((await teamRows(db, teamId, 'key')).keys());
-  const teamHosts = new Set((await teamRows(db, teamId, 'host')).keys());
+  const teamHosts = await teamRows(db, teamId, 'host');
   for (const kind of TEAM_KINDS) {
     for (const row of (await teamRows(db, teamId, kind)).values()) {
       const fields = localFields(crypto, kind, row, teamKeys, teamHosts);
       const hash = typeof fields === 'string' ? null : fieldsHash(hashKey, kind, fields);
-      if (hash !== null && states.get(`${kind}:${row.id}`) === hash) continue;
+      const previous = states.get(`${kind}:${row.id}`);
+      if (hashBeforeRestore(previous) !== undefined || (hash !== null && previous === hash)) continue;
       await db.updateTable(TABLE[kind] as 'hosts').set({ team_vault_id: null }).where('id', '=', row.id).execute();
     }
   }
 }
 
 /** Deletes every shared row of a team (keys still used by personal hosts become personal). */
-export async function deleteTeamRows(db: Trx, teamId: string): Promise<void> {
+export async function deleteTeamRows(trx: Transaction<Database>, teamId: string, voluntary = false): Promise<string[]> {
+  const hosts = await trx.selectFrom('hosts').select('id').where('team_vault_id', '=', teamId).execute();
+  const hostIds = hosts.map(({ id }) => id);
+  if (voluntary) await refuseIfJumpHost(trx, hostIds);
+  const profiles = await prepareHostDeletion(trx, hostIds);
   for (const table of ['hosts', 'snippets', 'vault_credentials'] as const) {
-    await db.deleteFrom(table as 'hosts').where('team_vault_id', '=', teamId).execute();
+    await trx.deleteFrom(table).where('team_vault_id', '=', teamId).execute();
   }
-  await removeTeamKeys(db, teamId);
+  await removeTeamKeys(trx, teamId);
+  return profiles;
 }
 
 /**
@@ -297,8 +331,9 @@ export async function syncItems(db: Kysely<Database>, crypto: MasterCrypto, targ
     conflicts: 0,
   };
   const writes: Array<{ payload: TeamPayload; hash: string | null; parent: string | null }> = [];
+  let affectedProfiles: string[] = [];
   // Team server: an item that failed verification exists there; leave it alone until it is fixed.
-  const unverified = new Set(keepCopy ? remote.invalid.map((name) => /[0-9a-f-]{36}/.exec(name)?.[0]) : []);
+  const unverified = new Set(keepCopy ? remote.invalid.map((name) => name.replace('-', ':')) : []);
 
   await db.transaction().execute(async (trx) => {
     if (!crypto.isUnlocked()) throw new Error('team:locked');
@@ -319,61 +354,59 @@ export async function syncItems(db: Kysely<Database>, crypto: MasterCrypto, targ
     for (const kind of TEAM_KINDS) {
       const local = await teamRows(trx, team.id, kind);
       const teamKeys = new Set((await teamRows(trx, team.id, 'key')).keys());
-      const teamHosts = new Set(kind === 'host' ? local.keys() : []);
+      const teamHosts = new Map(kind === 'host' ? local : undefined);
       const ids = new Set<string>();
       for (const k of [...states.keys(), ...remote.items.keys()]) if (k.startsWith(`${kind}:`)) ids.add(k.slice(kind.length + 1));
       for (const itemId of local.keys()) ids.add(itemId);
 
-      // Host jump references are resolved after all hosts exist.
-      const pendingJumps: Array<{ id: string; jump: string }> = [];
+      const hosts = new HostQueries(trx);
+      const hostApplies = new Map<string, { fields: TeamFields['host']; save: () => Promise<void> }>();
+      const hostDeletes = new Map<string, { rev: string; copy?: AnyRow }>();
+      const applied = new Map<string, string>();
 
-      const apply = async (payload: TeamPayload, exists: boolean): Promise<boolean> => {
-        const values = rowValues(crypto, kind, payload.fields!);
-        if (kind === 'host') {
-          // A sync tool may deliver a host before its key or jump host: wait for them
-          // instead of storing (and later publishing) the host without the reference.
-          const jump = values.jump_host_id as string | null;
-          const jumpComing = !!jump && (teamHosts.has(jump) || (remote.items.has(`host:${jump}`) && !remote.items.get(`host:${jump}`)!.deleted));
-          if ((values.key_id && !teamKeys.has(values.key_id as string)) || (jump && !jumpComing)) {
-            result.issues.push({ reason: 'missing-ref', kind, id: payload.id, label: rowLabel(kind, payload.fields) });
-            return false;
-          }
-          values.jump_host_id = null;
-          if (jump) pendingJumps.push({ id: payload.id, jump });
-        }
-        if (exists) {
-          await trx
-            .updateTable(TABLE[kind] as 'hosts')
-            .set({ ...values, updated_at: payload.updatedAt } as never)
-            .where('id', '=', payload.id)
-            .where('team_vault_id', '=', team.id)
-            .execute();
-        } else {
+      const apply = async (payload: TeamPayload, exists: boolean, afterApply?: () => Promise<void>) => {
+        if (!exists) {
           const taken = await trx.selectFrom(TABLE[kind] as 'hosts').select('id').where('id', '=', payload.id).executeTakeFirst();
           if (taken) {
             result.issues.push({ reason: 'id-taken', kind, id: payload.id, label: rowLabel(kind, payload.fields) });
-            return false;
+            return;
           }
-          const now = payload.updatedAt;
-          const extra: Record<string, unknown> =
-            kind === 'host'
-              ? { favorite: 0, folder_id: null, sort_order: 0 }
-              : kind === 'credential'
-                ? { favorite: 0, last_used_at: null }
-                : {};
-          await trx
-            .insertInto(TABLE[kind] as 'hosts')
-            .values({ id: payload.id, ...values, ...extra, team_vault_id: team.id, created_at: now, updated_at: now } as never)
-            .execute();
         }
-        result.received += 1;
-        return true;
+        const save = async () => {
+          const values = { ...rowValues(crypto, kind, payload.fields!), updated_at: payload.updatedAt };
+          if (exists && kind === 'host') {
+            // This row was selected by team inside the same transaction.
+            await hosts.update(payload.id, values as HostUpdate);
+          } else if (exists) {
+            await trx.updateTable(TABLE[kind] as 'hosts').set(values as never)
+              .where('id', '=', payload.id).where('team_vault_id', '=', team.id).execute();
+          } else {
+            const extra = kind === 'host'
+              ? { favorite: 0, folder_id: null, sort_order: 0 }
+              : kind === 'credential' ? { favorite: 0, last_used_at: null } : {};
+            await trx.insertInto(TABLE[kind] as 'hosts')
+              .values({ id: payload.id, ...values, ...extra, team_vault_id: team.id, created_at: payload.updatedAt } as never)
+              .execute();
+          }
+          result.received += 1;
+          applied.set(payload.id, payload.rev);
+          await afterApply?.();
+        };
+        if (kind === 'host') hostApplies.set(payload.id, { fields: payload.fields as TeamFields['host'], save });
+        else await save();
       };
 
-      const remove = async (itemId: string) => {
+      const remove = async (itemId: string, rev: string, copy?: AnyRow) => {
+        if (copy) await keepConflictCopy(copy);
         if (kind === 'key') await removeTeamKeys(trx, team.id, itemId);
         else await trx.deleteFrom(TABLE[kind] as 'hosts').where('id', '=', itemId).where('team_vault_id', '=', team.id).execute();
+        await setState(kind, itemId, rev, null);
         result.deleted += 1;
+      };
+
+      const acceptDeletion = async (file: TeamPayload, copy?: AnyRow) => {
+        if (kind === 'host') hostDeletes.set(file.id, { rev: file.rev, copy });
+        else await remove(file.id, file.rev, copy);
       };
 
       const hashOf = (row: AnyRow) => {
@@ -382,30 +415,69 @@ export async function syncItems(db: Kysely<Database>, crypto: MasterCrypto, targ
       };
 
       const queueWrite = (row: AnyRow, rowHash: { fields: TeamFields[TeamItemKind]; hash: string }, parent: string | null) => {
-        writes.push({ payload: { kind, id: row.id, rev: randomUUID(), updatedAt: row.updated_at, fields: rowHash.fields }, hash: rowHash.hash, parent });
+        const rev = outgoingRevision(row.id, parent);
+        writes.push({ payload: { kind, id: row.id, rev, updatedAt: row.updated_at, fields: rowHash.fields }, hash: rowHash.hash, parent });
       };
 
+      const outgoingRevision = (itemId: string, parent: string | null) => keepCopy
+        ? randomUUID()
+        : nextFolderRevision(states.get(`${kind}:${itemId}`)?.rev, parent ?? undefined);
+
       /** Your version of a row as a new personal item, so a refused or lost change survives. */
-      const keepPersonalCopy = async (row: AnyRow) => {
+      const keepConflictCopy = async (row: AnyRow) => {
         const now = Date.now();
         await trx
           .insertInto(TABLE[kind] as 'hosts')
           .values({ ...row, id: randomUUID(), team_vault_id: null, created_at: now, updated_at: now } as never)
           .execute();
+        result.issues.push({ reason: 'conflict-copy', kind, id: row.id, label: rowLabel(kind, row) });
       };
 
       for (const itemId of ids) {
-        if (!UUID_RE.test(itemId) || unverified.has(itemId)) continue; // only uuid ids can be shared
-        const state = states.get(`${kind}:${itemId}`) as TeamVaultItemsTable | undefined;
+        if (!UUID_RE.test(itemId) || unverified.has(`${kind}:${itemId}`)) continue;
+        const floor = states.get(`${kind}:${itemId}`) as TeamVaultItemsTable | undefined;
+        const restoredHash = hashBeforeRestore(floor?.hash);
+        const reconcile = restoredHash !== undefined;
+        const state = reconcile ? undefined : floor;
         const row = local.get(itemId);
         const file = remote.items.get(`${kind}:${itemId}`);
+        if (!keepCopy && target.canWrite && target.canDelete && !row && file && !file.deleted && floor?.hash === null &&
+            itemRevisionNumber(file.rev) === itemRevisionNumber(floor.rev)) {
+          // A concurrent live version cannot undo a deletion this Mac has already accepted.
+          writes.push({
+            payload: { kind, id: itemId, rev: outgoingRevision(itemId, file.rev), updatedAt: Date.now(), deleted: true },
+            hash: null, parent: file.rev,
+          });
+          continue;
+        }
+        if (!keepCopy && file && isStaleFolderRevision(file.rev, floor?.rev)) {
+          if (target.canWrite && row) {
+            // Repair the canonical file only with the content this Mac already accepted.
+            const accepted = hashOf(row);
+            if (typeof accepted !== 'string' && accepted.hash === (restoredHash ?? floor?.hash)) {
+              queueWrite(row, accepted, file.rev);
+            }
+          }
+          continue;
+        }
+        if (reconcile && !file) continue; // Wait for the authoritative item before comparing restored content.
+        if (reconcile && row && file?.deleted) {
+          await acceptDeletion(file);
+          continue;
+        }
         const rowHash = row ? hashOf(row) : undefined;
+        if (reconcile && row && file) {
+          const restored = typeof rowHash === 'string' ? undefined : rowHash?.hash;
+          if (restored === fieldsHash(key, kind, file.fields)) await setState(kind, itemId, file.rev, restored);
+          else await apply(file, true, restored === restoredHash ? undefined : () => keepConflictCopy(row));
+          continue;
+        }
         if (typeof rowHash === 'string') {
           result.issues.push({ reason: rowHash, kind, id: itemId, label: rowLabel(kind, row) });
           continue;
         }
         const label = rowLabel(kind, row) ?? rowLabel(kind, file?.fields);
-        const localChanged = row && (!state || rowHash!.hash !== state.hash);
+        const localChanged = row && !reconcile && (!state || rowHash!.hash !== state.hash);
         const remoteChanged = file && (!state || file.rev !== state.rev);
 
         if (row && !file) {
@@ -413,100 +485,126 @@ export async function syncItems(db: Kysely<Database>, crypto: MasterCrypto, targ
           if (target.canWrite) queueWrite(row, rowHash!, null);
           else {
             await trx.updateTable(TABLE[kind] as 'hosts').set({ team_vault_id: null }).where('id', '=', itemId).where('team_vault_id', '=', team.id).execute();
+            teamHosts.delete(itemId);
             result.issues.push({ reason: 'read-only', kind, id: itemId, label });
           }
         } else if (!row && file && !state) {
           if (file.deleted) await setState(kind, itemId, file.rev, null);
-          else if (await apply(file, false)) await setState(kind, itemId, file.rev, null); // hash fixed below
+          else await apply(file, false);
         } else if (!row && file && state) {
           if (state.hash === null && !remoteChanged) continue; // known tombstone
           if (!remoteChanged && !target.canDelete) {
             // Not allowed to delete for everyone: bring it back.
-            if (await apply(file, false)) {
+            await apply(file, false, async () => {
               result.issues.push({ reason: 'read-only', kind, id: itemId, label });
-              await setState(kind, itemId, file.rev, null);
-            }
+            });
           } else if (!remoteChanged) {
             // Deleted (or unshared) here: tell the others.
-            writes.push({ payload: { kind, id: itemId, rev: randomUUID(), updatedAt: Date.now(), deleted: true }, hash: null, parent: file.rev });
+            writes.push({ payload: { kind, id: itemId, rev: outgoingRevision(itemId, file.rev), updatedAt: Date.now(), deleted: true }, hash: null, parent: file.rev });
           } else if (file.deleted) {
             await setState(kind, itemId, file.rev, null);
-          } else if (await apply(file, false)) {
-            if (state.hash !== null) result.issues.push({ reason: 'restored', kind, id: itemId, label });
-            await setState(kind, itemId, file.rev, null);
+          } else {
+            await apply(file, false, async () => {
+              if (state.hash !== null) result.issues.push({ reason: 'restored', kind, id: itemId, label });
+            });
           }
         } else if (!row && !file && state) {
-          await trx.deleteFrom('team_vault_items').where('team_vault_id', '=', team.id).where('kind', '=', kind).where('item_id', '=', itemId).execute();
+          // Folder files can vanish temporarily. Retain the last accepted revision as a floor.
+          if (keepCopy) await trx.deleteFrom('team_vault_items').where('team_vault_id', '=', team.id).where('kind', '=', kind).where('item_id', '=', itemId).execute();
         } else if (row && file) {
           if (!localChanged && !remoteChanged) continue;
+          if (!state && !file.deleted && rowHash!.hash === fieldsHash(key, kind, file.fields)) {
+            // Matching content needs only a comparison hash.
+            await setState(kind, itemId, file.rev, rowHash!.hash);
+            continue;
+          }
           if (localChanged && !remoteChanged && !target.canWrite) {
             // Read-only: undo the local edit.
             result.issues.push({ reason: 'read-only', kind, id: itemId, label });
-            if (file.deleted) {
-              await remove(itemId);
-              await setState(kind, itemId, file.rev, null);
-            } else if (await apply(file, true)) await setState(kind, itemId, file.rev, null);
+            if (file.deleted) await acceptDeletion(file);
+            else await apply(file, true);
           } else if (localChanged && !remoteChanged) queueWrite(row, rowHash!, file.rev);
           else if (!localChanged && remoteChanged) {
-            if (file.deleted) {
-              await remove(itemId);
-              await setState(kind, itemId, file.rev, null);
-            } else if (await apply(file, true)) {
-              await setState(kind, itemId, file.rev, null);
-            }
+            if (file.deleted) await acceptDeletion(file);
+            else await apply(file, true);
           } else if (file.deleted && target.canWrite) {
             result.issues.push({ reason: 'kept', kind, id: itemId, label });
             queueWrite(row, rowHash!, file.rev);
           } else if (file.deleted) {
-            await keepPersonalCopy(row);
-            await remove(itemId);
-            await setState(kind, itemId, file.rev, null);
-            result.issues.push({ reason: 'conflict-copy', kind, id: itemId, label });
+            await acceptDeletion(file, row);
           } else if (keepCopy) {
-            if (await apply(file, true)) {
-              await keepPersonalCopy(row);
-              await setState(kind, itemId, file.rev, null);
-              result.issues.push({ reason: 'conflict-copy', kind, id: itemId, label });
-            }
+            await apply(file, true, () => keepConflictCopy(row));
           } else if (row.updated_at > file.updatedAt) {
             if (state) result.issues.push({ reason: 'local-won', kind, id: itemId, label });
             queueWrite(row, rowHash!, file.rev);
           } else {
-            if (state) result.issues.push({ reason: 'remote-won', kind, id: itemId, label });
-            if (await apply(file, true)) await setState(kind, itemId, file.rev, null);
+            await apply(file, true, async () => {
+              if (state) result.issues.push({ reason: 'remote-won', kind, id: itemId, label });
+            });
           }
         }
       }
 
-      for (const { id: hostId, jump } of pendingJumps) {
-        const target = await trx.selectFrom('hosts').select('id').where('id', '=', jump).where('team_vault_id', '=', team.id).executeTakeFirst();
-        if (target && jump !== hostId) {
-          await trx.updateTable('hosts').set({ jump_host_id: jump }).where('id', '=', hostId).where('team_vault_id', '=', team.id).execute();
-        } else {
-          // Jump host did not make it in (e.g. its id is taken): retry this host next time.
-          result.issues.push({ reason: 'missing-ref', kind: 'host', id: hostId });
-          await setState('host', hostId, 'pending', null);
+      // Validate the chosen routes before writing any host. A rejected hop also defers all
+      // incoming routes that use it, even when an older version of the hop still exists here.
+      const routes = new Map<string, boolean>();
+      for (const itemId of hostApplies.keys()) {
+        const path = new Set<string>();
+        let next: string | null = itemId;
+        while (next !== null && !routes.has(next) && !path.has(next)) {
+          path.add(next);
+          const desired: TeamFields['host'] | undefined = hostApplies.get(next)?.fields;
+          if (hostDeletes.has(next) || (!desired && !teamHosts.has(next))) break;
+          if (desired?.key_id && !teamKeys.has(desired.key_id)) break;
+          next = desired ? desired.jump_host_id : (local.get(next)?.jump_host_id as string | null) ?? null;
+        }
+        const resolved = next === null || routes.get(next) === true;
+        for (const hop of [...path].reverse()) routes.set(hop, resolved);
+      }
+      // Walking back from the last hop registers dependencies before the rows that need them.
+      for (const [itemId, resolved] of routes) {
+        const planned = hostApplies.get(itemId);
+        if (!planned) continue;
+        if (resolved) await planned.save();
+        else result.issues.push({ reason: 'missing-ref', kind: 'host', id: itemId, label: planned.fields.label });
+      }
+
+      if (hostDeletes.size > 0) {
+        // SET NULL would silently remove a hop from surviving hosts (including personal copies).
+        // A tombstone can wait until their updated routes or tombstones have been applied.
+        const hostsWithJumps = await trx.selectFrom('hosts').select(['id', 'jump_host_id'])
+          .where('jump_host_id', 'is not', null).execute();
+        const jumps = new Map(hostsWithJumps.map((row) => [row.id, row.jump_host_id!]));
+        const needed = new Set<string>();
+        for (const [hostId, jump] of jumps) {
+          if (hostDeletes.has(hostId) && !hostDeletes.get(hostId)?.copy) continue;
+          let next: string | undefined = jump;
+          while (next && hostDeletes.has(next) && !needed.has(next)) {
+            needed.add(next);
+            next = jumps.get(next);
+          }
+        }
+        affectedProfiles = await prepareHostDeletion(trx, [...hostDeletes.keys()].filter((id) => !needed.has(id)));
+        for (const [id, { rev, copy }] of hostDeletes) {
+          if (!needed.has(id)) await remove(id, rev, copy);
+          else result.issues.push({ reason: 'missing-ref', kind: 'host', id, label: rowLabel(kind, local.get(id)) });
         }
       }
 
       // Hash of what is stored now, so applied items do not count as local edits next time.
+      if (applied.size === 0) continue;
       const after = await teamRows(trx, team.id, kind);
-      const hostsAfter = new Set(kind === 'host' ? after.keys() : []);
+      const hostsAfter = kind === 'host' ? after : new Map<string, AnyRow>();
       const keysAfter = new Set((await teamRows(trx, team.id, 'key')).keys());
-      for (const [itemId, state] of (await trx
-        .selectFrom('team_vault_items')
-        .selectAll()
-        .where('team_vault_id', '=', team.id)
-        .where('kind', '=', kind)
-        .where('hash', 'is', null)
-        .execute()).map((s) => [s.item_id, s] as const)) {
-        const row = after.get(itemId);
-        if (!row) continue;
-        const fields = localFields(crypto, kind, row, keysAfter, hostsAfter);
-        if (typeof fields !== 'string') await setState(kind, itemId, state.rev, fieldsHash(key, kind, fields));
+      for (const [itemId, rev] of applied) {
+        const fields = localFields(crypto, kind, after.get(itemId)!, keysAfter, hostsAfter);
+        await setState(kind, itemId, rev, typeof fields === 'string' ? null : fieldsHash(key, kind, fields));
       }
     }
   });
+
+  // The committed profile rows are visible before disconnecting old sessions and shell PTYs.
+  await endDeletedHostSessions(affectedProfiles);
 
   // Written after the local transaction; state only advances for accepted writes.
   for (const { payload, hash, parent } of writes) {
@@ -514,6 +612,11 @@ export async function syncItems(db: Kysely<Database>, crypto: MasterCrypto, targ
     try {
       rev = await target.write(payload, parent);
     } catch (error) {
+      const reason = error instanceof Error ? error.message : '';
+      if (reason === 'team:item-too-large' || reason === 'team:item-invalid') {
+        result.issues.push({ reason: reason === 'team:item-too-large' ? 'item-too-large' : 'item-invalid', kind: payload.kind, id: payload.id, label: rowLabel(payload.kind, payload.fields) });
+        continue;
+      }
       if (keepCopy) throw error; // team server unreachable: report the sync as failed
       result.issues.push({ reason: 'invalid-file', kind: payload.kind, id: payload.id, file: `${payload.kind}-${payload.id}.json` });
       continue;

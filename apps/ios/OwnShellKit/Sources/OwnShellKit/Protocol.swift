@@ -1,10 +1,11 @@
 import CryptoKit
 import Foundation
 
-/// OwnShell team server protocol, version 1. Mirrors packages/sync-protocol/src/index.ts;
+/// OwnShell team server protocol, version 2. Mirrors packages/sync-protocol/src/index.ts;
 /// any change there must be made here too (the vectors test catches mismatches).
 public enum TeamProtocol {
-    public static let version = 1
+    public static let version = 2
+    public static let versionHeader = "x-ownshell-protocol"
     public static let defaultPort = 7464
 
     public enum Failure: Error, Equatable {

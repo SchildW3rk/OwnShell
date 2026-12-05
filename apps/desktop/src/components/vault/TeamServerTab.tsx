@@ -100,7 +100,7 @@ const MembersDialog: React.FC<{ team: HubTeam; onClose: () => void }> = ({ team,
     if (!recovery) return;
     setBusy(true);
     try {
-      await window.electronAPI.teamHub.activateRecoveryCode(team.id, recovery);
+      if (!await window.electronAPI.teamHub.activateRecoveryCode(team.id, recovery)) return;
       setRecovery(null);
       toast.success(t(`${NS}.recoveryActivated`));
       await reload();
@@ -124,7 +124,7 @@ const MembersDialog: React.FC<{ team: HubTeam; onClose: () => void }> = ({ team,
   const act = async (action: Parameters<typeof window.electronAPI.teamHub.admin>[1]) => {
     setBusy(true);
     try {
-      await window.electronAPI.teamHub.admin(team.id, action);
+      if (!await window.electronAPI.teamHub.admin(team.id, action)) return;
       toast.success(t(`${NS}.saved`));
       await reload();
     } catch (error) {

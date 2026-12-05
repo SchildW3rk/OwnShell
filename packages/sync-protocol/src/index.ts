@@ -1,5 +1,5 @@
 /**
- * OwnShell team server protocol, version 1. Shared by the desktop app and the hub.
+ * OwnShell team server protocol. Shared by the desktop app and the hub.
  *
  * Trust model:
  * - The team owner holds the root signing key. A policy signed with it lists every member
@@ -25,14 +25,16 @@ import {
   generateKeyPairSync,
   hkdfSync,
   randomBytes,
+  randomUUID,
   sign,
   verify,
 } from 'node:crypto';
 import { z } from 'zod';
 
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
+export const PROTOCOL_HEADER = 'x-ownshell-protocol';
 export const DEFAULT_PORT = 7464;
-export const DISCOVER_MESSAGE = 'ownshell-hub-discover/1';
+export const DISCOVER_MESSAGE = `ownshell-hub-discover/${PROTOCOL}`;
 export const MAX_ITEM_DATA = 512 * 1024; // base64url of one sealed item
 export const MAX_MEMBERS = 200;
 export const MAX_PENDING = 20;
@@ -52,11 +54,20 @@ const RANK: Record<Permission, number> = { read: 0, write: 1, delete: 2, admin: 
 /** delete includes write, admin includes everything. */
 export const allows = (has: Permission, need: Permission) => RANK[has] >= RANK[need];
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const uuid = z.string().regex(UUID);
+const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const uuid = z.string().regex(new RegExp(`^${UUID}$`));
 const key32 = z.string().regex(/^[A-Za-z0-9_-]{43}$/); // 32 raw bytes, base64url
 const b64u = (max: number) => z.string().max(max).regex(/^[A-Za-z0-9_-]*$/);
-const rev = z.string().regex(/^[1-9][0-9]{0,14}$/);
+const ITEM_REVISION = new RegExp(`^[1-9][0-9]{0,14}:${UUID}$`);
+export const itemRevisionSchema = z.string().regex(ITEM_REVISION);
+
+export function itemRevisionNumber(rev: string | null | undefined): number {
+  return rev && ITEM_REVISION.test(rev) ? Number(rev.slice(0, rev.indexOf(':'))) : 0;
+}
+
+export function nextItemRevision(parent: string | null | undefined): string {
+  return itemRevisionSchema.parse(`${itemRevisionNumber(parent) + 1}:${randomUUID()}`);
+}
 
 export const toB64u = (bytes: Buffer) => bytes.toString('base64url');
 const fromB64u = (text: string) => Buffer.from(text, 'base64url');
@@ -212,20 +223,20 @@ export const envelopeSchema = z.object({
   org: uuid,
   kind: z.enum(KINDS),
   id: uuid,
-  parent: rev.nullable(), // hub revision this change is based on; null for a new item
+  parent: itemRevisionSchema.nullable(), // exact signed revision this change is based on
+  rev: itemRevisionSchema,
   epoch: z.number().int().min(1),
   device: uuid,
   deleted: z.boolean(),
   hash: z.string().max(50), // sha256 of data; '' for a deletion
-});
+}).strict();
 export type Envelope = z.infer<typeof envelopeSchema>;
 
 export const wireItemSchema = z.object({
   envelope: envelopeSchema,
   sig: b64u(100),
   data: b64u(MAX_ITEM_DATA).nullable(),
-  rev: rev.optional(), // set by the hub
-});
+}).strict();
 export type WireItem = z.infer<typeof wireItemSchema>;
 
 const itemText = (envelope: Envelope) => `ownshell-item:${canonical(envelope)}`;
@@ -244,7 +255,10 @@ export function sealItem(
   content: unknown | null
 ): WireItem {
   const data = content === null ? null : seal(teamKey, Buffer.from(JSON.stringify(content)), itemAad(base));
-  const envelope: Envelope = { ...base, device: device.id, deleted: data === null, hash: data === null ? '' : sha256(data) };
+  if (data !== null && data.length > MAX_ITEM_DATA) throw new Error('team:item-too-large');
+  const envelope: Envelope = {
+    ...base, rev: nextItemRevision(base.parent), device: device.id, deleted: data === null, hash: data === null ? '' : sha256(data),
+  };
   return { envelope, sig: signText(device.sign, itemText(envelope)), data };
 }
 
@@ -257,6 +271,7 @@ export function checkItem(item: WireItem, policy: Policy): Member {
   const author = policy.members.find((member) => member.device === envelope.device);
   const fail = () => new Error('team:bad-item');
   if (envelope.org !== policy.org || envelope.epoch !== policy.epoch || !author) throw fail();
+  if (itemRevisionNumber(envelope.rev) !== itemRevisionNumber(envelope.parent) + 1) throw fail();
   if (!allows(author.permission, envelope.deleted ? 'delete' : 'write')) throw fail();
   if (envelope.deleted ? item.data !== null || envelope.hash !== '' : item.data === null || sha256(item.data) !== envelope.hash) throw fail();
   if (!verifyText(author.sign, itemText(envelope), item.sig)) throw fail();
@@ -425,5 +440,5 @@ export const claimBodySchema = z.object({ policy: signedPolicySchema });
 export const policyBodySchema = z.object({
   policy: signedPolicySchema,
   items: z.array(wireItemSchema).max(MAX_ITEMS).optional(), // required when the epoch changes
-  reject: z.array(uuid).max(MAX_PENDING).optional(), // join requests to drop
+  reject: z.array(joinRequestSchema).max(MAX_PENDING).optional(), // exact join requests to drop
 });

@@ -11,8 +11,9 @@ import { constants as fsConstants, promises as fs } from 'fs';
 import path from 'path';
 import { z } from 'zod';
 import type { TeamItemKind } from '@ownshell/core';
+import { itemRevisionNumber, itemRevisionSchema, nextItemRevision } from '@ownshell/sync-protocol';
 
-export const TEAM_FORMAT = 1;
+export const TEAM_FORMAT = 2;
 export const META_FILE = 'ownshell-team.json';
 export const ITEMS_DIR = 'items';
 export const MAX_ITEM_BYTES = 256 * 1024;
@@ -79,10 +80,17 @@ export const fieldSchemas = {
 } as const;
 export type TeamFields = { [K in TeamItemKind]: z.infer<(typeof fieldSchemas)[K]> };
 
+export function parseTeamFields(kind: TeamItemKind, fields: unknown): TeamFields[TeamItemKind] {
+  const parsed = fieldSchemas[kind].safeParse(fields);
+  if (parsed.success) return parsed.data;
+  const tooLarge = parsed.error.issues.some((issue) => issue.code === 'too_big' && issue.type === 'string');
+  throw new Error(tooLarge ? 'team:item-too-large' : 'team:item-invalid');
+}
+
 const payloadSchema = z.object({
   kind: z.enum(['host', 'key', 'snippet', 'credential']),
   id,
-  rev: z.string().regex(UUID_RE),
+  rev: itemRevisionSchema,
   updatedAt: z.number().int().nonnegative(),
   deleted: z.literal(true).optional(),
   fields: z.unknown().optional(),
@@ -95,6 +103,23 @@ export type TeamPayload = {
   deleted?: true;
   fields?: TeamFields[TeamItemKind];
 };
+
+export function nextFolderRevision(appliedRev: string | null | undefined, remoteRev?: string): string {
+  return nextItemRevision(itemRevisionNumber(appliedRev) > itemRevisionNumber(remoteRev) ? appliedRev : remoteRev);
+}
+
+/** An accepted revision can only be replaced by a higher revision number. */
+export function isStaleFolderRevision(incomingRev: string, appliedRev: string | undefined): boolean {
+  return appliedRev !== undefined && incomingRev !== appliedRev &&
+    itemRevisionNumber(incomingRev) <= itemRevisionNumber(appliedRev);
+}
+
+function parsePayload(input: unknown): TeamPayload {
+  const parsed = payloadSchema.safeParse(input);
+  if (!parsed.success) throw new Error('team:item-invalid');
+  const payload = parsed.data;
+  return { ...payload, fields: payload.deleted ? undefined : parseTeamFields(payload.kind, payload.fields) };
+}
 
 export function deriveTeamKey(password: string, salt: string): Buffer {
   return scryptSync(password.normalize('NFC'), Buffer.from(salt, 'base64'), 32, SCRYPT);
@@ -166,7 +191,12 @@ export async function readMeta(folder: string): Promise<TeamMeta> {
   } catch {
     throw new Error('team:no-vault');
   }
-  const parsed = metaSchema.safeParse(safeJson(raw));
+  const contents = safeJson(raw);
+  if (contents && typeof contents === 'object' && 'format' in contents &&
+      typeof contents.format === 'number' && contents.format !== TEAM_FORMAT) {
+    throw new Error('team:incompatible-version');
+  }
+  const parsed = metaSchema.safeParse(contents);
   if (!parsed.success) throw new Error('team:damaged');
   return parsed.data;
 }
@@ -226,10 +256,9 @@ export async function readItems(folder: string, teamId: string, key: Buffer): Pr
     const [, kind, itemId] = match as unknown as [string, TeamItemKind, string];
     try {
       const sealed = sealedSchema.parse(safeJson(await readBounded(path.join(dir, name), MAX_ITEM_BYTES)));
-      const payload = payloadSchema.parse(safeJson(open(key, sealed, itemAad(teamId, kind, itemId))));
+      const payload = parsePayload(safeJson(open(key, sealed, itemAad(teamId, kind, itemId))));
       if (payload.kind !== kind || payload.id !== itemId) throw new Error('identity mismatch');
-      const fields = payload.deleted ? undefined : fieldSchemas[kind].parse(payload.fields);
-      result.items.set(`${kind}:${itemId}`, { ...payload, kind, fields } as TeamPayload);
+      result.items.set(`${kind}:${itemId}`, payload);
     } catch {
       result.invalid.push(name);
     }
@@ -238,18 +267,22 @@ export async function readItems(folder: string, teamId: string, key: Buffer): Pr
 }
 
 export async function writeItem(folder: string, teamId: string, key: Buffer, payload: TeamPayload): Promise<void> {
+  const validated = parsePayload(payload);
+  const sealed = seal(key, JSON.stringify(validated), itemAad(teamId, validated.kind, validated.id));
+  const content = `${JSON.stringify(sealed)}\n`;
+  if (Buffer.byteLength(content) > MAX_ITEM_BYTES) throw new Error('team:item-too-large');
+
   const dir = path.join(folder, ITEMS_DIR);
   await fs.mkdir(dir, { recursive: true });
   await assertRealDir(dir);
-  const sealed = seal(key, JSON.stringify(payload), itemAad(teamId, payload.kind, payload.id));
-  const file = path.join(dir, `${payload.kind}-${payload.id}.json`);
+  const file = path.join(dir, `${validated.kind}-${validated.id}.json`);
   try {
     const stat = await fs.lstat(file);
     if (!stat.isFile()) throw new Error('team:not-a-folder');
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
-  await writeAtomic(file, `${JSON.stringify(sealed)}\n`);
+  await writeAtomic(file, content);
 }
 
 function safeJson(raw: string): unknown {

@@ -547,6 +547,9 @@
       "compare": "Compare it with the server's key (for example run ssh-keygen -lf on the server's host key file) before you trust it. Nothing has been sent to the server yet.",
       "trust": "Trust and connect"
     },
+    "jumpInUse": "Other hosts use this host as a jump host. Change their jump routes before deleting it.",
+    "jumpHostMissing": "Jump host unavailable",
+    "jumpHostMissingHelp": "The jump host for this route was removed. Edit the affected host and choose a new jump host or select Direct connection.",
     "deleteFailed": "Failed to delete host",
     "connectionSFTPOnly": "SFTP Only",
     "connectionSSH": "SSH + SFTP",
@@ -1356,6 +1359,7 @@
     "connectionUriSecretsRemoved": "OwnShell removed parts of the saved connection string of these database profiles, because they held secrets that cannot be stored encrypted (or the string was not valid): {{profiles}}. Check these profiles before you connect.",
     "connectionErrors": {
       "PROFILE_CHANGED": "The connection profile changed while connecting. Connect again.",
+      "SSH_HOST_REQUIRED": "Select an SSH host in the connection profile before connecting.",
       "MONGO_TEST_SSH_SESSION_REQUIRED": "Open a main-process SSH session to the selected host before testing this MongoDB connection. Worker-based SSH sessions cannot run this test.",
       "MONGO_TEST_SSH_IP_REQUIRED": "Enter the MongoDB server IP address as seen from the SSH host, or localhost for a database on that host. This test cannot validate remote DNS names.",
       "MYSQL_TLS_IP_HOST": "MySQL certificate verification needs the server host name, not an IP address. Enter the name from the certificate, or choose \"Require, don't verify\".",
@@ -2114,9 +2118,13 @@
       "id-taken": "{{name}} could not be added: one of your personal items has the same ID.",
       "personal-key": "{{name}} is not shared: it uses a personal SSH key. Share the key or pick another one.",
       "missing-ref": "{{name}} references a key or jump host that is not synced.",
-      "invalid-file": "A file in the sync folder could not be read and was skipped: {{name}}"
+      "invalid-file": "A file in the sync folder could not be verified and was skipped: {{name}}",
+      "item-too-large": "{{name}} was skipped because it exceeds the size limit for device sync.",
+      "item-invalid": "{{name}} was skipped because it contains fields that device sync cannot accept."
     },
     "errors": {
+      "incompatible-version": "This sync folder uses an incompatible format. Use a folder created with this version of OwnShell.",
+      "jump-in-use": "Other hosts use this host as a jump host. Change their jump routes before deleting it.",
       "failed": "Sync failed",
       "no-vault": "This folder does not contain an OwnShell sync folder.",
       "damaged": "The sync file in this folder is damaged.",
@@ -2129,7 +2137,8 @@
       "not-a-folder": "The sync folder must be a real folder, not a link.",
       "too-many": "The sync folder contains too many files.",
       "not-found": "Sync folder not found.",
-      "share-key-first": "Sync the SSH key of this host first."
+      "share-key-first": "Sync the SSH key of this host first.",
+      "share-changed": "The item or destination changed. Review it and try again."
     }
   },
   "teamServer": {
@@ -2205,15 +2214,20 @@
       "id-taken": "{{name}} could not be added: one of your personal items has the same ID.",
       "personal-key": "{{name}} is not shared: it uses a personal SSH key. Share the key or pick another one.",
       "missing-ref": "{{name}} references a key or jump host that is not shared with the team.",
-      "invalid-file": "An item from the server failed the signature check and was ignored: {{name}}",
+      "invalid-file": "The server did not provide a verifiable version of this item: {{name}}",
+      "item-too-large": "{{name}} was skipped because it exceeds the size limit for team sync.",
+      "item-invalid": "{{name}} was skipped because it contains fields that team sync cannot accept.",
       "conflict-copy": "{{name}} was changed by you and by someone else. The team's version is shown; yours was kept as a personal copy.",
       "read-only": "{{name}}: you may not make this change in the team, so it was undone."
     },
     "errors": {
+      "incompatible-version": "The client and team server data must use the same protocol version.",
+      "jump-in-use": "Other hosts use this host as a jump host. Change their jump routes before deleting it.",
       "failed": "Team sync failed",
       "locked": "Unlock OwnShell first.",
       "not-found": "Not found.",
       "unreachable": "The team server cannot be reached. Check the address, the network or VPN, and that the server is running. On macOS, allow OwnShell under System Settings → Privacy & Security → Local Network.",
+      "sync-timeout": "Sync stopped after 60 seconds. Try again when the team server is responding.",
       "wrong-server": "This is not the expected team server: its certificate changed. Do not continue unless your admin replaced the server.",
       "bad-address": "Enter an address like 10.0.0.5 or an invite link.",
       "claimed": "This server already has a team. Join it instead.",
@@ -2239,7 +2253,8 @@
       "share-key-first": "Share the SSH key of this host with the team first.",
       "wrong-recovery-code": "Wrong recovery code for this team.",
       "code-changed": "The device's keys changed after you compared the code. Do not approve it; ask the person to join again.",
-      "team-full": "The team has the maximum number of members."
+      "team-full": "The team has the maximum number of members.",
+      "share-changed": "The item or destination changed. Review it and try again."
     },
     "restored": "Team restored. Remove the lost Mac under Members.",
     "restoreTitle": "Restore {{name}}",
@@ -2256,5 +2271,62 @@
     "recoveryCreate": "Create recovery code",
     "recoveryActivate": "Stored it, activate",
     "recoveryActivated": "Recovery code activated"
+  },
+  "teamShareConfirmation": {
+    "pickCreate": "Choose a folder for OwnShell device sync",
+    "pickJoin": "Choose the existing OwnShell sync folder",
+    "chooseOnSubmit": "OwnShell opens the system folder picker when you continue.",
+    "shareTitle": "Share this item?",
+    "share": "Share item",
+    "team": "Team or vault:",
+    "folder": "Sync folder:",
+    "server": "Team server:",
+    "folderAccess": "Anyone with access to this folder and its sync password can read the item.",
+    "serverAccess": "Team members can read the item.",
+    "device": "Device:",
+    "recoveryDevice": "Recovery identity:",
+    "permission": "Permission:",
+    "code": "Approval code:",
+    "compareCode": "Compare this code with the one displayed on the joining device before approving.",
+    "accessEffects": {
+      "remove": "This rotates the team key and removes shared items from the device when it syncs.",
+      "reject": "The device will need to request access again."
+    },
+    "entireTeam": "This access covers all current and future shared items, including any stored passwords, private SSH keys and passphrases.",
+    "itemPreview": "Items currently on the server:",
+    "additionalItems": "Additional server items covered by this access: {{count}}.",
+    "titles": {
+      "remove": "Remove this device from the team?",
+      "reject": "Reject this join request?",
+      "approve": "Approve this device for the team?",
+      "permission": "Change this device’s team permissions?",
+      "recovery": "Activate this team recovery code?"
+    },
+    "actions": {
+      "remove": "Remove device",
+      "reject": "Reject request",
+      "approve": "Approve device",
+      "permission": "Change permissions",
+      "recovery": "Activate recovery code"
+    },
+    "permissions": {
+      "read": "Read",
+      "write": "Read and change",
+      "delete": "Read, change and delete",
+      "admin": "Admin, including the ability to grant access"
+    },
+    "kinds": {
+      "host": "Host",
+      "key": "SSH key",
+      "snippet": "Snippet",
+      "credential": "Login"
+    },
+    "risks": {
+      "password": "Contains a stored password.",
+      "privateKey": "Contains a private SSH key.",
+      "privateKeyWithPassphrase": "Contains a private SSH key and its passphrase.",
+      "command": "The command text is shared and may contain secrets.",
+      "noStoredSecret": "Contains no stored password or private SSH key."
+    }
   }
 }

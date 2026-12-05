@@ -547,6 +547,9 @@
       "compare": "Vergleiche ihn mit dem Schlüssel des Servers (zum Beispiel mit ssh-keygen -lf auf die Host-Key-Datei des Servers), bevor du ihm vertraust. An den Server wurde noch nichts gesendet.",
       "trust": "Vertrauen und verbinden"
     },
+    "jumpInUse": "Andere Hosts verwenden diesen Host als Jump Host. Ändere zuerst deren Jump-Routen.",
+    "jumpHostMissing": "Jump Host nicht verfügbar",
+    "jumpHostMissingHelp": "Der Jump Host für diese Route wurde entfernt. Bearbeite den betroffenen Host und wähle einen neuen Jump Host oder die direkte Verbindung.",
     "deleteFailed": "Host konnte nicht gelöscht werden",
     "connectionSFTPOnly": "Nur SFTP",
     "connectionSSH": "SSH + SFTP",
@@ -1356,6 +1359,7 @@
     "connectionUriSecretsRemoved": "OwnShell hat Teile des gespeicherten Verbindungsstrings dieser Datenbankprofile entfernt, weil sie Zugangsdaten enthielten, die nicht verschlüsselt gespeichert werden können (oder der String ungültig war): {{profiles}}. Prüfe diese Profile, bevor du dich verbindest.",
     "connectionErrors": {
       "PROFILE_CHANGED": "Das Verbindungsprofil wurde während des Verbindens geändert. Verbinde dich erneut.",
+      "SSH_HOST_REQUIRED": "Wähle im Verbindungsprofil einen SSH-Host aus und verbinde dich erneut.",
       "MONGO_TEST_SSH_SESSION_REQUIRED": "Öffne vor dem Test dieser MongoDB-Verbindung eine SSH-Sitzung zum ausgewählten Host im Hauptprozess. Worker-basierte SSH-Sitzungen unterstützen diesen Test nicht.",
       "MONGO_TEST_SSH_IP_REQUIRED": "Gib die vom SSH-Host erreichbare IP-Adresse des MongoDB-Servers ein. Verwende localhost, wenn die Datenbank auf dem SSH-Host läuft. Dieser Test kann DNS-Namen auf dem SSH-Host nicht prüfen.",
       "MYSQL_TLS_IP_HOST": "Die MySQL-Zertifikatsprüfung braucht den Hostnamen des Servers, keine IP-Adresse. Trag den Namen aus dem Zertifikat ein oder wähle „Erforderlich, nicht prüfen“.",
@@ -2114,9 +2118,13 @@
       "id-taken": "{{name}} konnte nicht hinzugefügt werden: Einer deiner persönlichen Einträge hat dieselbe ID.",
       "personal-key": "{{name}} wird nicht geteilt: Der Host nutzt einen persönlichen SSH-Schlüssel. Teile den Schlüssel oder wähle einen anderen.",
       "missing-ref": "{{name}} verweist auf einen Schlüssel oder Jump Host, der nicht abgeglichen wird.",
-      "invalid-file": "Eine Datei im Sync-Ordner konnte nicht gelesen werden und wurde übersprungen: {{name}}"
+      "invalid-file": "Eine Datei im Sync-Ordner konnte nicht überprüft werden und wurde übersprungen: {{name}}",
+      "item-too-large": "{{name}} wurde übersprungen, weil der Eintrag für den Geräteabgleich zu groß ist.",
+      "item-invalid": "{{name}} wurde übersprungen, weil der Eintrag Felder enthält, die beim Geräteabgleich nicht unterstützt werden."
     },
     "errors": {
+      "incompatible-version": "Dieser Sync-Ordner verwendet ein inkompatibles Format. Verwende einen Ordner, der mit dieser OwnShell-Version erstellt wurde.",
+      "jump-in-use": "Andere Hosts verwenden diesen Host als Jump Host. Ändere zuerst deren Jump-Routen.",
       "failed": "Abgleich fehlgeschlagen",
       "no-vault": "Dieser Ordner ist kein OwnShell-Sync-Ordner.",
       "damaged": "Die Sync-Datei in diesem Ordner ist beschädigt.",
@@ -2129,7 +2137,8 @@
       "not-a-folder": "Der Sync-Ordner muss ein echter Ordner sein, keine Verknüpfung.",
       "too-many": "Der Sync-Ordner enthält zu viele Dateien.",
       "not-found": "Sync-Ordner nicht gefunden.",
-      "share-key-first": "Gleiche zuerst den SSH-Schlüssel dieses Hosts ab."
+      "share-key-first": "Gleiche zuerst den SSH-Schlüssel dieses Hosts ab.",
+      "share-changed": "Der Eintrag oder das Ziel hat sich geändert. Prüfe beides und versuche es erneut."
     }
   },
   "teamServer": {
@@ -2205,15 +2214,20 @@
       "id-taken": "{{name}} konnte nicht hinzugefügt werden: Einer deiner persönlichen Einträge hat dieselbe ID.",
       "personal-key": "{{name}} wird nicht geteilt: Der Host nutzt einen persönlichen SSH-Schlüssel. Teile den Schlüssel oder wähle einen anderen.",
       "missing-ref": "{{name}} verweist auf einen Schlüssel oder Jump Host, der nicht mit dem Team geteilt ist.",
-      "invalid-file": "Ein Eintrag vom Server hat die Signaturprüfung nicht bestanden und wurde ignoriert: {{name}}",
+      "invalid-file": "Der Server hat keine überprüfbare Version dieses Eintrags geliefert: {{name}}",
+      "item-too-large": "{{name}} wurde übersprungen, weil der Eintrag für den Team-Abgleich zu groß ist.",
+      "item-invalid": "{{name}} wurde übersprungen, weil der Eintrag Felder enthält, die beim Team-Abgleich nicht unterstützt werden.",
       "conflict-copy": "{{name}} wurde von dir und von jemand anderem geändert. Angezeigt wird die Version des Teams; deine wurde als persönliche Kopie behalten.",
       "read-only": "{{name}}: Diese Änderung darfst du im Team nicht machen, deshalb wurde sie zurückgenommen."
     },
     "errors": {
+      "incompatible-version": "Client und Teamserver-Daten müssen dieselbe Protokollversion verwenden.",
+      "jump-in-use": "Andere Hosts verwenden diesen Host als Jump Host. Ändere zuerst deren Jump-Routen.",
       "failed": "Team-Abgleich fehlgeschlagen",
       "locked": "Entsperre zuerst OwnShell.",
       "not-found": "Nicht gefunden.",
       "unreachable": "Der Team-Server ist nicht erreichbar. Prüfe die Adresse, das Netzwerk oder VPN und ob der Server läuft. Erlaube OwnShell unter macOS in Systemeinstellungen → Datenschutz & Sicherheit → Lokales Netzwerk.",
+      "sync-timeout": "Der Abgleich wurde nach 60 Sekunden beendet. Versuche es erneut, sobald der Team-Server wieder antwortet.",
       "wrong-server": "Das ist nicht der erwartete Team-Server: Sein Zertifikat hat sich geändert. Mach nur weiter, wenn dein Admin den Server ersetzt hat.",
       "bad-address": "Gib eine Adresse wie 10.0.0.5 oder einen Einladungslink ein.",
       "claimed": "Dieser Server hat schon ein Team. Tritt ihm stattdessen bei.",
@@ -2239,7 +2253,8 @@
       "share-key-first": "Teile zuerst den SSH-Schlüssel dieses Hosts mit dem Team.",
       "wrong-recovery-code": "Falscher Wiederherstellungscode für dieses Team.",
       "code-changed": "Die Schlüssel des Geräts haben sich nach dem Codevergleich geändert. Gib es nicht frei, sondern lass die Person erneut beitreten.",
-      "team-full": "Das Team hat die maximale Anzahl an Mitgliedern."
+      "team-full": "Das Team hat die maximale Anzahl an Mitgliedern.",
+      "share-changed": "Der Eintrag oder das Ziel hat sich geändert. Prüfe beides und versuche es erneut."
     },
     "restored": "Team wiederhergestellt. Entferne den verlorenen Mac unter Mitglieder.",
     "restoreTitle": "{{name}} wiederherstellen",
@@ -2256,5 +2271,62 @@
     "recoveryCreate": "Wiederherstellungscode erstellen",
     "recoveryActivate": "Gespeichert, aktivieren",
     "recoveryActivated": "Wiederherstellungscode aktiviert"
+  },
+  "teamShareConfirmation": {
+    "pickCreate": "Ordner für den OwnShell-Geräteabgleich wählen",
+    "pickJoin": "Bestehenden OwnShell-Sync-Ordner wählen",
+    "chooseOnSubmit": "Beim Fortfahren öffnet OwnShell die Ordnerauswahl des Systems.",
+    "shareTitle": "Diesen Eintrag freigeben?",
+    "share": "Eintrag freigeben",
+    "team": "Team oder Tresor:",
+    "folder": "Sync-Ordner:",
+    "server": "Team-Server:",
+    "folderAccess": "Wer Zugriff auf diesen Ordner hat und sein Sync-Passwort kennt, kann den Eintrag lesen.",
+    "serverAccess": "Die Teammitglieder können den Eintrag lesen.",
+    "device": "Gerät:",
+    "recoveryDevice": "Wiederherstellungskennung:",
+    "permission": "Berechtigung:",
+    "code": "Freigabecode:",
+    "compareCode": "Vergleiche diesen Code vor der Freigabe mit dem Code auf dem beitretenden Gerät.",
+    "accessEffects": {
+      "remove": "Der Teamschlüssel wird erneuert. Beim nächsten Abgleich werden die geteilten Einträge vom Gerät entfernt.",
+      "reject": "Das Gerät muss den Zugriff erneut anfragen."
+    },
+    "entireTeam": "Der Zugriff umfasst alle bestehenden und künftigen geteilten Einträge, einschließlich gespeicherter Passwörter, privater SSH-Schlüssel und Passphrasen.",
+    "itemPreview": "Einträge, die derzeit auf dem Server liegen:",
+    "additionalItems": "Weitere Server-Einträge, die dieser Zugriff umfasst: {{count}}.",
+    "titles": {
+      "remove": "Dieses Gerät aus dem Team entfernen?",
+      "reject": "Diese Beitrittsanfrage ablehnen?",
+      "approve": "Dieses Gerät für das Team freigeben?",
+      "permission": "Team-Berechtigung dieses Geräts ändern?",
+      "recovery": "Diesen Wiederherstellungscode für das Team aktivieren?"
+    },
+    "actions": {
+      "remove": "Gerät entfernen",
+      "reject": "Anfrage ablehnen",
+      "approve": "Gerät freigeben",
+      "permission": "Berechtigung ändern",
+      "recovery": "Wiederherstellungscode aktivieren"
+    },
+    "permissions": {
+      "read": "Lesen",
+      "write": "Lesen und ändern",
+      "delete": "Lesen, ändern und löschen",
+      "admin": "Admin, kann auch Zugriff gewähren"
+    },
+    "kinds": {
+      "host": "Host",
+      "key": "SSH-Schlüssel",
+      "snippet": "Snippet",
+      "credential": "Zugangsdaten"
+    },
+    "risks": {
+      "password": "Enthält ein gespeichertes Passwort.",
+      "privateKey": "Enthält einen privaten SSH-Schlüssel.",
+      "privateKeyWithPassphrase": "Enthält einen privaten SSH-Schlüssel und seine Passphrase.",
+      "command": "Der Befehlstext wird geteilt und kann Geheimnisse enthalten.",
+      "noStoredSecret": "Enthält kein gespeichertes Passwort und keinen privaten SSH-Schlüssel."
+    }
   }
 }

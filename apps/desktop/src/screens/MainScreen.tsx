@@ -295,7 +295,8 @@ export const MainScreen: React.FC = () => {
     try {
       await deleteHost(deleteHostConfirm.id);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('hosts.deleteFailed'));
+      const message = error instanceof Error ? error.message : t('hosts.deleteFailed');
+      toast.error(message.includes('team:jump-in-use') ? t('hosts.jumpInUse') : message);
     } finally {
       setIsDeleting(false);
       setDeleteHostConfirm(null);

@@ -44,7 +44,7 @@ public enum Team {
 
     public static func probe(_ invite: Invite) async throws -> HubInfo {
         let json = try await HubClient(urls: invite.urls, fingerprint: invite.fingerprint).request("GET", "/v1/info")
-        guard json["ownshellHub"]?.int == 1, let name = json["name"]?.string, let claimed = json["claimed"]?.bool else { throw HubClient.Failure.badResponse }
+        guard json["ownshellHub"]?.int == Int64(TeamProtocol.version), let name = json["name"]?.string, let claimed = json["claimed"]?.bool else { throw HubClient.Failure.badResponse }
         return HubInfo(name: name, claimed: claimed, org: json["org"]?.string, root: json["root"]?.string, teamName: json["teamName"]?.string)
     }
 

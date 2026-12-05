@@ -30,11 +30,10 @@ export interface TeamSyncResult {
 export function createTeamVaultsApi(ipcRenderer: IpcRenderer) {
   return {
     list: () => ipcRenderer.invoke('team-vaults:list') as Promise<TeamVault[]>,
-    pickFolder: () => ipcRenderer.invoke('team-vaults:pickFolder') as Promise<string | null>,
-    create: (input: { name: string; folder: string; password: string }) =>
-      ipcRenderer.invoke('team-vaults:create', input) as Promise<{ id: string }>,
-    join: (input: { folder: string; password: string }) =>
-      ipcRenderer.invoke('team-vaults:join', input) as Promise<{ id: string; result: TeamSyncResult }>,
+    create: (input: { name: string; password: string }) =>
+      ipcRenderer.invoke('team-vaults:create', input) as Promise<{ id: string } | null>,
+    join: (input: { password: string }) =>
+      ipcRenderer.invoke('team-vaults:join', input) as Promise<{ id: string; result: TeamSyncResult } | null>,
     items: () =>
       ipcRenderer.invoke('team-vaults:items') as Promise<
         Record<TeamItemKind, Array<{ id: string; label: string; team_vault_id: string | null; key_id?: string | null }>>

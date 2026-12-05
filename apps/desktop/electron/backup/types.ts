@@ -45,6 +45,7 @@ const vaultHostSchema = z.object({
   password: nullableString,
   key_id: nullableId,
   jump_host_id: optionalNullableId,
+  jump_host_missing: z.literal(1).nullish(),
   connection_type: z.enum(['ssh', 'sftp_only']).optional(),
   favorite: flag.optional(),
   folder_id: optionalNullableId,

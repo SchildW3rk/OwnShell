@@ -6,10 +6,12 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { createHub, loadCertificate } from '../../sync-hub/src/hub';
-import { newSigningKey, sealItem } from '@ownshell/sync-protocol';
+import { PROTOCOL, PROTOCOL_HEADER, itemRevisionNumber, newSigningKey, sealItem } from '@ownshell/sync-protocol';
+import { dbConnectionManager } from '../electron/db-explorer/connection-manager';
 import { hubRequest } from '../electron/team-hub/client';
 import { claimHub, activateRecoveryCode, draftRecoveryCode, hubAdmin, hubMembers, joinHub, listHubTeams, probeHub, restoreHub, syncHub } from '../electron/team-hub/team';
-import { addHost, createDb, master, uuid } from './team-test-helpers';
+import { withTeamLock } from '../electron/team-vault/sync';
+import { addHost, addLegacyTunnel, createDb, master, T, uuid } from './team-test-helpers';
 
 async function startHub() {
   const dir = mkdtempSync(path.join(tmpdir(), 'ownshell-hub-'));
@@ -22,13 +24,13 @@ async function startHub() {
     hub.store.db.close();
     rmSync(dir, { recursive: true, force: true });
   };
-  return { dir, url, fp: tls.fp, setupCode: hub.setupCode()!, store: hub.store, stop };
+  return { dir, url, fp: tls.fp, setupCode: hub.setupCode()!, server: hub.server, store: hub.store, stop };
 }
 
 const mac = (name: string) => ({ db: createDb(), crypto: master(name) });
 const hostRow = (m: ReturnType<typeof mac>, n: number) => m.db.selectFrom('hosts').selectAll().where('id', '=', uuid(n)).executeTakeFirst();
 
-test('team server: owner, approval, read-only, write, conflict copy, removal with key rotation', async () => {
+test('team server: owner, approval, read-only, write, conflict copy, removal with key rotation', async (t) => {
   const hub = await startHub();
   try {
     const a = mac('macA');
@@ -124,9 +126,17 @@ test('team server: owner, approval, read-only, write, conflict copy, removal wit
     await b.db.updateTable('hosts').set({ label: 'B offline edit', updated_at: Date.now() }).where('id', '=', uuid(2)).execute();
 
     // Removal: new team key, every item re-signed by the owner; the removed Mac loses access.
+    await addLegacyTunnel(b.db, uuid(1));
+    const revision = dbConnectionManager.configRevision('legacy-tunnel');
+    const disconnect = t.mock.method(dbConnectionManager, 'disconnectForConfig', async () => {
+      assert.equal(await hostRow(b, 1), undefined);
+    });
     await hubAdmin(a.db, a.crypto, id, { type: 'remove', device: bDevice });
     const removed = await syncHub(b.db, b.crypto, id);
     assert.equal(removed.status, 'removed');
+    assert.equal(disconnect.mock.callCount(), 1);
+    assert.ok(dbConnectionManager.configRevision('legacy-tunnel') > revision);
+    assert.equal((await b.db.selectFrom('db_connections').select('ssh_host_id').executeTakeFirstOrThrow()).ssh_host_id, null);
     assert.equal((await b.db.selectFrom('hosts').select('id').where('team_vault_id', '=', id).execute()).length, 0);
     assert.ok(await b.db.selectFrom('hosts').select('id').where('label', '=', 'web (B)').executeTakeFirst(), 'personal copy kept');
     assert.deepEqual({ ...(await b.db.selectFrom('hosts').select(['label', 'team_vault_id']).where('id', '=', uuid(2)).executeTakeFirst()) }, { label: 'B offline edit', team_vault_id: null });
@@ -225,7 +235,7 @@ test('team server: hub refuses writes it should not accept', async () => {
       hubRequest(ep, 'PUT', '/v1/items', { body: sealItem(Buffer.alloc(32), { id: cfg.device, sign: cfg.sign }, { org: id, kind: 'host', id: uuid(1), parent, epoch }, { x: 1 }), auth });
 
     await assert.rejects(put(null, 1), /team:conflict/, 'stale parent');
-    await assert.rejects(put('1', 5), /team:forbidden/, 'wrong epoch');
+    await assert.rejects(put(`1:${uuid(1)}`, 5), /team:forbidden/, 'wrong epoch');
     await assert.rejects(hubRequest(ep, 'GET', '/v1/sync', { auth: { device: cfg.device, sign: newSigningKey() } }), /team:unknown-device/);
     await assert.rejects(hubRequest(ep, 'GET', '/v1/sync'), /team:clock/, 'unsigned request');
     await assert.rejects(hubRequest({ ...ep, fp: 'A'.repeat(43) }, 'GET', '/v1/info'), /team:wrong-server/);
@@ -234,6 +244,128 @@ test('team server: hub refuses writes it should not accept', async () => {
     const ask = () => { const k = newSigningKey(); return hubRequest(ep, 'POST', '/v1/join', { body: { device: randomUUID(), name: 'x', sign: k.pub, box: k.pub } }); };
     for (let i = 0; i < 3; i += 1) await ask();
     await assert.rejects(ask(), /team:too-many-requests/);
+  } finally {
+    hub.stop();
+  }
+});
+
+test('team server: accepts a gap and keeps the last authenticated revision across omissions', async () => {
+  const hub = await startHub();
+  try {
+    const a = mac('macA');
+    const b = mac('macB');
+    const { id } = await claimHub(a.db, a.crypto, { url: hub.url, fp: hub.fp, setupCode: hub.setupCode, teamName: 'Ops' });
+    const joined = await joinHub(b.db, b.crypto, { url: hub.url, fp: hub.fp });
+    const [request] = (await hubMembers(a.db, a.crypto, id)).requests;
+    await hubAdmin(a.db, a.crypto, id, { type: 'approve', device: request.device, permission: 'read', code: joined.code });
+    await addHost(a, 1, 'original', id);
+    await syncHub(a.db, a.crypto, id);
+    assert.equal((await syncHub(b.db, b.crypto, id)).received, 1);
+    const revision = () => b.db.selectFrom('team_vault_items').select('rev')
+      .where('team_vault_id', '=', id).where('kind', '=', 'host').where('item_id', '=', uuid(1)).executeTakeFirstOrThrow();
+    const first = await revision();
+
+    await a.db.deleteFrom('hosts').where('id', '=', uuid(1)).execute();
+    assert.equal((await syncHub(a.db, a.crypto, id)).sent, 1);
+    const snapshot = hub.store.db.prepare('SELECT rev, body FROM items WHERE kind = ? AND id = ?');
+    const tombstone = snapshot.get('host', uuid(1)) as { rev: string; body: string };
+    await addHost(a, 1, 'restored', id);
+    assert.equal((await syncHub(a.db, a.crypto, id)).sent, 1);
+    assert.equal((await syncHub(b.db, b.crypto, id)).received, 1);
+    assert.equal((await hostRow(b, 1))?.label, 'restored');
+    const restored = await revision();
+    assert.equal(itemRevisionNumber(restored.rev) - itemRevisionNumber(first.rev), 2);
+
+    hub.store.db.prepare('DELETE FROM items WHERE kind = ? AND id = ?').run('host', uuid(1));
+    assert.deepEqual((await syncHub(b.db, b.crypto, id)).issues.map((issue) => issue.reason), ['invalid-file']);
+    assert.deepEqual({ ...await revision() }, { ...restored });
+
+    hub.store.db.prepare('INSERT INTO items (kind, id, rev, body) VALUES (?, ?, ?, ?)').run('host', uuid(1), restored.rev, tombstone.body);
+    const replay = await syncHub(b.db, b.crypto, id);
+    assert.equal(replay.deleted, 0);
+    assert.deepEqual(replay.issues.map((issue) => issue.reason), ['invalid-file']);
+    assert.equal((await hostRow(b, 1))?.label, 'restored');
+    assert.deepEqual({ ...await revision() }, { ...restored });
+    await assert.rejects(hubAdmin(a.db, a.crypto, id, { type: 'remove', device: request.device }), /team:bad-item/);
+  } finally {
+    hub.stop();
+  }
+});
+
+test('team server: sync deadline closes a streaming response and releases the team lock', { timeout: 5000 }, async (t) => {
+  const hub = await startHub();
+  try {
+    const a = mac('macA');
+    const { id } = await claimHub(a.db, a.crypto, { url: hub.url, fp: hub.fp, setupCode: hub.setupCode, teamName: 'Ops' });
+    hub.server.removeAllListeners('request');
+    const closed = new Promise<void>((resolve) => {
+      hub.server.on('request', (_request, res) => {
+        res.setHeader(PROTOCOL_HEADER, String(PROTOCOL));
+        res.write('{"items":[');
+        const timer = setInterval(() => res.write(' '), 10);
+        res.once('close', () => {
+          clearInterval(timer);
+          resolve();
+        });
+      });
+    });
+    const setTimer = globalThis.setTimeout;
+    t.mock.method(globalThis, 'setTimeout', (callback: () => void, delay: number, ...args: unknown[]) =>
+      setTimer(callback, delay === 60_000 ? 300 : delay, ...args)
+    );
+    const timedOut = assert.rejects(syncHub(a.db, a.crypto, id), /team:sync-timeout/);
+    const recovery = withTeamLock(async () => 'recovery lock acquired');
+    await Promise.all([timedOut, closed]);
+    assert.equal(await recovery, 'recovery lock acquired');
+  } finally {
+    hub.server.closeAllConnections();
+    hub.stop();
+  }
+});
+
+test('team server: reports a version error for both old servers and old stored data', async (t) => {
+  const hub = await startHub();
+  t.after(() => hub.stop());
+  const a = mac('macA');
+  t.after(() => a.db.destroy());
+  const { id } = await claimHub(a.db, a.crypto, { url: hub.url, fp: hub.fp, setupCode: hub.setupCode, teamName: 'Ops' });
+  const signed = JSON.parse(hub.store.get('policy')!);
+  assert.equal(signed.policy.protocol, PROTOCOL);
+  signed.policy.protocol = 1;
+  hub.store.set('policy', JSON.stringify(signed));
+  await assert.rejects(syncHub(a.db, a.crypto, id), /team:incompatible-version/);
+  await assert.rejects(probeHub(hub.url), /team:incompatible-version/);
+
+  hub.server.removeAllListeners('request');
+  hub.server.on('request', (_req, res) => res.end(JSON.stringify({ ownshellHub: 1 })));
+  await assert.rejects(probeHub(hub.url), /team:incompatible-version/);
+});
+
+test('team server: skips field and ciphertext limits while publishing valid items', async () => {
+  const hub = await startHub();
+  try {
+    const a = mac('macA');
+    const { id } = await claimHub(a.db, a.crypto, { url: hub.url, fp: hub.fp, setupCode: hub.setupCode, teamName: 'Ops' });
+    const snippet = { category: null, team_vault_id: id, created_at: T, updated_at: T };
+    await a.db.insertInto('snippets').values([
+      { ...snippet, id: uuid(1), label: 'long command', command: 'x'.repeat(64_001) },
+      { ...snippet, id: uuid(2), label: 'short command', command: 'uptime' },
+    ]).execute();
+    await a.db.insertInto('keys').values({
+      id: uuid(3), label: 'large envelope', type: 'ed25519', public_key: '\x01'.repeat(16_000),
+      private_key_encrypted: a.crypto.encrypt('\x01'.repeat(64_000)), passphrase_encrypted: null,
+      team_vault_id: id, created_at: T, updated_at: T,
+    } as never).execute();
+
+    const result = await syncHub(a.db, a.crypto, id);
+    assert.equal(result.sent, 1);
+    assert.deepEqual(result.issues.map(({ reason, label }) => ({ reason, label })).sort((a, b) => a.label!.localeCompare(b.label!)), [
+      { reason: 'item-too-large', label: 'large envelope' },
+      { reason: 'item-too-large', label: 'long command' },
+    ]);
+    assert.deepEqual(hub.store.db.prepare('SELECT id FROM items').all().map((row) => row.id), [uuid(2)]);
+    const states = await a.db.selectFrom('team_vault_items').select('item_id').where('team_vault_id', '=', id).execute();
+    assert.deepEqual(states.map((row) => row.item_id), [uuid(2)]);
   } finally {
     hub.stop();
   }

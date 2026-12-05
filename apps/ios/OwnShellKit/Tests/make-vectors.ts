@@ -11,6 +11,7 @@ import {
   newBoxKey,
   newSigningKey,
   newTeamKey,
+  PROTOCOL,
   requestText,
   sealItem,
   signPolicy,
@@ -29,7 +30,7 @@ const member = (d: typeof admin, name: string, permission: 'read' | 'admin') => 
   device: d.device, name, sign: d.sign.pub, box: d.box.pub, permission, key: wrapKey(teamKey, d.box.pub, org, epoch, d.device),
 });
 const policy: Policy = {
-  protocol: 1, org, name: 'Ops "Team" – Zürich ✓', version: 7, epoch, root: root.pub,
+  protocol: PROTOCOL, org, name: 'Ops "Team" – Zürich ✓', version: 7, epoch, root: root.pub,
   members: [member(admin, 'René\'s MacBook\n', 'admin'), member(phone, 'iPhone', 'read'), member(reader, 'Reader', 'read')],
 };
 const signed = signPolicy(root, policy);
@@ -40,11 +41,11 @@ const host = sealItem(teamKey, { id: admin.device, sign: admin.sign }, { org, ki
   fields: { label: 'web-1 😀', hostname: 'web-1.example', port: 22, username: 'deploy', auth_type: 'password', password: 'pa"ss\\w0rd', key_id: null, jump_host_id: null, connection_type: 'ssh', persistent_session: 0 },
 });
 const credId = randomUUID();
-const credential = sealItem(teamKey, { id: admin.device, sign: admin.sign }, { org, kind: 'credential', id: credId, parent: '5', epoch }, {
+const credential = sealItem(teamKey, { id: admin.device, sign: admin.sign }, { org, kind: 'credential', id: credId, parent: `5:${randomUUID()}`, epoch }, {
   kind: 'credential', id: credId, updatedAt: 1764850000001,
   fields: { title: 'Grafana', username: 'ops', password: 'secret', url: 'https://grafana.example', notes: 'line 1\nline 2', tags: '' },
 });
-const deletion = sealItem(teamKey, { id: admin.device, sign: admin.sign }, { org, kind: 'snippet', id: randomUUID(), parent: '9', epoch }, null);
+const deletion = sealItem(teamKey, { id: admin.device, sign: admin.sign }, { org, kind: 'snippet', id: randomUUID(), parent: `9:${randomUUID()}`, epoch }, null);
 // Must be rejected: written by a read-only member, and one with a changed signature.
 const byReader = sealItem(teamKey, { id: reader.device, sign: reader.sign }, { org, kind: 'snippet', id: randomUUID(), parent: null, epoch }, {
   kind: 'snippet', id: 'x', updatedAt: 1, fields: { label: 'x', command: 'x', category: '' },

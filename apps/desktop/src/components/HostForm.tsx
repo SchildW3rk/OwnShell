@@ -43,6 +43,8 @@ interface FormErrors extends Partial<FormData> {
   jumpHost?: string;
 }
 
+const MISSING_JUMP_HOST = 'missing';
+
 export const HostForm: React.FC<HostFormProps> = ({
   isOpen,
   onClose,
@@ -69,6 +71,7 @@ export const HostForm: React.FC<HostFormProps> = ({
   const [availableKeys, setAvailableKeys] = useState<KeysTable[]>([]);
   const [selectedKeyId, setSelectedKeyId] = useState<string>('');
   const [selectedJumpHostId, setSelectedJumpHostId] = useState<string>('');
+  const jumpRouteNeedsChoice = selectedJumpHostId === MISSING_JUMP_HOST;
   const [jumpHostError, setJumpHostError] = useState<string>('');
   const [isResettingHostKey, setIsResettingHostKey] = useState(false);
   // Read the fingerprint from the DB: the main process stores it during a connect, so the
@@ -113,6 +116,7 @@ export const HostForm: React.FC<HostFormProps> = ({
     label: `${key.label} (${key.type.toUpperCase()})`,
   }));
   const jumpHostOptions: AppSelectOption[] = [
+    ...(jumpRouteNeedsChoice ? [{ value: MISSING_JUMP_HOST, label: t('hosts.jumpHostMissing'), disabled: true }] : []),
     { value: '', label: t('hosts.direct') },
     ...availableJumpHosts.map((h) => ({
       value: h.id,
@@ -130,7 +134,7 @@ export const HostForm: React.FC<HostFormProps> = ({
   // Validate jump host chain when selection changes
   useEffect(() => {
     const validateJumpHost = async () => {
-      if (!selectedJumpHostId) {
+      if (!selectedJumpHostId || selectedJumpHostId === MISSING_JUMP_HOST) {
         setJumpHostError('');
         return;
       }
@@ -178,7 +182,7 @@ export const HostForm: React.FC<HostFormProps> = ({
         persistent_session: host.persistent_session === 1,
       });
       setSelectedKeyId(host.key_id || '');
-      setSelectedJumpHostId(host.jump_host_id || '');
+      setSelectedJumpHostId(host.jump_host_missing === 1 ? MISSING_JUMP_HOST : host.jump_host_id || '');
     } else if (isOpening) {
       // Create mode: reset form with defaultConnectionType
       // Only reset when modal is actually opening, not on every render
@@ -238,7 +242,7 @@ export const HostForm: React.FC<HostFormProps> = ({
     }
 
     setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+    return !jumpRouteNeedsChoice && Object.keys(newErrors).length === 0;
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -451,9 +455,11 @@ export const HostForm: React.FC<HostFormProps> = ({
             onChange={setSelectedJumpHostId}
             options={jumpHostOptions}
             placeholder={t('hosts.direct')}
-            error={!!(jumpHostError || errors.jumpHost)}
+            error={jumpRouteNeedsChoice || !!(jumpHostError || errors.jumpHost)}
           />
-          {(jumpHostError || errors.jumpHost) && (
+          {jumpRouteNeedsChoice ? (
+            <p className="mt-1.5 text-xs text-destructive">{t('hosts.jumpHostMissingHelp')}</p>
+          ) : (jumpHostError || errors.jumpHost) && (
             <p className="mt-1.5 text-xs text-destructive">{jumpHostError || errors.jumpHost}</p>
           )}
           <p className="mt-1.5 text-xs text-muted-foreground">{t('hosts.jumpHostHelp')}</p>
@@ -521,7 +527,7 @@ export const HostForm: React.FC<HostFormProps> = ({
             type="submit"
             variant="primary"
             isLoading={isLoading}
-            disabled={isLoading}
+            disabled={isLoading || jumpRouteNeedsChoice}
             className="flex-1"
           >
             {isEditMode ? t('hosts.save') : t('hosts.add')}

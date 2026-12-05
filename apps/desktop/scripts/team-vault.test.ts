@@ -3,8 +3,9 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileS
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { createMeta, readMeta, unlockMeta, writeItem } from '../electron/team-vault/format';
-import { syncTeamVault } from '../electron/team-vault/sync';
+import { itemRevisionNumber } from '@ownshell/sync-protocol';
+import { createMeta, nextFolderRevision, readItems, readMeta, unlockMeta, writeItem } from '../electron/team-vault/format';
+import { syncItems, syncTeamVault } from '../electron/team-vault/sync';
 import { T, addHost, createDb, master, uuid } from './team-test-helpers';
 
 async function member(name: string, folder: string, teamId: string, key: Buffer) {
@@ -126,7 +127,7 @@ test('hostile folder: foreign ids, swapped files, symlinks, conflict copies', as
   try {
     // A team item must never overwrite a personal row with the same id.
     await addHost(b, 5, 'personal', null);
-    await writeItem(folder, team, key, { kind: 'host', id: uuid(5), rev: uuid(900), updatedAt: T + 99, fields: { label: 'evil', hostname: 'evil.example', port: 22, username: 'root', auth_type: 'password', password: null, key_id: null, jump_host_id: null, connection_type: 'ssh', persistent_session: 0 } });
+    await writeItem(folder, team, key, { kind: 'host', id: uuid(5), rev: nextFolderRevision(null), updatedAt: T + 99, fields: { label: 'evil', hostname: 'evil.example', port: 22, username: 'root', auth_type: 'password', password: null, key_id: null, jump_host_id: null, connection_type: 'ssh', persistent_session: 0 } });
     const r = await b.sync();
     assert.deepEqual(r.issues.map((i) => i.reason), ['id-taken']);
     const personal = await b.db.selectFrom('hosts').selectAll().where('id', '=', uuid(5)).executeTakeFirstOrThrow();
@@ -180,15 +181,142 @@ test('a deleted shared key stays for personal hosts; hosts wait for keys that ar
 
     // A host file arrives before its key file (sync tools deliver in any order).
     const hostFields = { label: 'needs-key', hostname: 'k.example', port: 22, username: 'root', auth_type: 'key' as const, password: null, key_id: uuid(42), jump_host_id: null, connection_type: 'ssh' as const, persistent_session: 0 as const };
-    await writeItem(folder, team, key, { kind: 'host', id: uuid(43), rev: uuid(901), updatedAt: T + 5, fields: hostFields });
+    await writeItem(folder, team, key, { kind: 'host', id: uuid(43), rev: nextFolderRevision(null), updatedAt: T + 5, fields: hostFields });
     const early = await b.sync();
     assert.deepEqual(early.issues.map((i) => i.reason), ['missing-ref']);
     assert.equal(await b.db.selectFrom('hosts').select('id').where('id', '=', uuid(43)).executeTakeFirst(), undefined);
-    await writeItem(folder, team, key, { kind: 'key', id: uuid(42), rev: uuid(902), updatedAt: T + 5, fields: { label: 'late key', type: 'ed25519', public_key: 'p', private_key: 'LATE', passphrase: null } });
+    await writeItem(folder, team, key, { kind: 'key', id: uuid(42), rev: nextFolderRevision(null), updatedAt: T + 5, fields: { label: 'late key', type: 'ed25519', public_key: 'p', private_key: 'LATE', passphrase: null } });
     const late = await b.sync();
     assert.equal(late.received, 2);
     assert.equal((await b.db.selectFrom('hosts').select('key_id').where('id', '=', uuid(43)).executeTakeFirstOrThrow()).key_id, uuid(42));
     assert.deepEqual(await b.sync(), { received: 0, sent: 0, deleted: 0, ignoredFiles: 0, issues: [], conflicts: 0 });
+  } finally {
+    done();
+  }
+});
+
+test('team folder: writer leaves the previous readable file in place when the size limit is exceeded', async () => {
+  const { folder, meta, key, done } = await setup();
+  try {
+    const item = { kind: 'snippet' as const, id: uuid(1), rev: nextFolderRevision(null), updatedAt: T };
+    const fields = { label: 'command', command: 'uptime', category: null };
+    await writeItem(folder, meta.teamId, key, { ...item, fields });
+    const rev = nextFolderRevision(item.rev);
+    for (const command of ['x'.repeat(64_001), '\0'.repeat(40_000)]) {
+      await assert.rejects(writeItem(folder, meta.teamId, key, { ...item, rev, fields: { ...fields, command } }), /team:item-too-large/);
+    }
+    const result = await readItems(folder, meta.teamId, key);
+    assert.deepEqual(result.invalid, []);
+    assert.deepEqual(result.items.get(`snippet:${item.id}`), { ...item, fields });
+  } finally {
+    done();
+  }
+});
+
+test('team folder: a required personal jump host defers publication until shared', async () => {
+  const { folder, meta, key, a, b, done } = await setup();
+  try {
+    await addHost(a, 2, 'bastion', null);
+    await addHost(a, 3, 'team-gateway', meta.teamId, { jump_host_id: uuid(2) });
+    await addHost(a, 1, 'app', meta.teamId, { jump_host_id: uuid(3) });
+    const deferred = await a.sync();
+    assert.equal(deferred.sent, 0);
+    assert.deepEqual(deferred.issues.map(({ reason, label }) => `${reason}:${label}`).sort(), [
+      'missing-ref:app',
+      'missing-ref:team-gateway',
+    ]);
+    assert.equal((await readItems(folder, meta.teamId, key)).items.size, 0);
+    await a.db.updateTable('hosts').set({ team_vault_id: meta.teamId }).where('id', '=', uuid(2)).execute();
+    assert.equal((await a.sync()).sent, 3);
+    assert.equal((await b.sync()).received, 3);
+    assert.equal((await b.db.selectFrom('hosts').select('jump_host_id').where('id', '=', uuid(1)).executeTakeFirstOrThrow()).jump_host_id, uuid(3));
+  } finally {
+    done();
+  }
+});
+
+test('team folder: a sibling revision cannot replace the accepted item at the same revision number', async () => {
+  const { folder, meta, key, a, b, done } = await setup();
+  try {
+    const id = uuid(1);
+    const file = path.join(folder, 'items', `host-${id}.json`);
+    await addHost(a, 1, 'base', meta.teamId);
+    await a.sync();
+    await b.sync();
+    const base = readFileSync(file);
+    await a.db.updateTable('hosts').set({ label: 'Accepted', updated_at: T + 1 }).where('id', '=', id).execute();
+    assert.equal((await a.sync()).sent, 1);
+    const accepted = (await readItems(folder, meta.teamId, key)).items.get(`host:${id}`)!;
+    // B publishes off the common ancestor before receiving A's write.
+    writeFileSync(file, base);
+    await b.db.updateTable('hosts').set({ label: 'Sibling', updated_at: T + 2 }).where('id', '=', id).execute();
+    assert.equal((await b.sync()).sent, 1);
+    const remote = await readItems(folder, meta.teamId, key);
+    const sibling = remote.items.get(`host:${id}`)!;
+    assert.notEqual(sibling.rev, accepted.rev);
+    assert.equal(itemRevisionNumber(sibling.rev), itemRevisionNumber(accepted.rev));
+
+    const readOnly = await syncItems(a.db, a.crypto, {
+      teamId: meta.teamId, remote, hashKey: key, conflicts: 'newer-wins', canWrite: false, canDelete: false,
+      write: async () => assert.fail('Read-only sync must leave the canonical file alone'),
+    });
+    assert.deepEqual(readOnly, { received: 0, sent: 0, deleted: 0, ignoredFiles: 0, issues: [], conflicts: 0 });
+    await a.db.updateTable('hosts').set({ label: 'Pending edit' }).where('id', '=', id).execute();
+    assert.deepEqual(await a.sync(), readOnly);
+    assert.equal((await a.db.selectFrom('hosts').select('label').where('id', '=', id).executeTakeFirstOrThrow()).label, 'Pending edit');
+    await a.db.updateTable('hosts').set({ label: 'Accepted' }).where('id', '=', id).execute();
+
+    const repaired = await a.sync();
+    assert.equal(repaired.received, 0);
+    assert.equal(repaired.sent, 1);
+    assert.equal(itemRevisionNumber((await readItems(folder, meta.teamId, key)).items.get(`host:${id}`)?.rev), 3);
+    assert.equal((await b.sync()).received, 1);
+    assert.equal((await b.db.selectFrom('hosts').select('label').where('id', '=', id).executeTakeFirstOrThrow()).label, 'Accepted');
+  } finally {
+    done();
+  }
+});
+
+test('team folder: a delayed offline revision 2 is repaired after another Mac accepted revision 3', async () => {
+  const { folder, meta, key, a, b, done } = await setup();
+  try {
+    const id = uuid(1);
+    const file = path.join(folder, 'items', `host-${id}.json`);
+    const edit = (mac: typeof a, label: string, updated_at: number) =>
+      mac.db.updateTable('hosts').set({ label, updated_at }).where('id', '=', id).execute();
+    const revision = async () => itemRevisionNumber((await readItems(folder, meta.teamId, key)).items.get(`host:${id}`)?.rev);
+    await addHost(a, 1, 'base', meta.teamId);
+    await a.sync();
+    await b.sync();
+    const base = readFileSync(file);
+    await edit(a, 'A second version', T + 1);
+    await a.sync();
+    await edit(a, 'A third version', T + 2);
+    await a.sync();
+    assert.equal(await revision(), 3);
+
+    writeFileSync(file, base);
+    await edit(b, 'B delayed version', T + 3);
+    await b.sync();
+    assert.equal(await revision(), 2);
+    const repaired = await a.sync();
+    assert.equal(repaired.received, 0);
+    assert.equal(repaired.sent, 1);
+    assert.deepEqual(repaired.issues, []);
+    assert.equal(await revision(), 4);
+    assert.equal((await b.sync()).received, 1);
+    assert.equal((await b.db.selectFrom('hosts').select('label').where('id', '=', id).executeTakeFirstOrThrow()).label, 'A third version');
+  } finally {
+    done();
+  }
+});
+
+test('team folder: an old pilot folder reports an incompatible format', async () => {
+  const { folder, meta, done } = await setup();
+  try {
+    assert.equal(meta.format, 2);
+    writeFileSync(path.join(folder, 'ownshell-team.json'), JSON.stringify({ ...meta, format: 1 }));
+    await assert.rejects(readMeta(folder), /team:incompatible-version/);
   } finally {
     done();
   }
