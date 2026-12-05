@@ -94,7 +94,7 @@ export const CodeViewer: React.FC<CodeViewerProps> = ({ content, language }) => 
       ref={editorRef}
       className={cn(
         'h-full w-full overflow-hidden rounded-md',
-        resolvedTheme === 'dark' ? 'bg-[#282c34]' : 'bg-white border border-border'
+        'bg-[hsl(var(--editor-background))] border border-border'
       )}
     />
   );

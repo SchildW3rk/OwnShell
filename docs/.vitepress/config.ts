@@ -25,6 +25,7 @@ function sidebar(prefix: string, t: Record<string, string>): DefaultTheme.Sideba
         { text: t.teamServer, link: `${prefix}/features/team-server` },
         { text: t.deviceSync, link: `${prefix}/features/device-sync` },
         { text: t.quickAccess, link: `${prefix}/features/quick-access` },
+        { text: t.appearance, link: `${prefix}/features/appearance` },
       ],
     },
     {
@@ -54,6 +55,7 @@ const en = {
   teamServer: 'Team server',
   deviceSync: 'Device sync',
   quickAccess: 'Command palette & quick access',
+  appearance: 'Appearance',
   more: 'Reference',
   backup: 'Backup & restore',
   security: 'Security',
@@ -75,6 +77,7 @@ const de = {
   teamServer: 'Team-Server',
   deviceSync: 'Geräte-Sync',
   quickAccess: 'Befehlspalette & Schnellzugriff',
+  appearance: 'Darstellung',
   more: 'Referenz',
   backup: 'Backup & Wiederherstellung',
   security: 'Sicherheit',

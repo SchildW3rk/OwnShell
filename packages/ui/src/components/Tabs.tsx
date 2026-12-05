@@ -53,7 +53,7 @@ function getButtonClassName(variant: TabsVariant, isActive: boolean, isDisabled:
 
   if (variant === 'pills') {
     if (isActive) {
-      return `${base} gap-1.5 px-3 py-1.5 rounded bg-primary text-white`;
+      return `${base} gap-1.5 px-3 py-1.5 rounded bg-primary text-primary-foreground`;
     }
     return `${base} gap-1.5 px-3 py-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-secondary`;
   }

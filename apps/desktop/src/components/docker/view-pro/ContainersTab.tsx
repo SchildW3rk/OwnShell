@@ -75,7 +75,7 @@ export const ContainersTab: React.FC<ContainersTabProps> = ({
               onClick={() => setFilter(option.id)}
               className={`px-2 py-1 text-xs rounded transition-colors ${
                 filter === option.id
-                  ? 'bg-primary text-white'
+                  ? 'bg-primary text-primary-foreground'
                   : 'text-muted-foreground hover:text-foreground hover:bg-background/50'
               }`}
             >

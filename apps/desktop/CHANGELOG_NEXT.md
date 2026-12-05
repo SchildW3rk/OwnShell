@@ -15,6 +15,12 @@
 ### Device sync
 - Keep hosts, SSH keys, snippets and logins the same on all your Macs under **Vault → Device sync**, through an encrypted folder you already sync (iCloud Drive, Syncthing, a network share or Git). No server, no account.
 
+### Appearance
+- Choose from eight light and dark themes under **Settings → General → Appearance**. Use **System** to follow macOS and choose separate terminal colors if you like.
+- Duplicate a theme, edit both variants with a live preview and contrast warnings, and share it as a JSON file.
+- Scale the interface from 90% to 125% and adjust terminal and editor fonts independently.
+- Search the app, theme and direct library license information under **Settings → Open-source licenses**.
+
 ## OwnShell 2.2.1
 
 Security release. An independent review found 21 issues; this release addresses them, and the fixes were reviewed again independently. The limits that remain are listed on the Security page. Details: [Security](https://ownshell.app/docs/advanced/security).

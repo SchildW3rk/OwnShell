@@ -24,3 +24,6 @@ out/
 # Vite cache
 .vite/
 node_modules/.vite/
+
+# Generated from installed dependency metadata
+/src/generated/licenses.json

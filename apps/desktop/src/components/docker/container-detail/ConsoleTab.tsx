@@ -5,6 +5,9 @@ import { Terminal as XTerm } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
 import '@xterm/xterm/css/xterm.css';
+import { useAppearanceStore } from '../../../stores/useAppearanceStore';
+import { getTerminalTheme } from '../../terminal-view/themes';
+import { useTerminalAppearance } from '../../terminal-view/useTerminalAppearance';
 
 interface ConsoleTabProps {
   sessionId: string;
@@ -23,6 +26,16 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({ sessionId, containerId, 
   const connectionTimeoutRef = useRef<number | null>(null);
   const [isConnected, setIsConnected] = useState(false);
   const [isConnecting, setIsConnecting] = useState(false);
+  const fontFamily = useAppearanceStore((state) => state.terminalFontFamily);
+  const fontSize = useAppearanceStore((state) => state.terminalFontSize);
+
+  const resizeExec = useCallback((cols: number, rows: number) => {
+    if (execSessionIdRef.current) {
+      window.electronAPI.docker.execResize(execSessionIdRef.current, cols, rows);
+    }
+  }, []);
+
+  useTerminalAppearance({ terminal: xtermRef, fitAddon: fitAddonRef, fontFamily, fontSize, onResize: resizeExec });
 
   const connectToContainer = useCallback(async () => {
     if (!isRunning || !terminalRef.current || isConnecting || execSessionIdRef.current) {
@@ -51,21 +64,12 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({ sessionId, containerId, 
         throw new Error('Docker Exec API not available');
       }
 
-      const computedStyle = getComputedStyle(document.documentElement);
-      const bgColor = computedStyle.getPropertyValue('--background').trim();
-      const fgColor = computedStyle.getPropertyValue('--foreground').trim();
-
+      const appearance = useAppearanceStore.getState();
       const term = new XTerm({
         cursorBlink: true,
-        fontSize: 13,
-        fontFamily: 'Menlo, Monaco, "Courier New", monospace',
-        theme: {
-          background: bgColor ? `hsl(${bgColor})` : '#1E1E1E',
-          foreground: fgColor ? `hsl(${fgColor})` : '#CCCCCC',
-          cursor: '#FFFFFF',
-          cursorAccent: '#000000',
-          selectionBackground: '#264F78',
-        },
+        fontFamily: appearance.terminalFontFamily,
+        fontSize: appearance.terminalFontSize,
+        theme: getTerminalTheme(),
       });
 
       const fitAddon = new FitAddon();
@@ -131,21 +135,18 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({ sessionId, containerId, 
         }
       });
 
-      const handleResize = () => {
-        if (fitAddonRef.current && xtermRef.current && execSessionIdRef.current) {
-          fitAddonRef.current.fit();
-          window.electronAPI.docker.execResize(
-            execSessionIdRef.current,
-            xtermRef.current.cols,
-            xtermRef.current.rows
-          );
-        }
-      };
-
-      window.addEventListener('resize', handleResize);
+      const resizeObserver = new ResizeObserver(() => {
+        if (!term.element?.parentElement?.clientHeight) return;
+        const { cols, rows } = term;
+        fitAddon.fit();
+        if (term.cols !== cols || term.rows !== rows) resizeExec(term.cols, term.rows);
+      });
+      if (terminalRef.current) resizeObserver.observe(terminalRef.current);
+      // The window or terminal font may have changed before the session id arrived.
+      resizeExec(term.cols, term.rows);
 
       cleanupRef.current = () => {
-        window.removeEventListener('resize', handleResize);
+        resizeObserver.disconnect();
         if (removeListener) removeListener();
         if (execSessionIdRef.current) {
           window.electronAPI.docker.execClose(execSessionIdRef.current);
@@ -171,7 +172,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({ sessionId, containerId, 
 
       setIsConnecting(false);
     }
-  }, [sessionId, containerId, isRunning, isConnecting, t]);
+  }, [sessionId, containerId, isRunning, isConnecting, resizeExec, t]);
 
   useEffect(() => {
     return () => {
@@ -204,7 +205,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({ sessionId, containerId, 
 
   return (
     <div className="relative h-full w-full">
-      <div ref={terminalRef} className="h-full w-full bg-background p-4" />
+      <div ref={terminalRef} className="terminal-surface h-full w-full p-4" />
 
       {!isConnected && (
         <div className="absolute inset-0 flex flex-col items-center justify-center bg-background p-4">
@@ -216,10 +217,10 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({ sessionId, containerId, 
 
             <button
               type="button"
-              className={`px-4 py-2 rounded text-white font-medium ${
+              className={`px-4 py-2 rounded font-medium ${
                 isConnecting
-                  ? 'bg-secondary cursor-not-allowed'
-                  : 'bg-blue-600 hover:bg-blue-700 cursor-pointer'
+                  ? 'bg-secondary text-secondary-foreground cursor-not-allowed'
+                  : 'bg-primary text-primary-foreground hover:bg-primary/85 cursor-pointer'
               }`}
               onClick={(e) => {
                 e.preventDefault();

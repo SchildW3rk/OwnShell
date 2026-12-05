@@ -107,7 +107,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({ onOpenSettings }) => {
           type="button"
           onClick={cycleTheme}
           className="no-drag p-2 rounded-md hover:bg-secondary transition-colors text-muted-foreground hover:text-foreground"
-          title={`${t('settings.theme')}: ${themeMode}`}
+          title={t('settings.themeEditor.modeTitle', { mode: t(`settings.themeEditor.${themeMode}`) })}
         >
           <ThemeIcon className="w-4 h-4" />
         </button>

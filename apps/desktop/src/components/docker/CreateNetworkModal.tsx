@@ -99,7 +99,7 @@ export const CreateNetworkModal: React.FC<CreateNetworkModalProps> = ({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="my-network"
-              className="w-full px-3 py-2 bg-background border border-border rounded text-sm text-foreground placeholder-[#606060] focus:outline-none focus:border-primary"
+              className="w-full px-3 py-2 bg-background border border-border rounded text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary"
               autoFocus
             />
           </div>
@@ -125,7 +125,7 @@ export const CreateNetworkModal: React.FC<CreateNetworkModalProps> = ({
           <button
             type="button"
             onClick={() => setShowAdvanced(!showAdvanced)}
-            className="flex items-center gap-2 text-xs text-primary hover:text-[#1E90FF] transition-colors"
+            className="flex items-center gap-2 text-xs text-primary hover:text-foreground transition-colors"
           >
             {showAdvanced ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
             {t('docker.network.advancedOptions', 'Advanced Options')}
@@ -144,7 +144,7 @@ export const CreateNetworkModal: React.FC<CreateNetworkModalProps> = ({
                   value={subnet}
                   onChange={(e) => setSubnet(e.target.value)}
                   placeholder="172.20.0.0/16"
-                  className="w-full px-3 py-2 bg-background border border-border rounded text-sm text-foreground placeholder-[#606060] focus:outline-none focus:border-primary"
+                  className="w-full px-3 py-2 bg-background border border-border rounded text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary"
                 />
               </div>
 
@@ -158,7 +158,7 @@ export const CreateNetworkModal: React.FC<CreateNetworkModalProps> = ({
                   value={gateway}
                   onChange={(e) => setGateway(e.target.value)}
                   placeholder="172.20.0.1"
-                  className="w-full px-3 py-2 bg-background border border-border rounded text-sm text-foreground placeholder-[#606060] focus:outline-none focus:border-primary"
+                  className="w-full px-3 py-2 bg-background border border-border rounded text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary"
                 />
               </div>
 

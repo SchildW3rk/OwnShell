@@ -165,7 +165,7 @@ export const ContainerNetworkManager: React.FC<ContainerNetworkManagerProps> = (
                 >
                   <Network className="w-3.5 h-3.5 text-muted-foreground" />
                   <span className="truncate">{network.name}</span>
-                  <span className="text-xs text-[#606060] ml-auto">{network.driver}</span>
+                  <span className="text-xs text-muted-foreground ml-auto">{network.driver}</span>
                 </button>
               ))}
             </div>
@@ -192,7 +192,7 @@ export const ContainerNetworkManager: React.FC<ContainerNetworkManagerProps> = (
               <div className="flex flex-col">
                 <span className="text-sm text-foreground">{network.name}</span>
                 {network.ipAddress && (
-                  <span className="text-xs text-[#606060] font-mono">{network.ipAddress}</span>
+                  <span className="text-xs text-muted-foreground font-mono">{network.ipAddress}</span>
                 )}
               </div>
 

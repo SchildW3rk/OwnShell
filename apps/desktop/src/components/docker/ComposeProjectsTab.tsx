@@ -256,7 +256,7 @@ export const ComposeProjectsTab: React.FC<ComposeProjectsTabProps> = ({ sessionI
                 {projects.map((project) => (
                   <tr
                     key={project.name}
-                    className="border-b border-border hover:bg-[#2A2D2E] transition-colors group"
+                    className="border-b border-border hover:bg-muted transition-colors group"
                   >
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2">
