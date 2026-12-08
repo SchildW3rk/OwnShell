@@ -375,6 +375,7 @@ export function runIncrementalMigrations(sqlite: Database.Database): void {
     addColumnIfMissing('hosts', 'folder_id', 'folder_id TEXT');
     addColumnIfMissing('hosts', 'sort_order', 'sort_order INTEGER NOT NULL DEFAULT 0');
     addColumnIfMissing('hosts', 'host_key_fingerprint', 'host_key_fingerprint TEXT');
+    addColumnIfMissing('hosts', 'jump_host_missing', 'jump_host_missing INTEGER');
     addColumnIfMissing('hosts', 'persistent_session', 'persistent_session INTEGER NOT NULL DEFAULT 0');
 
     addColumnIfMissing('s3_connections', 'favorite', 'favorite INTEGER NOT NULL DEFAULT 0');
@@ -664,5 +665,41 @@ export function runIncrementalMigrations(sqlite: Database.Database): void {
     `);
   } catch (error) {
     logger.warn('Migration 022 skipped or failed', error);
+  }
+
+  try {
+    // Team vaults: shared rows keep living in their own tables, marked with team_vault_id.
+    sqlite.exec(`
+      CREATE TABLE IF NOT EXISTS team_vaults (
+        id TEXT PRIMARY KEY NOT NULL,
+        name TEXT NOT NULL,
+        folder_path TEXT NOT NULL,
+        password_encrypted TEXT NOT NULL,
+        last_synced_at INTEGER,
+        last_error TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        hub_url TEXT,
+        hub_config_encrypted TEXT
+      );
+      CREATE TABLE IF NOT EXISTS team_vault_items (
+        team_vault_id TEXT NOT NULL REFERENCES team_vaults(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('host', 'key', 'snippet', 'credential')),
+        item_id TEXT NOT NULL,
+        rev TEXT NOT NULL,
+        hash TEXT,
+        PRIMARY KEY (team_vault_id, kind, item_id)
+      );
+    `);
+    for (const table of ['hosts', 'keys', 'snippets', 'vault_credentials']) {
+      const columns = sqlite.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+      if (columns.length > 0 && !columns.some((column) => column.name === 'team_vault_id')) {
+        sqlite.exec(
+          `ALTER TABLE ${table} ADD COLUMN team_vault_id TEXT REFERENCES team_vaults(id) ON DELETE SET NULL;`
+        );
+      }
+    }
+  } catch (error) {
+    logger.warn('Migration 023 skipped or failed', error);
   }
 }

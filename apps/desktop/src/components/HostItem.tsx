@@ -15,6 +15,7 @@ import {
   SidebarItemActionsMenu,
   useSidebarItemContextMenu,
 } from './sidebar/SidebarItemActionsMenu';
+import { useTeamAccess } from '../stores/useTeamAccessStore';
 
 export interface HostItemProps {
   host: HostsTable;
@@ -51,6 +52,7 @@ export const HostItem: React.FC<HostItemProps> = ({
     onToggleFavorite || folderMenuItems?.length || onEdit || onDelete || onOpenNote || onShare
   );
   const actionContextMenu = useSidebarItemContextMenu(hasActions);
+  const access = useTeamAccess()(host.team_vault_id);
 
   // Find jump host label if this host uses one (for tooltip)
   const jumpHost = host.jump_host_id ? hosts.find((h) => h.id === host.jump_host_id) : null;
@@ -154,6 +156,8 @@ export const HostItem: React.FC<HostItemProps> = ({
           onOpenNote={onOpenNote}
           onShare={onShare}
           onDelete={onDelete}
+          editDisabledReason={access.editReason}
+          deleteDisabledReason={access.deleteReason}
           contextMenuPosition={actionContextMenu.contextMenuPosition}
           onCloseContextMenu={actionContextMenu.closeContextMenu}
         />

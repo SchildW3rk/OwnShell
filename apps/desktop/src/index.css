@@ -112,10 +112,10 @@
   .terminal-surface .xterm-screen,
   .terminal-surface .xterm-helpers,
   .terminal-surface .xterm-decoration-container {
-    background-color: hsl(var(--background)) !important;
+    background-color: var(--terminal-background, hsl(var(--background))) !important;
   }
 
   .terminal-surface .xterm-screen canvas {
-    background-color: hsl(var(--background)) !important;
+    background-color: var(--terminal-background, hsl(var(--background))) !important;
   }
 }

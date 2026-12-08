@@ -18,6 +18,8 @@ import path from 'path';
 import { logger } from './logger';
 import { setupQuickAccess } from './quick-access';
 import { setupOperationalNotesHandlers } from './ipc/operational-notes';
+import { setupTeamVaultHandlers } from './ipc/team-vaults';
+import { setupTeamHubHandlers } from './ipc/team-hub';
 import { initDatabase, runMigrations, closeDatabase } from './db/init';
 import { cryptoManager } from './security/crypto';
 import { setupDatabaseHandlers } from './ipc/database';
@@ -41,6 +43,8 @@ import { runDevelopmentSeeder } from './dev/seeder';
 import { buildContentSecurityPolicy } from './security/content-security-policy';
 import { z } from 'zod';
 import { noPayloadSchema } from './ipc/schemas/common';
+import de from '../src/i18n/locales/de/common.json';
+import en from '../src/i18n/locales/en/common.json';
 
 const booleanSchema = z.boolean();
 
@@ -246,6 +250,85 @@ function installContentSecurityPolicy(devServerUrl?: string): void {
   contentSecurityPolicyInstalled = true;
 }
 
+function installApplicationMenu(language: 'en' | 'de'): void {
+  const isDevelopment = isDevelopmentRuntime();
+  // Create application menu with Edit menu (required for copy/paste to work)
+  const menuTemplate: Electron.MenuItemConstructorOptions[] = [
+    // macOS App menu
+    ...(process.platform === 'darwin'
+      ? [
+          {
+            label: app.name,
+            submenu: [
+              { role: 'about' as const },
+              { type: 'separator' as const },
+              { role: 'services' as const },
+              { type: 'separator' as const },
+              { role: 'hide' as const },
+              { role: 'hideOthers' as const },
+              { role: 'unhide' as const },
+              { type: 'separator' as const },
+              { role: 'quit' as const },
+            ],
+          },
+        ]
+      : []),
+    // Edit menu (required for copy/paste shortcuts)
+    {
+      label: 'Edit',
+      submenu: [
+        { role: 'undo' },
+        { role: 'redo' },
+        { type: 'separator' },
+        { role: 'cut' },
+        { role: 'copy' },
+        { role: 'paste' },
+        { role: 'pasteAndMatchStyle' },
+        { role: 'delete' },
+        { role: 'selectAll' },
+      ],
+    },
+    {
+      label: language === 'de' ? 'Ansicht' : 'View',
+      submenu: [
+        {
+          label: (language === 'de' ? de : en).settings.themeEditor.resetAppearance,
+          click: () => {
+            const contents = mainWindow?.webContents;
+            if (!contents || contents.isDestroyed()) return;
+            const reset = () => contents.send('appearance:reset');
+            if (contents.isLoadingMainFrame()) contents.once('did-finish-load', reset);
+            else reset();
+          },
+        },
+        ...(isDevelopment
+          ? [
+              { type: 'separator' as const },
+              {
+                label: 'Toggle DevTools',
+                accelerator: 'F12',
+                click: () => {
+                  if (mainWindow?.webContents.isDevToolsOpened()) {
+                    mainWindow?.webContents.closeDevTools();
+                  } else {
+                    mainWindow?.webContents.openDevTools({ mode: 'bottom' });
+                  }
+                },
+              },
+              {
+                label: 'Reload',
+                accelerator: 'CmdOrCtrl+R',
+                click: () => mainWindow?.reload(),
+              },
+            ]
+          : []),
+      ],
+    },
+  ];
+
+  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate));
+}
+
 /**
  * Create the main application window
  */
@@ -305,74 +388,7 @@ function createWindow() {
   // Setup IPC handlers BEFORE loading the window to prevent race conditions
   setupIPC(mainWindow);
 
-  // Create application menu with Edit menu (required for copy/paste to work)
-  const menuTemplate: Electron.MenuItemConstructorOptions[] = [
-    // macOS App menu
-    ...(process.platform === 'darwin'
-      ? [
-          {
-            label: app.name,
-            submenu: [
-              { role: 'about' as const },
-              { type: 'separator' as const },
-              { role: 'services' as const },
-              { type: 'separator' as const },
-              { role: 'hide' as const },
-              { role: 'hideOthers' as const },
-              { role: 'unhide' as const },
-              { type: 'separator' as const },
-              { role: 'quit' as const },
-            ],
-          },
-        ]
-      : []),
-    // Edit menu (required for copy/paste shortcuts)
-    {
-      label: 'Edit',
-      submenu: [
-        { role: 'undo' },
-        { role: 'redo' },
-        { type: 'separator' },
-        { role: 'cut' },
-        { role: 'copy' },
-        { role: 'paste' },
-        { role: 'pasteAndMatchStyle' },
-        { role: 'delete' },
-        { role: 'selectAll' },
-      ],
-    },
-    // View menu (dev tools only in development)
-    ...(isDevelopment
-      ? [
-          {
-            label: 'View',
-            submenu: [
-              {
-                label: 'Toggle DevTools',
-                accelerator: 'F12',
-                click: () => {
-                  if (mainWindow?.webContents.isDevToolsOpened()) {
-                    mainWindow?.webContents.closeDevTools();
-                  } else {
-                    mainWindow?.webContents.openDevTools({ mode: 'bottom' });
-                  }
-                },
-              },
-              {
-                label: 'Reload',
-                accelerator: 'CmdOrCtrl+R',
-                click: () => {
-                  mainWindow?.reload();
-                },
-              },
-            ],
-          },
-        ]
-      : []),
-  ];
-
-  const menu = Menu.buildFromTemplate(menuTemplate);
-  Menu.setApplicationMenu(menu);
+  installApplicationMenu(app.getLocale().toLowerCase().startsWith('de') ? 'de' : 'en');
 
   // Enable console messages from renderer process
   mainWindow.webContents.on('console-message', (_event, level, message, line, sourceId) => {
@@ -554,8 +570,16 @@ function setupIPC(window: BrowserWindow) {
   // Operational notes (encrypted, per host/project)
   setupOperationalNotesHandlers(db);
 
+  // Team vaults (shared folder, team password)
+  setupTeamVaultHandlers(db, () => mainWindow);
+  setupTeamHubHandlers(db);
+
   // Global shortcut and menu bar icon
   setupQuickAccess(() => mainWindow, db, process.env.OWNSHELL_BENCHMARK !== '1');
+
+  safeHandle('appearance:setMenuLanguage', z.enum(['de', 'en']), (_event, language) => {
+    installApplicationMenu(language);
+  });
 
   // App version handler - always available (used by What's New feature)
   safeHandle('updater:version', noPayloadSchema, () => app.getVersion());
@@ -605,6 +629,12 @@ app.whenReady().then(async () => {
 
   // macOS: Show the hidden window again when the dock icon is clicked
   app.on('activate', () => {
+    // A quit that macOS cancelled after cleanup leaves the database closed: start fresh instead.
+    if (quitCleanupStarted) {
+      app.relaunch();
+      app.exit(0);
+      return;
+    }
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.show();
     } else if (BrowserWindow.getAllWindows().length === 0) {

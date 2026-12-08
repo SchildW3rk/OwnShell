@@ -11,6 +11,7 @@ import { create } from 'zustand';
 import toast from 'react-hot-toast';
 import { assertIpcSuccess } from '../lib/ipcResult';
 import { i18n } from '../i18n';
+import { readOnlyErrorText } from './useTeamAccessStore';
 
 const isDev = process.env.NODE_ENV === 'development';
 
@@ -22,6 +23,7 @@ export interface Snippet {
   label: string;
   command: string;
   category: string | null;
+  team_vault_id?: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -124,7 +126,7 @@ export const useSnippetStore = create<SnippetStoreState>((set, get) => ({
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Unknown error';
       console.error('[Snippets] Failed to update snippet', error);
-      toast.error(`${i18n.t('snippets.updateFailed')}: ${msg}`);
+      toast.error(readOnlyErrorText(error) ?? `${i18n.t('snippets.updateFailed')}: ${msg}`);
       return false;
     }
   },
@@ -144,7 +146,7 @@ export const useSnippetStore = create<SnippetStoreState>((set, get) => ({
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Unknown error';
       console.error('[Snippets] Failed to delete snippet', error);
-      toast.error(`${i18n.t('snippets.deleteFailed')}: ${msg}`);
+      toast.error(readOnlyErrorText(error) ?? `${i18n.t('snippets.deleteFailed')}: ${msg}`);
       return false;
     }
   },

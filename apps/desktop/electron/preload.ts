@@ -22,8 +22,19 @@ import { createProjectsApi } from './preload/projects';
 import { createQuickAccessApi } from './preload/quick-access';
 import { createOperationalNotesApi } from './preload/operational-notes';
 import { createSshConfigApi } from './preload/ssh-config';
+import { createTeamVaultsApi } from './preload/team-vaults';
+import { createTeamHubApi } from './preload/team-hub';
 
 const api = {
+  appearance: {
+    setMenuLanguage: (language: 'de' | 'en') =>
+      ipcRenderer.invoke('appearance:setMenuLanguage', language) as Promise<void>,
+    onReset: (callback: () => void) => {
+      const handler = () => callback();
+      ipcRenderer.on('appearance:reset', handler);
+      return () => ipcRenderer.removeListener('appearance:reset', handler);
+    },
+  },
   localPty: createLocalPtyApi(ipcRenderer),
   nativeSsh: createNativeSshApi(ipcRenderer),
   crypto: createCryptoApi(ipcRenderer),
@@ -54,6 +65,8 @@ const api = {
   quickAccess: createQuickAccessApi(ipcRenderer),
   notes: createOperationalNotesApi(ipcRenderer),
   sshConfig: createSshConfigApi(ipcRenderer),
+  teamVaults: createTeamVaultsApi(ipcRenderer),
+  teamHub: createTeamHubApi(ipcRenderer),
 };
 
 contextBridge.exposeInMainWorld('electronAPI', api);

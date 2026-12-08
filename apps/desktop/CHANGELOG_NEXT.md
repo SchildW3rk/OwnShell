@@ -1,3 +1,30 @@
+## OwnShell 2.3
+
+### Team server
+- Share hosts, SSH keys, snippets and logins with your team under **Vault → Team server**, through a small server you run yourself (Docker, `apps/sync-hub`). No OwnShell cloud, no account.
+- OwnShell finds the server in your network; behind a VPN you connect by address or invite link.
+- Every Mac has its own key. An admin approves new devices after comparing a code and sets **read**, **read and change** or **read, change and delete** per device.
+- The server stores only encrypted, signed items and enforces the permissions; every Mac checks the signatures again.
+- Removing a device or lowering a permission gives the team a new key. A removed Mac loses the shared items at its next sync.
+- If two people change the same item, the team keeps the first change and the other version stays as a personal copy.
+- The invite is also shown as a QR code for the upcoming phone app.
+- A team can have several admins.
+- Optional WireGuard VPN next to the server (`docker compose --profile vpn up -d`); phones and laptops join it with a QR code.
+- **Recovery code**: if every admin Mac is lost or stolen, a new Mac takes over the team with the code and removes the lost Mac.
+- Shared items are read-only on a Mac without the permission: **Edit** and **Delete** are greyed out and say why. Favorites, sidebar folders and notes still work.
+
+### Device sync
+- Keep hosts, SSH keys, snippets and logins the same on all your Macs under **Vault → Device sync**, through an encrypted folder you already sync (iCloud Drive, Syncthing, a network share or Git). No server, no account.
+
+### Appearance
+- Choose from eight light and dark themes under **Settings → General → Appearance**. Use **System** to follow macOS and choose separate terminal colors if you like.
+- Duplicate a theme, edit both variants with a live preview and contrast warnings, and share it as a JSON file.
+- Scale the interface from 90% to 125% and adjust terminal and editor fonts independently.
+- Search the app, theme and direct library license information under **Settings → Open-source licenses**.
+
+### Fixes
+- If macOS cancelled quitting OwnShell, clicking the Dock icon showed the first-run screen. OwnShell now restarts instead; your vault was never changed.
+
 ## OwnShell 2.2.1
 
 Security release. An independent review found 21 issues; this release addresses them, and the fixes were reviewed again independently. The limits that remain are listed on the Security page. Details: [Security](https://ownshell.app/docs/advanced/security).

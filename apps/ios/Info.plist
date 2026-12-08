@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.ownshell.ios.invite</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>ownshell-team</string>
+			</array>
+		</dict>
+	</array>
+	<!-- Team servers use self-signed certificates on any address (LAN, Tailscale, VPN, public). The
+	     app pins the certificate from the invite, so the iOS CA check is replaced, not dropped.
+	     NSAllowsLocalNetworking would switch this key off, so it is not set. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
+</dict>
+</plist>

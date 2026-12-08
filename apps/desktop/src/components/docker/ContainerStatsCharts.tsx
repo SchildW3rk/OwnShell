@@ -49,15 +49,14 @@ export const ContainerStatsCharts: React.FC<ContainerStatsChartsProps> = ({
   }));
 
   const chartTheme = {
-    background: '#252526',
-    gridColor: '#3E3E42',
-    textColor: '#969696',
-    cpuColor: '#0078D4',
-    memoryColor: '#4EC9B0',
-    networkRxColor: '#9CDCFE',
-    networkTxColor: '#CE9178',
-    pidsColor: '#DCDCAA',
-    hostLimitColor: '#F48771',
+    gridColor: 'hsl(var(--border))',
+    textColor: 'hsl(var(--muted-foreground))',
+    cpuColor: 'hsl(var(--chart-1))',
+    memoryColor: 'hsl(var(--chart-2))',
+    networkRxColor: 'hsl(var(--chart-3))',
+    networkTxColor: 'hsl(var(--chart-4))',
+    pidsColor: 'hsl(var(--chart-4))',
+    hostLimitColor: 'hsl(var(--chart-5))',
   };
 
   // Convert host memory to MB for chart reference line
@@ -69,7 +68,8 @@ export const ContainerStatsCharts: React.FC<ContainerStatsChartsProps> = ({
         <div className="bg-surface border border-border rounded px-3 py-2 text-xs">
           <p className="text-muted-foreground mb-1">{label}</p>
           {payload.map((entry: any) => (
-            <p key={entry.dataKey || entry.name} style={{ color: entry.color }}>
+            <p key={entry.dataKey || entry.name} className="flex items-center gap-1.5 text-surface-foreground">
+              <span className="size-2 shrink-0 rounded-full" aria-hidden style={{ backgroundColor: entry.color }} />
               {entry.name}: {typeof entry.value === 'number' ? entry.value.toFixed(2) : entry.value}
               {entry.unit || ''}
             </p>
@@ -81,7 +81,7 @@ export const ContainerStatsCharts: React.FC<ContainerStatsChartsProps> = ({
   };
 
   return (
-    <div className="grid grid-cols-2 gap-4">
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-4">
       {/* CPU Usage Chart */}
       <div className="bg-surface rounded-lg p-4 border border-border">
         <div className="flex items-center gap-2 mb-3">
@@ -179,7 +179,7 @@ export const ContainerStatsCharts: React.FC<ContainerStatsChartsProps> = ({
                 strokeDasharray="5 5"
                 strokeWidth={1.5}
                 label={{
-                  value: 'Host Limit',
+                  value: t('docker.chartHostLimit'),
                   position: 'right',
                   fill: chartTheme.hostLimitColor,
                   fontSize: 10,
@@ -189,7 +189,7 @@ export const ContainerStatsCharts: React.FC<ContainerStatsChartsProps> = ({
             <Area
               type="monotone"
               dataKey="memoryUsage"
-              name="Memory"
+              name={t('docker.chartMemory')}
               unit=" MB"
               stroke={chartTheme.memoryColor}
               fill="url(#memoryGradient)"
@@ -253,12 +253,12 @@ export const ContainerStatsCharts: React.FC<ContainerStatsChartsProps> = ({
       {/* Process Count Chart */}
       <div className="bg-surface rounded-lg p-4 border border-border">
         <div className="flex items-center gap-2 mb-3">
-          <Hash className="w-4 h-4 text-[#DCDCAA]" />
+          <Hash className="w-4 h-4 text-warning" />
           <h3 className="text-sm font-medium text-foreground">
             {t('docker.processes', 'Processes')}
           </h3>
           {stats && (
-            <span className="ml-auto text-sm font-medium text-[#DCDCAA]">{stats.pids}</span>
+            <span className="ml-auto text-sm font-medium text-surface-foreground">{stats.pids}</span>
           )}
         </div>
         <ResponsiveContainer width="100%" height={150}>

@@ -60,7 +60,7 @@ export interface TransferQueueUpdate {
  */
 export interface TransferHistoryTable {
   id: string; // UUID v4
-  host_id: string; // Foreign key to hosts table (may be null if host deleted)
+  host_id: string | null; // Foreign key to hosts table (may be null if host deleted)
   host_label: string; // Cached host label (for display even after host deletion)
   type: TransferType; // 'upload' or 'download'
   status: 'completed' | 'failed' | 'cancelled'; // Final status

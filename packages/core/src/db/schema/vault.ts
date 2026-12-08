@@ -14,6 +14,7 @@ export interface VaultCredentialsTable {
   created_at: number; // Unix timestamp in milliseconds
   updated_at: number; // Unix timestamp in milliseconds
   last_used_at: number | null; // Tracking for "Recently Used" feature
+  team_vault_id?: string | null;
 }
 
 export interface NewVaultCredential {

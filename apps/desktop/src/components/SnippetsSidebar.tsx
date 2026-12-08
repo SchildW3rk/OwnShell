@@ -27,6 +27,7 @@ import {
 import { cn } from '@ownshell/ui';
 import { Snippet, SnippetGroup, useSnippetStore } from '../stores/useSnippetStore';
 import { SnippetModal } from './SnippetModal';
+import { useTeamAccess } from '../stores/useTeamAccessStore';
 
 interface SnippetsSidebarProps {
   isOpen: boolean;
@@ -369,6 +370,7 @@ const SnippetItem: React.FC<SnippetItemProps> = ({
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const access = useTeamAccess()(snippet.team_vault_id);
 
   // Truncate command for display (single line)
   const truncatedCommand =
@@ -475,9 +477,12 @@ const SnippetItem: React.FC<SnippetItemProps> = ({
               <button
                 type="button"
                 onClick={() => handleMenuAction(() => onEdit(snippet))}
+                disabled={!access.canEdit}
+                title={access.editReason}
                 className={cn(
                   'flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm',
-                  'text-popover-foreground hover:bg-shell-panel-hover transition-colors'
+                  'text-popover-foreground hover:bg-shell-panel-hover transition-colors',
+                  'disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent'
                 )}
               >
                 <Pencil className="h-4 w-4 text-shell-panel-muted" />
@@ -491,9 +496,12 @@ const SnippetItem: React.FC<SnippetItemProps> = ({
               <button
                 type="button"
                 onClick={() => handleMenuAction(() => onDelete(snippet))}
+                disabled={!access.canDelete}
+                title={access.deleteReason}
                 className={cn(
                   'flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm',
-                  'text-destructive hover:bg-destructive/10 transition-colors'
+                  'text-destructive hover:bg-destructive/10 transition-colors',
+                  'disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent'
                 )}
               >
                 <Trash2 className="h-4 w-4" />

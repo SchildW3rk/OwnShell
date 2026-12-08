@@ -166,7 +166,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
       ref={editorRef}
       className={cn(
         'h-full w-full overflow-hidden rounded-md',
-        resolvedTheme === 'dark' ? 'bg-[#282c34]' : 'bg-white border border-border'
+        'bg-[hsl(var(--editor-background))] border border-border'
       )}
     />
   );

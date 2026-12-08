@@ -1,59 +1,31 @@
-import React from 'react';
-import { Moon, Settings as SettingsIcon, Sun } from 'lucide-react';
-import { cn } from '@ownshell/ui';
+import { Monitor, Moon, Sun } from 'lucide-react';
+import { SegmentedChoice } from '@ownshell/ui';
 import { useTranslation } from 'react-i18next';
+import { useThemeStore, type ThemeMode } from '../../stores/useThemeStore';
 
-import { useThemeStore } from '../../stores/useThemeStore';
-
-export const ThemeToggle: React.FC = () => {
+export function ThemeToggle() {
   const { t } = useTranslation();
-  const { mode, setMode } = useThemeStore();
+  const mode = useThemeStore((state) => state.mode);
+  const setMode = useThemeStore((state) => state.setMode);
 
   return (
-    <div>
-      <p className="block text-sm font-medium text-foreground mb-2">{t('settings.theme')}</p>
-      <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={() => setMode('system')}
-          className={cn(
-            'flex items-center gap-2 px-4 py-2 rounded border transition-all duration-200',
-            mode === 'system'
-              ? 'bg-primary text-white border-primary'
-              : 'bg-card text-muted-foreground border-border hover:bg-secondary'
-          )}
-        >
-          <SettingsIcon className="w-4 h-4" />
-          <span className="text-sm font-medium">System</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setMode('dark')}
-          className={cn(
-            'flex items-center gap-2 px-4 py-2 rounded border transition-all duration-200',
-            mode === 'dark'
-              ? 'bg-primary text-white border-primary'
-              : 'bg-card text-muted-foreground border-border hover:bg-secondary'
-          )}
-        >
-          <Moon className="w-4 h-4" />
-          <span className="text-sm font-medium">Dark</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setMode('light')}
-          className={cn(
-            'flex items-center gap-2 px-4 py-2 rounded border transition-all duration-200',
-            mode === 'light'
-              ? 'bg-primary text-white border-primary'
-              : 'bg-card text-muted-foreground border-border hover:bg-secondary'
-          )}
-        >
-          <Sun className="w-4 h-4" />
-          <span className="text-sm font-medium">Light</span>
-        </button>
-      </div>
-      <p className="text-xs text-muted-foreground mt-2">{t('settings.themeDescription')}</p>
-    </div>
+    <SegmentedChoice<ThemeMode>
+      name={t('settings.themeEditor.mode')}
+      value={mode}
+      onChange={setMode}
+      options={[
+        {
+          value: 'system',
+          label: t('settings.themeEditor.system'),
+          icon: <Monitor className="size-4" />,
+        },
+        {
+          value: 'light',
+          label: t('settings.themeEditor.light'),
+          icon: <Sun className="size-4" />,
+        },
+        { value: 'dark', label: t('settings.themeEditor.dark'), icon: <Moon className="size-4" /> },
+      ]}
+    />
   );
-};
+}

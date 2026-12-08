@@ -109,7 +109,7 @@ export const DockerNetworksView: React.FC<DockerNetworksViewProps> = ({ sessionI
 
       {/* Error Banner */}
       {networksQuery.data?.error && (
-        <div className="flex items-center gap-2 px-4 py-2 bg-destructive/10 border-b border-[#F48771]/20">
+        <div className="flex items-center gap-2 px-4 py-2 bg-destructive/10 border-b border-destructive/20">
           <AlertCircle className="w-4 h-4 text-destructive" />
           <span className="text-sm text-destructive">{networksQuery.data.error}</span>
         </div>
@@ -149,7 +149,7 @@ export const DockerNetworksView: React.FC<DockerNetworksViewProps> = ({ sessionI
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#3E3E42]">
+            <tbody className="divide-y divide-border">
               {networks.map((network) => (
                 <NetworkRow
                   key={network.id}
@@ -186,7 +186,7 @@ const NetworkRow: React.FC<NetworkRowProps> = ({ network, onDelete }) => {
       case 'bridge':
         return <Server className="w-4 h-4 text-accent" />;
       case 'host':
-        return <Globe className="w-4 h-4 text-[#DCDCAA]" />;
+        return <Globe className="w-4 h-4 text-warning" />;
       default:
         return <Network className="w-4 h-4 text-muted-foreground" />;
     }

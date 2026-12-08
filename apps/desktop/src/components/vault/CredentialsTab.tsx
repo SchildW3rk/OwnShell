@@ -10,6 +10,7 @@
 
 import React, { useState } from 'react';
 import { Loader2 } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
 import { Button, ConfirmDialog, Modal, FormField, FormInput, Textarea } from '@ownshell/ui';
 import { z } from 'zod';
@@ -23,6 +24,7 @@ import {
 } from '../../hooks/vault';
 import { VaultCredentialsTable } from '@ownshell/core';
 import { CredentialsTable } from './CredentialsTable';
+import { readOnlyErrorText } from '../../stores/useTeamAccessStore';
 
 // Zod validation schema for Credential form with i18n support
 const createCredentialSchema = (isEdit: boolean, t: (key: string) => string) =>
@@ -131,6 +133,8 @@ export const CredentialsTab: React.FC = () => {
       setErrors({});
     } catch (error) {
       console.error('Failed to save credential:', error);
+      const readOnly = readOnlyErrorText(error);
+      if (readOnly) toast.error(readOnly);
     }
   };
 
@@ -153,7 +157,13 @@ export const CredentialsTab: React.FC = () => {
 
   const confirmDelete = async () => {
     if (credentialToDelete) {
-      await deleteMutation.mutateAsync(credentialToDelete);
+      try {
+        await deleteMutation.mutateAsync(credentialToDelete);
+      } catch (error) {
+        const readOnly = readOnlyErrorText(error);
+        if (!readOnly) throw error;
+        toast.error(readOnly);
+      }
       setDeleteDialogOpen(false);
       setCredentialToDelete(null);
     }

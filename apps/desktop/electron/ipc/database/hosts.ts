@@ -2,10 +2,17 @@ import { HostQueries, HostUpdate, NewHost, SettingsQueries, type Database } from
 import { BrowserWindow } from 'electron';
 import type { Kysely } from 'kysely';
 import { confirmHostKeyReset } from '../../ssh/host-key-prompt';
-import { hostKeyResetSetting } from '../../ssh/host-key-store';
+import { assertJumpRouteAvailable, hostKeyResetSetting } from '../../ssh/host-key-store';
 import { v4 as uuidv4 } from 'uuid';
 import { logger } from '../../logger';
+import { endDeletedHostSessions, prepareHostDeletion, refuseIfJumpHost } from '../../db/host-deletion';
 import { cryptoManager } from '../../security/crypto';
+import { withTeamLock } from '../../team-vault/sync';
+import { assertTeamItemChange } from '../../team-hub/access';
+import { master } from '../team-vaults';
+import { hosts as de } from '../../../src/i18n/locales/de/common.json';
+import { hosts as en } from '../../../src/i18n/locales/en/common.json';
+import { nativeDialogLanguage } from '../dialog-language';
 import { safeHandle, safeHandleArgs } from '../safe-ipc';
 import {
   hostSchema,
@@ -84,7 +91,11 @@ export function registerHostHandlers(hostQueries: HostQueries, db: Kysely<Databa
         hasPasswordEncrypted: !!passwordEncrypted,
       });
 
-      await hostQueries.create(newHost);
+      await db.transaction().execute(async (trx) => {
+        const hosts = new HostQueries(trx);
+        await assertValidJumpChain(hosts, trx, newHost.id, newHost.jump_host_id);
+        await hosts.create(newHost);
+      });
 
       logger.info('Host created successfully', { id: newHost.id, label: newHost.label });
       return publicHost(newHost);
@@ -101,35 +112,41 @@ export function registerHostHandlers(hostQueries: HostQueries, db: Kysely<Databa
       if (!cryptoManager.isUnlocked()) {
         throw new Error('App is locked - cannot update host');
       }
+      await assertTeamItemChange(db, master, 'host', id, 'edit', updateData);
 
       const { password, ...hostUpdateData } = updateData;
       const update: HostUpdate = {
         ...hostUpdateData,
         updated_at: Date.now(),
       };
+      await db.transaction().execute(async (trx) => {
+        const hosts = new HostQueries(trx);
+        await assertValidJumpChain(hosts, trx, id, update.jump_host_id);
+        if (update.jump_host_id !== undefined) update.jump_host_missing = null;
 
-      const existing = await hostQueries.getById(id);
-      const usesKey = (update.auth_type ?? existing?.auth_type) === 'key';
-      if (usesKey) {
-        update.password_encrypted = null;
-      } else if (updateData.password_encrypted) {
-        update.password_encrypted = updateData.password_encrypted;
-        logger.debug('Using pre-encrypted password from frontend for update');
-      } else if (password) {
-        update.password_encrypted = cryptoManager.encryptData(password);
-        logger.debug('Encrypted plaintext password for update');
-      }
+        const existing = await hosts.getById(id);
+        const usesKey = (update.auth_type ?? existing?.auth_type) === 'key';
+        if (usesKey) {
+          update.password_encrypted = null;
+        } else if (updateData.password_encrypted) {
+          update.password_encrypted = updateData.password_encrypted;
+          logger.debug('Using pre-encrypted password from frontend for update');
+        } else if (password) {
+          update.password_encrypted = cryptoManager.encryptData(password);
+          logger.debug('Encrypted plaintext password for update');
+        }
 
-      if (existing?.password_encrypted && !usesKey && !update.password_encrypted &&
-          ((update.hostname ?? existing.hostname) !== existing.hostname ||
-           (update.port ?? existing.port) !== existing.port ||
-           (update.username ?? existing.username) !== existing.username ||
-           (update.jump_host_id !== undefined && update.jump_host_id !== existing.jump_host_id))) {
-        throw new Error('Provide a new SSH password when changing the connection target');
-      }
+        if (existing?.password_encrypted && !usesKey && !update.password_encrypted &&
+            ((update.hostname ?? existing.hostname) !== existing.hostname ||
+             (update.port ?? existing.port) !== existing.port ||
+             (update.username ?? existing.username) !== existing.username ||
+             (update.jump_host_id !== undefined && update.jump_host_id !== existing.jump_host_id))) {
+          throw new Error('Provide a new SSH password when changing the connection target');
+        }
 
-      // A different server address clears the stored host key in this same update statement.
-      await hostQueries.update(id, update);
+        // A different server address clears the stored host key in this same update statement.
+        await hosts.update(id, update);
+      });
 
       logger.info('Host updated successfully', { id });
       return { success: true };
@@ -142,7 +159,16 @@ export function registerHostHandlers(hostQueries: HostQueries, db: Kysely<Databa
   safeHandle('db:hosts:delete', idSchema, async (_event, id) => {
     try {
       logger.info('IPC: db:hosts:delete', { id });
-      await hostQueries.delete(id);
+      await assertTeamItemChange(db, master, 'host', id, 'delete');
+      await withTeamLock(async () => {
+        const profiles = await db.transaction().execute(async (trx) => {
+          await refuseIfJumpHost(trx, [id]);
+          const affected = await prepareHostDeletion(trx, [id]);
+          await new HostQueries(trx).delete(id);
+          return affected;
+        });
+        await endDeletedHostSessions(profiles);
+      });
       logger.info('Host deleted successfully', { id });
       return { success: true };
     } catch (error) {
@@ -184,7 +210,7 @@ export function registerHostHandlers(hostQueries: HostQueries, db: Kysely<Databa
   safeHandle('db:hosts:validate-jump-chain', jumpChainSchema, async (_event, params) => {
     try {
       logger.debug('IPC: db:hosts:validate-jump-chain', params);
-      return await validateJumpChain(hostQueries, params.hostId, params.jumpHostId);
+      return await validateJumpChain(hostQueries, db, params.hostId, params.jumpHostId);
     } catch (error) {
       logger.error('Failed to validate jump chain', error);
       return {
@@ -195,19 +221,29 @@ export function registerHostHandlers(hostQueries: HostQueries, db: Kysely<Databa
   });
 }
 
+async function assertValidJumpChain(
+  hosts: HostQueries, db: Kysely<Database>, hostId: string, jumpHostId: string | null | undefined
+): Promise<void> {
+  if (jumpHostId == null) return;
+  const result = await validateJumpChain(hosts, db, hostId, jumpHostId);
+  if (!result.valid) throw new Error(result.error);
+}
+
 async function validateJumpChain(
   hostQueries: HostQueries,
+  db: Kysely<Database>,
   hostId: string | null,
   jumpHostId: string
-): Promise<{ valid: boolean; error?: string; chain?: string[] }> {
+): Promise<{ valid: true; chain?: string[] } | { valid: false; error: string; chain?: string[] }> {
   if (!jumpHostId) {
     return { valid: true };
   }
+  const labels = async () => await nativeDialogLanguage(new SettingsQueries(db)) === 'de' ? de : en;
 
   if (hostId && hostId === jumpHostId) {
     return {
       valid: false,
-      error: 'A host cannot use itself as a jump host',
+      error: (await labels()).jumpHostSelfReference,
     };
   }
 
@@ -221,10 +257,9 @@ async function validateJumpChain(
 
   while (currentId) {
     if (visited.has(currentId)) {
-      const chainStr = chain.join(' -> ');
       return {
         valid: false,
-        error: `Circular reference detected: ${chainStr} -> ${currentId}`,
+        error: (await labels()).jumpHostCycle.replace('{{chain}}', () => [...chain, currentId].join(' -> ')),
         chain,
       };
     }
@@ -234,12 +269,14 @@ async function validateJumpChain(
 
     const host = await hostQueries.getById(currentId);
     if (!host) {
+      const missingId = currentId;
       return {
         valid: false,
-        error: `Jump host not found: ${currentId}`,
+        error: (await labels()).jumpHostNotFound.replace('{{id}}', () => missingId),
       };
     }
 
+    await assertJumpRouteAvailable([host], db);
     currentId = host.jump_host_id || null;
   }
 

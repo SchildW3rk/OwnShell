@@ -213,7 +213,7 @@ test('edits and deletes refuse connects in flight before the row changes, and en
   assert.equal(dbConnectionManager.configRevision('p7'), start + 4);
 });
 
-test('a connect that read the profile before a change refuses to register its adapter', async (t) => {
+test('a connect that read the profile before a change never opens the stale adapter', async (t) => {
   t.mock.method(cryptoManager, 'decryptData', (value: string) => value);
   t.mock.method(cryptoManager, 'isUnlocked', () => true);
   const rows: Record<string, Record<string, unknown>> = {
@@ -258,13 +258,13 @@ test('a connect that read the profile before a change refuses to register its ad
   const result = await racing;
   assert.equal(result.success, false);
   assert.equal(result.code, 'PROFILE_CHANGED');
-  assert.deepEqual(hosts, ['old.test']);
-  assert.equal(closed, 1, 'the adapter opened with the old settings is closed');
+  assert.deepEqual(hosts, []);
+  assert.equal(closed, 0, 'the stale adapter was never opened');
   assert.equal(live.size, 0);
 
   // Without a concurrent change the next connect uses the new settings.
   const next = await call('dbexplorer:connect', { configId: 'p9' });
   assert.equal(next.success, true);
-  assert.deepEqual(hosts, ['old.test', 'new.test']);
+  assert.deepEqual(hosts, ['new.test']);
   await dbConnectionManager.disconnect(next.connectionId);
 });

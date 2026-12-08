@@ -13,9 +13,11 @@ import { KeysTable } from '@ownshell/core';
 import { Key, Upload, Trash2, AlertCircle, Loader2 } from 'lucide-react';
 import { Modal, FormField, FormInput } from '@ownshell/ui';
 import type { ColumnDef } from '@tanstack/react-table';
+import { readOnlyErrorText, useTeamAccess } from '../../stores/useTeamAccessStore';
 
 export const SSHKeysTab: React.FC = () => {
   const { t } = useTranslation();
+  const teamAccess = useTeamAccess();
 
   const [keys, setKeys] = useState<KeysTable[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -118,7 +120,7 @@ export const SSHKeysTab: React.FC = () => {
         await window.electronAPI.keys.delete(id);
         await loadKeys();
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to delete key');
+        setError(readOnlyErrorText(err) ?? (err instanceof Error ? err.message : 'Failed to delete key'));
       } finally {
         setIsLoading(false);
       }
@@ -180,19 +182,23 @@ export const SSHKeysTab: React.FC = () => {
         header: '',
         size: 50,
         enableSorting: false,
-        cell: ({ row }) => (
-          <button
-            type="button"
-            onClick={() => handleDeleteKey(row.original.id)}
-            disabled={isLoading}
-            className="p-2 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded transition-colors"
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
-        ),
+        cell: ({ row }) => {
+          const access = teamAccess(row.original.team_vault_id);
+          return (
+            <button
+              type="button"
+              onClick={() => handleDeleteKey(row.original.id)}
+              disabled={isLoading || !access.canDelete}
+              title={access.deleteReason}
+              className="p-2 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded transition-colors disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          );
+        },
       },
     ],
-    [t, isLoading, handleDeleteKey]
+    [t, teamAccess, isLoading, handleDeleteKey]
   );
 
   if (isLoading && keys.length === 0) {

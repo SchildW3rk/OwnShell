@@ -1,7 +1,7 @@
 {
   "extends": "@ownshell/config/tsconfig.react.json",
   "compilerOptions": {
-    "lib": ["ES2020", "ES2024.Promise", "DOM", "DOM.Iterable"],
+    "lib": ["ES2020", "ES2021.Promise", "ES2024.Promise", "DOM", "DOM.Iterable"],
     "outDir": "./dist",
     "rootDir": ".",
     "baseUrl": ".",

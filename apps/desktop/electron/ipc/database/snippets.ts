@@ -2,6 +2,8 @@ import type { Database, NewSnippet, SnippetUpdate } from '@ownshell/core';
 import type { Kysely } from 'kysely';
 import { v4 as uuidv4 } from 'uuid';
 import { logger } from '../../logger';
+import { assertTeamItemChange } from '../../team-hub/access';
+import { master } from '../team-vaults';
 import { safeHandle, safeHandleArgs } from '../safe-ipc';
 import {
   idSchema,
@@ -59,6 +61,7 @@ export function registerSnippetHandlers(db: Kysely<Database>): void {
   safeHandleArgs('db:snippets:update', snippetUpdateArgsSchema, async (_event, [id, updateData]) => {
     try {
       logger.info('IPC: db:snippets:update', { id });
+      await assertTeamItemChange(db, master, 'snippet', id, 'edit', updateData);
 
       const update: SnippetUpdate = {
         ...updateData,
@@ -78,6 +81,7 @@ export function registerSnippetHandlers(db: Kysely<Database>): void {
   safeHandle('db:snippets:delete', idSchema, async (_event, id) => {
     try {
       logger.info('IPC: db:snippets:delete', { id });
+      await assertTeamItemChange(db, master, 'snippet', id, 'delete');
       await db.deleteFrom('snippets').where('id', '=', id).execute();
       logger.info('Snippet deleted', { id });
       return { success: true };

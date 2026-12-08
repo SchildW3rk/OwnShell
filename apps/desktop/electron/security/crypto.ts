@@ -27,8 +27,10 @@ import {
   SettingsQueries,
   Database,
 } from '@ownshell/core';
-import { Kysely } from 'kysely';
+import { Kysely, type Transaction } from 'kysely';
+import { endDeletedHostSessions, prepareHostDeletion } from '../db/host-deletion';
 import { logger } from '../logger';
+import { markTeamItemsRestored, withTeamLock } from '../team-vault/sync';
 
 /**
  * Crypto Manager Class
@@ -184,24 +186,27 @@ class CryptoManager {
 
       // One transaction: a crash must never leave new credentials next to secrets
       // that are still encrypted with the old (unrecoverable) key.
-      await db.transaction().execute(async (trx) => {
-        const settings = new SettingsQueries(trx);
-        const now = Date.now();
-        await settings.set({ key: SETTINGS_KEYS.MASTER_KEY_WRAPPED, value: newWrappedKey, updated_at: now });
-        await settings.delete(SETTINGS_KEYS.MASTER_KEY_SALT);
-        await settings.set({
-          key: SETTINGS_KEYS.MASTER_PASSWORD_HASH,
-          value: newPasswordHash,
-          updated_at: now,
+      // Team lock: no team vault sync may publish files while secrets are being reset.
+      await withTeamLock(async () => {
+        const profiles = await db.transaction().execute(async (trx) => {
+          const settings = new SettingsQueries(trx);
+          const now = Date.now();
+          await settings.set({ key: SETTINGS_KEYS.MASTER_KEY_WRAPPED, value: newWrappedKey, updated_at: now });
+          await settings.delete(SETTINGS_KEYS.MASTER_KEY_SALT);
+          await settings.set({
+            key: SETTINGS_KEYS.MASTER_PASSWORD_HASH,
+            value: newPasswordHash,
+            updated_at: now,
+          });
+          await settings.set({
+            key: SETTINGS_KEYS.RECOVERY_KEY_HASH,
+            value: newRecoveryKeyHash,
+            updated_at: now,
+          });
+          // Keep the metadata and clear the secrets encrypted with the old key.
+          return clearEncryptedData(trx, encrypt('', newMasterKey));
         });
-        await settings.set({
-          key: SETTINGS_KEYS.RECOVERY_KEY_HASH,
-          value: newRecoveryKeyHash,
-          updated_at: now,
-        });
-        // Clear all encrypted data (we can't decrypt it with the new key).
-        // This is the "soft" approach - keep metadata, clear secrets.
-        await clearEncryptedData(trx, encrypt('', newMasterKey));
+        await endDeletedHostSessions(profiles);
       });
 
       // Store new master key in memory only after the reset is committed, and only if the app
@@ -374,10 +379,22 @@ export function clearAuthSecrets(json: string): string {
 }
 
 export async function clearEncryptedData(
-  db: Kysely<Database>,
+  db: Transaction<Database>,
   emptySecret: string
-): Promise<void> {
+): Promise<string[]> {
   const now = Date.now();
+
+  // Shared team items are dropped, not wiped: wiped secrets would otherwise sync to the
+  // whole team. They come back from the team folder once the team password is entered again.
+  const teamHosts = await db.selectFrom('hosts').select('id').where('team_vault_id', 'is not', null).execute();
+  const profiles = await prepareHostDeletion(db, teamHosts.map(({ id }) => id));
+  for (const table of ['hosts', 'snippets', 'vault_credentials', 'keys'] as const) {
+    await db.deleteFrom(table).where('team_vault_id', 'is not', null).execute();
+  }
+  await markTeamItemsRestored(db);
+  await db.updateTable('team_vaults').set({ password_encrypted: '', updated_at: now }).execute();
+  // Team server device keys were encrypted with the old master key: this Mac joins again.
+  await db.updateTable('team_vaults').set({ hub_config_encrypted: '' }).where('hub_url', 'is not', null).execute();
 
   await db
     .updateTable('hosts')
@@ -448,6 +465,7 @@ export async function clearEncryptedData(
   await db.deleteFrom('operational_notes').execute();
 
   logger.info('Cleared all encrypted data from database');
+  return profiles;
 }
 
 // Export singleton instance

@@ -108,10 +108,40 @@ export async function runMigrations(_db: Kysely<DatabaseSchema>): Promise<void> 
     // A fresh profile has no tables during the preflight above. Apply the same
     // idempotent upgrades after creating the initial schema as well.
     runIncrementalMigrations(sqliteInstance);
+    migrateTransferHistoryHostId(sqliteInstance);
 
     logger.info('Database migrations completed successfully');
   } catch (error) {
     logger.error('Failed to run database migrations', error);
+    throw error;
+  }
+}
+
+/** Preserve SFTP history when a host is removed, as its foreign key intends. */
+export function migrateTransferHistoryHostId(sqlite: Pick<Database.Database, 'prepare' | 'exec'>): void {
+  const columns = sqlite.prepare('PRAGMA table_info(transfer_history)').all() as Array<{ name: string; notnull: number }>;
+  if (!columns.some((column) => column.name === 'host_id' && column.notnull)) return;
+
+  const { sql: schema } = sqlite
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'transfer_history'")
+    .get() as { sql: string };
+  const indexes = sqlite
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'transfer_history' AND sql IS NOT NULL")
+    .all() as Array<{ sql: string }>;
+  const replacement = schema
+    .replace(/^CREATE TABLE\s+"?transfer_history"?/i, 'CREATE TABLE transfer_history_rebuild')
+    .replace(/\bhost_id\s+TEXT\s+NOT NULL\b/i, 'host_id TEXT');
+
+  sqlite.exec('BEGIN');
+  try {
+    sqlite.exec(replacement);
+    sqlite.exec('INSERT INTO transfer_history_rebuild SELECT * FROM transfer_history');
+    sqlite.exec('DROP TABLE transfer_history');
+    sqlite.exec('ALTER TABLE transfer_history_rebuild RENAME TO transfer_history');
+    for (const index of indexes) sqlite.exec(index.sql);
+    sqlite.exec('COMMIT');
+  } catch (error) {
+    sqlite.exec('ROLLBACK');
     throw error;
   }
 }
@@ -344,7 +374,7 @@ function getInlineMigration(): string {
 
     CREATE TABLE IF NOT EXISTS transfer_history (
       id TEXT PRIMARY KEY NOT NULL,
-      host_id TEXT NOT NULL,
+      host_id TEXT,
       host_label TEXT NOT NULL,
       type TEXT NOT NULL CHECK (type IN ('upload', 'download')),
       status TEXT NOT NULL CHECK (status IN ('completed', 'failed', 'cancelled')),

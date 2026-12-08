@@ -84,6 +84,9 @@ export const Modal: React.FC<ModalProps> = ({
           'max-h-[90vh] flex flex-col',
           'transition-colors duration-200'
         )}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

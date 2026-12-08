@@ -20,6 +20,9 @@ interface SidebarItemActionsMenuProps {
   onOpenNote?: () => void;
   onShare?: () => void;
   onDelete?: () => void;
+  /** Set when this device may not edit or delete the item; shown as the reason. */
+  editDisabledReason?: string;
+  deleteDisabledReason?: string;
   contextMenuPosition?: { x: number; y: number } | null;
   onCloseContextMenu?: () => void;
   className?: string;
@@ -61,6 +64,8 @@ export const SidebarItemActionsMenu: React.FC<SidebarItemActionsMenuProps> = ({
   onOpenNote,
   onShare,
   onDelete,
+  editDisabledReason,
+  deleteDisabledReason,
   contextMenuPosition,
   onCloseContextMenu,
   className,
@@ -103,6 +108,8 @@ export const SidebarItemActionsMenu: React.FC<SidebarItemActionsMenuProps> = ({
       label: t('common.edit', 'Edit'),
       icon: <Pencil className="h-4 w-4" />,
       onClick: onEdit,
+      disabled: !!editDisabledReason,
+      title: editDisabledReason,
     });
   }
 
@@ -131,6 +138,8 @@ export const SidebarItemActionsMenu: React.FC<SidebarItemActionsMenuProps> = ({
       icon: <Trash2 className="h-4 w-4" />,
       variant: 'danger',
       onClick: onDelete,
+      disabled: !!deleteDisabledReason,
+      title: deleteDisabledReason,
     });
   }
 
@@ -210,13 +219,15 @@ const SidebarFloatingActionMenu: React.FC<SidebarFloatingActionMenuProps> = ({
         <button
           key={item.id}
           type="button"
+          disabled={item.disabled}
+          title={item.title}
           onClick={(event) => {
             event.stopPropagation();
             item.onClick();
             onClose();
           }}
           className={cn(
-            'flex w-full cursor-pointer items-center gap-3 px-4 py-2 text-left text-sm transition-colors duration-200',
+            'flex w-full cursor-pointer items-center gap-3 px-4 py-2 text-left text-sm transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent',
             item.variant === 'danger'
               ? 'text-destructive hover:bg-secondary'
               : 'text-muted-foreground hover:bg-secondary hover:text-foreground'

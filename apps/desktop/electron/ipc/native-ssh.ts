@@ -9,6 +9,7 @@ import { logger } from '../logger';
 import { localPtyManager } from '../pty/local-pty-manager';
 import { cryptoManager } from '../security/crypto';
 import { safeHandle } from './safe-ipc';
+import { assertJumpRouteAvailable } from '../ssh/host-key-store';
 import { SSH_ALGORITHMS } from '../ssh/ssh2-compat';
 import { tmuxRemoteCommand } from '../../src/components/terminal-view/persistentSession';
 
@@ -44,6 +45,7 @@ export function setupNativeSshHandlers(mainWindow: BrowserWindow, db: Kysely<Dat
         throw new Error(`Host not found: ${params.hostId}`);
       }
 
+      await assertJumpRouteAvailable([host], db);
       if (host.jump_host_id) {
         throw new Error('Native OpenSSH terminal does not support OwnShell jump hosts yet.');
       }

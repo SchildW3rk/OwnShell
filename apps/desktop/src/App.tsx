@@ -7,7 +7,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { useAuthStore } from './stores/useAuthStore';
-import { useInitializeTheme } from './stores/useThemeStore';
+import { ThemeConfirmation } from './components/ThemeConfirmation';
 import { SidebarProvider } from './components/sidebar';
 import { Toaster } from 'react-hot-toast';
 import { Loader2 } from 'lucide-react';
@@ -58,9 +58,6 @@ export const App: React.FC = () => {
   const [showWhatsNew, setShowWhatsNew] = useState(false);
   const [currentVersion, setCurrentVersion] = useState<string | null>(null);
   const appReadyForUpdates = !isLocked && isSetup;
-
-  // Initialize theme system
-  useInitializeTheme();
 
   // Check setup status on mount
   useEffect(() => {
@@ -134,6 +131,7 @@ export const App: React.FC = () => {
   return (
     <>
       <React.Suspense fallback={<AppLoadingFallback />}>{getScreen()}</React.Suspense>
+      <ThemeConfirmation />
       {/* What's New Modal - shown after app update */}
       {showWhatsNew && currentVersion && (
         <React.Suspense fallback={null}>

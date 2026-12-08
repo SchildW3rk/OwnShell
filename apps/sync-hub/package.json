@@ -1,0 +1,20 @@
+{
+  "name": "ownshell-hub",
+  "version": "0.1.0",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "description": "Self-hosted OwnShell team server",
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/server.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/hub.mjs",
+    "start": "npm run build && node --disable-warning=ExperimentalWarning dist/hub.mjs",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@ownshell/sync-protocol": "*",
+    "zod": "3.23.6"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}

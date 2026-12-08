@@ -3,6 +3,9 @@ import react from '@vitejs/plugin-react';
 import electron from 'vite-plugin-electron/simple';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'path';
+import { createRequire } from 'node:module';
+
+const { generateLicenses } = createRequire(import.meta.url)('./scripts/generate-licenses.cjs');
 
 function rendererManualChunks(id: string): string | undefined {
   if (!id.includes('node_modules')) return undefined;
@@ -64,6 +67,12 @@ function rendererManualChunks(id: string): string | undefined {
 // https://vitejs.dev/config/
 export default defineConfig(() => ({
   plugins: [
+    {
+      name: 'ownshell-licenses',
+      config() {
+        generateLicenses();
+      },
+    },
     tailwindcss(),
     react(),
     electron({

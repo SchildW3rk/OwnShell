@@ -1,7 +1,10 @@
-import { KeyQueries, KeyUpdate, NewKey } from '@ownshell/core';
+import { KeyQueries, KeyUpdate, NewKey, type Database } from '@ownshell/core';
+import type { Kysely } from 'kysely';
 import { v4 as uuidv4 } from 'uuid';
 import { logger } from '../../logger';
 import { cryptoManager } from '../../security/crypto';
+import { assertTeamItemChange } from '../../team-hub/access';
+import { master } from '../team-vaults';
 import { safeHandle, safeHandleArgs } from '../safe-ipc';
 import {
   idSchema,
@@ -11,7 +14,7 @@ import {
   noPayloadSchema,
 } from './schemas';
 
-export function registerKeyHandlers(keyQueries: KeyQueries): void {
+export function registerKeyHandlers(keyQueries: KeyQueries, db: Kysely<Database>): void {
   safeHandle('db:keys:get-all', noPayloadSchema, async () => {
     try {
       logger.debug('IPC: db:keys:get-all');
@@ -69,6 +72,7 @@ export function registerKeyHandlers(keyQueries: KeyQueries): void {
   safeHandleArgs('db:keys:update', keyUpdateArgsSchema, async (_event, [id, updateData]) => {
     try {
       logger.info('IPC: db:keys:update', { id });
+      await assertTeamItemChange(db, master, 'key', id, 'edit', updateData);
 
       const update: KeyUpdate = {
         ...updateData,
@@ -88,6 +92,7 @@ export function registerKeyHandlers(keyQueries: KeyQueries): void {
   safeHandle('db:keys:delete', idSchema, async (_event, id) => {
     try {
       logger.info('IPC: db:keys:delete', { id });
+      await assertTeamItemChange(db, master, 'key', id, 'delete');
       await keyQueries.delete(id);
       logger.info('Key deleted successfully', { id });
       return { success: true };

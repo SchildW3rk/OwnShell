@@ -72,9 +72,20 @@ export class DBConnectionManager {
     revision = this.configRevision(config.id),
     confirmDestination?: (destination: string) => Promise<boolean>
   ): Promise<string> {
-    const connectionId = uuidv4();
     const connectionMode = (config.connectionMode ||
       (config.sshTunnelEnabled ? 'ssh' : 'local')) as ConnectionMode;
+    if (this.configRevision(config.id) !== revision) {
+      throw new DBConnectionError('The connection profile changed while connecting. Connect again.', 'PROFILE_CHANGED');
+    }
+    const sqlite = config as DBConnectionConfig & { isRemote?: boolean; remoteHostId?: string };
+    const needsHost = config.type === 'sqlite'
+      ? sqlite.isRemote && !sqlite.remoteHostId && !config.sshHostId
+      : connectionMode === 'ssh' && !config.sshHostId;
+    if (needsHost) {
+      throw new DBConnectionError('Select an SSH host in the connection profile before connecting.', 'SSH_HOST_REQUIRED');
+    }
+
+    const connectionId = uuidv4();
 
     logger.info('Starting database connection', {
       connectionId,
