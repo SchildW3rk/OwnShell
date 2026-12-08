@@ -629,6 +629,12 @@ app.whenReady().then(async () => {
 
   // macOS: Show the hidden window again when the dock icon is clicked
   app.on('activate', () => {
+    // A quit that macOS cancelled after cleanup leaves the database closed: start fresh instead.
+    if (quitCleanupStarted) {
+      app.relaunch();
+      app.exit(0);
+      return;
+    }
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.show();
     } else if (BrowserWindow.getAllWindows().length === 0) {
