@@ -25,6 +25,7 @@ import { UpdateNotification } from '../components/UpdateNotification';
 import { useProjects } from '../features/projects/useProjectQueries';
 import { useApiRequests } from '../hooks/api/useApiQueries';
 import { useSnippetStore } from '../stores/useSnippetStore';
+import { readOnlyErrorText, useTeamAccessStore } from '../stores/useTeamAccessStore';
 import {
   CommandPalette,
   useCommandPaletteShortcut,
@@ -129,6 +130,7 @@ export const MainScreen: React.FC = () => {
   // Load hosts on mount (S3 connections are auto-loaded by TanStack Query)
   useEffect(() => {
     loadHosts();
+    void useTeamAccessStore.getState().load();
   }, [loadHosts]);
 
   // A team vault sync added, changed or removed shared items: reload everything that lists them.
@@ -137,6 +139,7 @@ export const MainScreen: React.FC = () => {
       window.electronAPI.teamVaults.onChanged(() => {
         void loadHosts();
         void useSnippetStore.getState().loadSnippets();
+        void useTeamAccessStore.getState().load();
         void queryClient.invalidateQueries();
       }),
     [loadHosts, queryClient]
@@ -296,7 +299,7 @@ export const MainScreen: React.FC = () => {
       await deleteHost(deleteHostConfirm.id);
     } catch (error) {
       const message = error instanceof Error ? error.message : t('hosts.deleteFailed');
-      toast.error(message.includes('team:jump-in-use') ? t('hosts.jumpInUse') : message);
+      toast.error(readOnlyErrorText(error) ?? (message.includes('team:jump-in-use') ? t('hosts.jumpInUse') : message));
     } finally {
       setIsDeleting(false);
       setDeleteHostConfirm(null);

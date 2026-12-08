@@ -2405,7 +2405,8 @@
       "wrong-recovery-code": "Wrong recovery code for this team.",
       "code-changed": "The device's keys changed after you compared the code. Do not approve it; ask the person to join again.",
       "team-full": "The team has the maximum number of members.",
-      "share-changed": "The item or destination changed. Review it and try again."
+      "share-changed": "The item or destination changed. Review it and try again.",
+      "read-only": "This item is shared by a team that does not let this device change it."
     },
     "restored": "Team restored. Remove the lost Mac under Members.",
     "restoreTitle": "Restore {{name}}",
@@ -2421,7 +2422,9 @@
     "recoveryReplace": "Create new code",
     "recoveryCreate": "Create recovery code",
     "recoveryActivate": "Stored it, activate",
-    "recoveryActivated": "Recovery code activated"
+    "recoveryActivated": "Recovery code activated",
+    "readOnly": "Read only: shared by team {{name}}",
+    "noDelete": "Cannot delete: team {{name}} does not let this device delete"
   },
   "teamShareConfirmation": {
     "pickCreate": "Choose a folder for OwnShell device sync",

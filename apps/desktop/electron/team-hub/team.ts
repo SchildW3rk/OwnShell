@@ -75,6 +75,8 @@ export interface HubConfig {
 export interface HubSyncResult extends SyncResult {
   status: HubConfig['status'];
   requests: number;
+  /** This Mac's permission changed: the UI must re-read what it may edit. */
+  permissionChanged?: boolean;
 }
 
 const contentSchema = z.object({
@@ -356,11 +358,12 @@ async function syncOnce(db: Kysely<Database>, crypto: MasterCrypto, teamId: stri
       }
     },
   });
+  const permissionChanged = cfg.permission !== me.permission;
   cfg.policyVersion = policy.version;
   cfg.permission = me.permission;
   if (response.addresses) cfg.alternatives = alternativeUrls(cfg.url, response.addresses);
   await saveConfig(db, crypto, teamId, cfg, { name: policy.name });
-  return { ...result, status: 'member', requests: response.requests.length };
+  return { ...result, status: 'member', requests: response.requests.length, permissionChanged };
 }
 
 async function syncLocked(db: Kysely<Database>, crypto: MasterCrypto, teamId: string, signal: AbortSignal): Promise<HubSyncResult> {
@@ -369,7 +372,7 @@ async function syncLocked(db: Kysely<Database>, crypto: MasterCrypto, teamId: st
   // Someone else changed an item first: the second pass sees both versions.
   const second = await syncOnce(db, crypto, teamId, signal);
   const issues = new Map([...first.issues, ...second.issues].map((issue) => [`${issue.reason}:${issue.kind}:${issue.id}:${issue.file}`, issue]));
-  return { ...second, received: first.received + second.received, sent: first.sent + second.sent, deleted: first.deleted + second.deleted, issues: [...issues.values()] };
+  return { ...second, permissionChanged: first.permissionChanged || second.permissionChanged, received: first.received + second.received, sent: first.sent + second.sent, deleted: first.deleted + second.deleted, issues: [...issues.values()] };
 }
 
 export function syncHub(db: Kysely<Database>, crypto: MasterCrypto, teamId: string): Promise<HubSyncResult> {

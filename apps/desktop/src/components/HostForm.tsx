@@ -16,6 +16,7 @@ import {
   type AppSelectOption,
 } from '@ownshell/ui';
 import { useHostStore } from '../stores/useHostStore';
+import { readOnlyErrorText } from '../stores/useTeamAccessStore';
 import { HostsTable, KeysTable } from '@ownshell/core';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -317,7 +318,7 @@ export const HostForm: React.FC<HostFormProps> = ({
       onClose();
     } catch (error) {
       console.error('Failed to save host:', error);
-      setErrors({ label: t('hosts.saveFailed') });
+      setErrors({ label: readOnlyErrorText(error) ?? t('hosts.saveFailed') });
     }
   };
 

@@ -2405,7 +2405,8 @@
       "wrong-recovery-code": "Falscher Wiederherstellungscode für dieses Team.",
       "code-changed": "Die Schlüssel des Geräts haben sich nach dem Codevergleich geändert. Gib es nicht frei, sondern lass die Person erneut beitreten.",
       "team-full": "Das Team hat die maximale Anzahl an Mitgliedern.",
-      "share-changed": "Der Eintrag oder das Ziel hat sich geändert. Prüfe beides und versuche es erneut."
+      "share-changed": "Der Eintrag oder das Ziel hat sich geändert. Prüfe beides und versuche es erneut.",
+      "read-only": "Dieser Eintrag ist von einem Team geteilt, das diesem Gerät keine Änderungen erlaubt."
     },
     "restored": "Team wiederhergestellt. Entferne den verlorenen Mac unter Mitglieder.",
     "restoreTitle": "{{name}} wiederherstellen",
@@ -2421,7 +2422,9 @@
     "recoveryReplace": "Neuen Code erstellen",
     "recoveryCreate": "Wiederherstellungscode erstellen",
     "recoveryActivate": "Gespeichert, aktivieren",
-    "recoveryActivated": "Wiederherstellungscode aktiviert"
+    "recoveryActivated": "Wiederherstellungscode aktiviert",
+    "readOnly": "Nur lesen: geteilt vom Team {{name}}",
+    "noDelete": "Löschen nicht erlaubt: Team {{name}} erlaubt diesem Gerät kein Löschen"
   },
   "teamShareConfirmation": {
     "pickCreate": "Ordner für den OwnShell-Geräteabgleich wählen",

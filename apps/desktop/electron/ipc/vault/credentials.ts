@@ -4,6 +4,8 @@ import { v4 as uuidv4 } from 'uuid';
 import { Database, NewVaultCredential, VaultCredentialUpdate } from '@ownshell/core';
 import { cryptoManager } from '../../security/crypto';
 import { logger } from '../../logger';
+import { assertTeamItemChange } from '../../team-hub/access';
+import { master } from '../team-vaults';
 import { safeHandle, safeHandleArgs } from '../safe-ipc';
 import {
   createCredentialSchema,
@@ -117,6 +119,7 @@ async function handleUpdateCredential(
   }
 ) {
   try {
+    await assertTeamItemChange(db, master, 'credential', id, 'edit', data);
     // Extract tags and password for separate handling
     const { tags, password, ...restData } = data;
 
@@ -156,6 +159,7 @@ async function handleUpdateCredential(
 
 async function handleDeleteCredential(_event: IpcMainInvokeEvent, id: string) {
   try {
+    await assertTeamItemChange(db, master, 'credential', id, 'delete');
     await db.deleteFrom('vault_credentials').where('id', '=', id).execute();
     logger.info('Vault credential deleted', { id });
   } catch (error) {

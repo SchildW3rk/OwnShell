@@ -8,6 +8,8 @@ import { logger } from '../../logger';
 import { endDeletedHostSessions, prepareHostDeletion, refuseIfJumpHost } from '../../db/host-deletion';
 import { cryptoManager } from '../../security/crypto';
 import { withTeamLock } from '../../team-vault/sync';
+import { assertTeamItemChange } from '../../team-hub/access';
+import { master } from '../team-vaults';
 import { hosts as de } from '../../../src/i18n/locales/de/common.json';
 import { hosts as en } from '../../../src/i18n/locales/en/common.json';
 import { nativeDialogLanguage } from '../dialog-language';
@@ -110,6 +112,7 @@ export function registerHostHandlers(hostQueries: HostQueries, db: Kysely<Databa
       if (!cryptoManager.isUnlocked()) {
         throw new Error('App is locked - cannot update host');
       }
+      await assertTeamItemChange(db, master, 'host', id, 'edit', updateData);
 
       const { password, ...hostUpdateData } = updateData;
       const update: HostUpdate = {
@@ -156,6 +159,7 @@ export function registerHostHandlers(hostQueries: HostQueries, db: Kysely<Databa
   safeHandle('db:hosts:delete', idSchema, async (_event, id) => {
     try {
       logger.info('IPC: db:hosts:delete', { id });
+      await assertTeamItemChange(db, master, 'host', id, 'delete');
       await withTeamLock(async () => {
         const profiles = await db.transaction().execute(async (trx) => {
           await refuseIfJumpHost(trx, [id]);

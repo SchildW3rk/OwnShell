@@ -16,6 +16,7 @@ import { DataTable, DropdownMenu, TooltipButton } from '@ownshell/ui';
 import type { ColumnDef } from '@tanstack/react-table';
 import type { DropdownMenuItem } from '@ownshell/ui';
 import { createFavoriteColumn } from './table-utils';
+import { useTeamAccess } from '../../stores/useTeamAccessStore';
 
 interface CredentialsTableProps {
   credentials: VaultCredentialsTable[];
@@ -35,6 +36,7 @@ export const CredentialsTable: React.FC<CredentialsTableProps> = ({
   onAdd,
 }) => {
   const { t } = useTranslation();
+  const teamAccess = useTeamAccess();
   const [revealedPasswords, setRevealedPasswords] = useState<Record<string, string>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [pageSize, setPageSize] = useState(25);
@@ -176,12 +178,15 @@ export const CredentialsTable: React.FC<CredentialsTableProps> = ({
         enableSorting: false,
         size: 50,
         cell: ({ row }) => {
+          const access = teamAccess(row.original.team_vault_id);
           const menuItems: DropdownMenuItem[] = [
             {
               id: 'edit',
               label: t('vault.editCredential'),
               icon: <Edit2 className="h-4 w-4" />,
               onClick: () => onEdit(row.original),
+              disabled: !access.canEdit,
+              title: access.editReason,
             },
             {
               id: 'delete',
@@ -189,6 +194,8 @@ export const CredentialsTable: React.FC<CredentialsTableProps> = ({
               icon: <Trash2 className="h-4 w-4" />,
               variant: 'danger',
               onClick: () => onDelete(row.original.id),
+              disabled: !access.canDelete,
+              title: access.deleteReason,
             },
           ];
 
@@ -196,7 +203,7 @@ export const CredentialsTable: React.FC<CredentialsTableProps> = ({
         },
       },
     ],
-    [t, revealedPasswords, copiedId, onToggleFavorite, onEdit, onDelete]
+    [t, teamAccess, revealedPasswords, copiedId, onToggleFavorite, onEdit, onDelete]
   );
 
   return (

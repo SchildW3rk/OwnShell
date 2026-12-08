@@ -9,6 +9,7 @@ import { KINDS, checkItem, joinCode, openItem, recoveryKeys, recoveryMatches, sy
 import { discoverHubs, hubRequest, withHubDeadline } from '../team-hub/client';
 import { activateRecoveryCode, claimHub, draftRecoveryCode, hubAdmin, hubMembers, joinHub, listHubTeams, probeHub, restoreHub, type HubConfig } from '../team-hub/team';
 import { fieldSchemas } from '../team-vault/format';
+import { teamAccessMap } from '../team-hub/access';
 import { safeHandle } from './safe-ipc';
 import { noPayloadSchema } from './schemas/common';
 import { confirmTeamShare, displayTeamServer, type AccessChange, type ShareItem } from './team-share-confirm';
@@ -123,6 +124,8 @@ async function confirmHubAccess(db: Kysely<Database>, event: IpcMainInvokeEvent,
 
 export function setupTeamHubHandlers(db: Kysely<Database>): void {
   safeHandle('team-hub:list', noPayloadSchema, () => listHubTeams(db, master));
+
+  safeHandle('team-hub:access', noPayloadSchema, () => teamAccessMap(db, master));
 
   safeHandle('team-hub:discover', noPayloadSchema, () => discoverHubs());
 

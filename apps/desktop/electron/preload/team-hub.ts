@@ -42,6 +42,9 @@ export type HubAdminAction =
 export function createTeamHubApi(ipcRenderer: IpcRenderer) {
   return {
     list: () => ipcRenderer.invoke('team-hub:list') as Promise<HubTeam[]>,
+    /** Edit / delete rights on team server items, by team id; device sync folders are not listed. */
+    access: () =>
+      ipcRenderer.invoke('team-hub:access') as Promise<Record<string, { canEdit: boolean; canDelete: boolean; teamName: string }>>,
     discover: () => ipcRenderer.invoke('team-hub:discover') as Promise<DiscoveredHub[]>,
     probe: (address: string) =>
       ipcRenderer.invoke('team-hub:probe', address) as Promise<{

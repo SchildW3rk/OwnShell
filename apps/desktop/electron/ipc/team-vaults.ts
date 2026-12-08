@@ -84,7 +84,7 @@ export async function syncTeam(db: Kysely<Database>, teamId: string): Promise<Sy
     if (team.hub_url) {
       const hub = await syncHub(db, master, team.id);
       result = hub;
-      if (hub.status !== 'member') notifyChanged(); // waiting for approval, or removed
+      if (hub.status !== 'member' || hub.permissionChanged) notifyChanged(); // waiting for approval, removed, or other rights
     } else {
       const meta = await readMeta(team.folder_path);
       if (meta.teamId !== team.id) throw new Error('team:other-team');

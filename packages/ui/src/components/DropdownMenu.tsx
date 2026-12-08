@@ -16,6 +16,9 @@ export interface DropdownMenuItem {
   icon?: React.ReactNode;
   variant?: 'default' | 'danger';
   onClick: () => void;
+  /** Shown but not clickable; `title` says why. */
+  disabled?: boolean;
+  title?: string;
 }
 
 export interface DropdownMenuProps {
@@ -98,7 +101,9 @@ export const DropdownMenu: React.FC<DropdownMenuProps> = ({
             <button
               key={item.id}
               onClick={(event) => handleItemClick(event, item)}
-              className={`flex w-full items-center gap-3 px-4 py-2 text-sm transition-colors duration-200 cursor-pointer ${
+              disabled={item.disabled}
+              title={item.title}
+              className={`flex w-full items-center gap-3 px-4 py-2 text-sm transition-colors duration-200 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent ${
                 item.variant === 'danger'
                   ? 'text-destructive hover:bg-secondary'
                   : 'text-muted-foreground hover:bg-secondary hover:text-foreground'

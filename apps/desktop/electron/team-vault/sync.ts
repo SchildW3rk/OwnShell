@@ -98,7 +98,7 @@ export interface SyncTarget {
 }
 
 type Trx = Transaction<Database> | Kysely<Database>;
-const TABLE = { host: 'hosts', key: 'keys', snippet: 'snippets', credential: 'vault_credentials' } as const;
+export const TABLE = { host: 'hosts', key: 'keys', snippet: 'snippets', credential: 'vault_credentials' } as const;
 type AnyRow = Record<string, unknown> & { id: string; updated_at: number; team_vault_id?: string | null };
 
 function rowLabel(kind: TeamItemKind, row: AnyRow | TeamFields[TeamItemKind] | undefined): string | undefined {
