@@ -340,6 +340,25 @@ test('a later team route replaces a jump host blocked by a tombstone', async (t)
   assert.deepEqual(writes, []);
 });
 
+test('a host blocked by a missing jump host still accepts a newer tombstone', async (t) => {
+  const { db, sync, getHost, getState, writes } = await fixture(t);
+  const firstRev = nextFolderRevision(undefined);
+  const nextRev = nextFolderRevision(firstRev);
+  const hop = host(1, {}, firstRev);
+  const dependent = host(2, { jump_host_id: hop.id }, firstRev);
+  await sync([hop, dependent]);
+  await db.transaction().execute(markTeamItemsRestored);
+  await sync([tombstone(1, nextRev), dependent]);
+  assert.equal((await getHost(2))?.jump_host_missing, 1);
+
+  const current = [tombstone(1, nextRev), tombstone(2, nextRev)];
+  assert.equal((await sync(current)).deleted, 1);
+  assert.equal(await getHost(2), undefined);
+  assert.equal((await getState(dependent.id))?.rev, nextRev);
+  assert.deepEqual((await sync(current)).issues, []);
+  assert.deepEqual(writes, []);
+});
+
 test('a personal jump host is a local edit that sync does not overwrite', async (t) => {
   const app = await fixture(t);
   const { db, sync, getHost } = app;

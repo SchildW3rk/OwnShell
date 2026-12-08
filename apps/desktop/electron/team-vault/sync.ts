@@ -485,9 +485,10 @@ export async function syncItems(db: Kysely<Database>, crypto: MasterCrypto, targ
           continue;
         }
         if (typeof rowHash === 'string') {
-          if (rowHash === 'missing-ref' && kind === 'host' && routeBlocked(row!) && file && !file.deleted && file.rev !== state?.rev) {
-            // The local route cannot be shared, but the newer incoming route can still repair it.
-            await apply(file, true);
+          if (rowHash === 'missing-ref' && kind === 'host' && routeBlocked(row!) && file && file.rev !== state?.rev) {
+            // The local route cannot be shared, but a newer incoming route or deletion still applies.
+            if (file.deleted) await acceptDeletion(file);
+            else await apply(file, true);
           } else {
             result.issues.push({ reason: rowHash, kind, id: itemId, label: rowLabel(kind, row) });
           }

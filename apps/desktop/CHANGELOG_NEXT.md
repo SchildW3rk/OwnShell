@@ -11,6 +11,7 @@
 - A team can have several admins.
 - Optional WireGuard VPN next to the server (`docker compose --profile vpn up -d`); phones and laptops join it with a QR code.
 - **Recovery code**: if every admin Mac is lost or stolen, a new Mac takes over the team with the code and removes the lost Mac.
+- Shared items are read-only on a Mac without the permission: **Edit** and **Delete** are greyed out and say why. Favorites, sidebar folders and notes still work.
 
 ### Device sync
 - Keep hosts, SSH keys, snippets and logins the same on all your Macs under **Vault → Device sync**, through an encrypted folder you already sync (iCloud Drive, Syncthing, a network share or Git). No server, no account.
@@ -20,6 +21,9 @@
 - Duplicate a theme, edit both variants with a live preview and contrast warnings, and share it as a JSON file.
 - Scale the interface from 90% to 125% and adjust terminal and editor fonts independently.
 - Search the app, theme and direct library license information under **Settings → Open-source licenses**.
+
+### Fixes
+- If macOS cancelled quitting OwnShell, clicking the Dock icon showed the first-run screen. OwnShell now restarts instead; your vault was never changed.
 
 ## OwnShell 2.2.1
 
