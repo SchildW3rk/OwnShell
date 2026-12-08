@@ -108,7 +108,7 @@ export const EnvironmentsTab: React.FC = () => {
 
     if (!result.success) {
       const validationErrors: Record<string, string> = {};
-      result.error.errors.forEach((err: { path: (string | number)[]; message: string }) => {
+      result.error.issues.forEach((err) => {
         validationErrors[err.path.join('.')] = err.message;
       });
       setErrors(validationErrors);

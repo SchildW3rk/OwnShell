@@ -1,3 +1,9 @@
+## OwnShell 2.3.1
+
+Security update for the libraries OwnShell is built on.
+- Electron 42 (Chromium and Node.js security fixes, including sandbox and popup restrictions).
+- Updated the SQLite driver, MySQL driver, input validation (zod) and the update installer to versions without known vulnerabilities.
+
 ## OwnShell 2.3
 
 ### Team server

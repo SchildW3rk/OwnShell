@@ -14,6 +14,8 @@ const electronFuseConfig = {
   [FuseV1Options.OnlyLoadAppFromAsar]: true,
   [FuseV1Options.LoadBrowserProcessSpecificV8Snapshot]: false,
   [FuseV1Options.GrantFileProtocolExtraPrivileges]: false,
+  // Electron's default; only selects how WebAssembly bounds checks run.
+  [FuseV1Options.WasmTrapHandlers]: true,
 };
 
 function findMacAppBundle(appOutDir) {
