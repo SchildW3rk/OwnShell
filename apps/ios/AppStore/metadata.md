@@ -111,19 +111,21 @@ The app uses encryption: SSH, TLS, AES-GCM and Ed25519/X25519 through open-sourc
 In App Store Connect: "Does your app use encryption?" → **Yes**. Then "Does your app qualify for any of the exemptions…" → choose the standard-algorithms option.
 France: distribution in France can need an extra declaration for encryption. If in doubt, leave France out for 1.0 or ask an advisor. This is a pointer, not legal advice.
 
-## App Review notes (template; fill in the demo values in App Store Connect only)
+## App Review notes (template; the password and invite go into App Store Connect only)
+
+The demo environment and how to start it: `review-demo/README.md`.
 
 OwnShell is a client for servers the user runs themselves (SSH servers and a self-hosted OwnShell team server). There is no OwnShell account.
 
 To test without your own server, we run a demo environment:
 
 1. Own host (terminal, files, Docker):
-   Hosts tab → "+" → Host `<demo host>`, port `<port>`, user `<user>`, password `<password>`.
+   Hosts tab → "+" → Host `46.62.137.241`, port `2222`, user `demo`, password `<password>`.
    Confirm the server key when asked, then open Terminal, Files or Docker.
 2. Team server: scan or paste this invite: `<invite link>`.
-   The demo team approves new devices automatically with read access. You then see the shared demo hosts.
+   The demo team approves new devices automatically with read access within about 10 seconds. You then see the shared host "demo-server".
 
-The demo server is isolated and contains only sample data.
+The demo server is isolated and contains only sample data; its Docker containers are simulated.
 NSAllowsArbitraryLoads: OwnShell connects to self-hosted team servers by IP address or local hostname. These use self-signed TLS certificates that the app pins on first join, so their addresses cannot be listed in advance. No plain-HTTP requests are made.
 Camera: used only to scan the team invite QR code.
 Local network: used to reach team servers and SSH hosts in the user's network.

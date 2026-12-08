@@ -1,0 +1,7 @@
+# Demo team admin for App Review (see README.md). Build dist/bot.cjs first: node build.cjs
+FROM node:22.22.0-alpine
+COPY dist/bot.cjs /app/bot.cjs
+RUN mkdir /data && chown node:node /data
+USER node
+VOLUME /data
+CMD ["node", "--disable-warning=ExperimentalWarning", "/app/bot.cjs"]

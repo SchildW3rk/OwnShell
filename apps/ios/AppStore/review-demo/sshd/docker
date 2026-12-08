@@ -1,0 +1,44 @@
+#!/bin/sh
+# Stand-in for Docker on the App Review demo server: three sample containers, nothing real runs.
+state=/tmp/docker-demo
+ids="a1f3c9e07b21 b7d24e5a19c8 c94e0b3d6f52"
+mkdir -p "$state"
+for id in $ids; do [ -f "$state/$id" ] || { [ "$id" = c94e0b3d6f52 ] && echo exited || echo running; } > "$state/$id"; done
+
+info() {
+  case "$1" in
+    a1f3c9e07b21) echo "web nginx:1.27-alpine" ;;
+    b7d24e5a19c8) echo "api node:22-alpine" ;;
+    c94e0b3d6f52) echo "backup alpine:3.22" ;;
+    *) echo "Error response from daemon: No such container: $1" >&2; exit 1 ;;
+  esac
+}
+
+logline() {
+  case "$1" in
+    web) echo "$(date -u '+%d/%b/%Y:%H:%M:%S +0000') 10.0.0.$(( $2 % 200 + 2 )) \"GET /api/status HTTP/1.1\" 200 512" ;;
+    api) echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') info request handled path=/status ms=$(( $2 % 40 + 3 ))" ;;
+    *) echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') backup finished: 42 files, 3.1 MB" ;;
+  esac
+}
+
+case "${1:-}" in
+  ps)
+    for id in $ids; do
+      set -- $(info "$id")
+      if [ "$(cat "$state/$id")" = running ]; then st=running; text="Up 3 hours"; else st=exited; text="Exited (0) 2 days ago"; fi
+      printf '{"ID":"%s","Names":"%s","Image":"%s","State":"%s","Status":"%s"}\n' "$id" "$1" "$2" "$st" "$text"
+    done ;;
+  start|stop|restart)
+    info "$2" >/dev/null
+    [ "$1" = stop ] && echo exited > "$state/$2" || echo running > "$state/$2"
+    echo "$2" ;;
+  logs)
+    eval "id=\${$#}"
+    info "$id" >/dev/null
+    set -- $(info "$id") "$*"
+    i=0; while [ $i -lt 20 ]; do logline "$1" $i; i=$((i + 1)); done
+    case "$3" in *-f*) [ "$(cat "$state/$id")" = running ] && while sleep 2; do logline "$1" $i; i=$((i + 1)); done ;; esac ;;
+  *)
+    echo "This demo server only simulates: docker ps, start, stop, restart, logs" >&2; exit 1 ;;
+esac
