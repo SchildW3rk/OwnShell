@@ -83,7 +83,7 @@ export type TeamFields = { [K in TeamItemKind]: z.infer<(typeof fieldSchemas)[K]
 export function parseTeamFields(kind: TeamItemKind, fields: unknown): TeamFields[TeamItemKind] {
   const parsed = fieldSchemas[kind].safeParse(fields);
   if (parsed.success) return parsed.data;
-  const tooLarge = parsed.error.issues.some((issue) => issue.code === 'too_big' && issue.type === 'string');
+  const tooLarge = parsed.error.issues.some((issue) => issue.code === 'too_big' && issue.origin === 'string');
   throw new Error(tooLarge ? 'team:item-too-large' : 'team:item-invalid');
 }
 

@@ -93,7 +93,7 @@ export const CredentialsTab: React.FC = () => {
     if (!validation.success) {
       // Convert Zod errors to field errors
       const fieldErrors: Record<string, string> = {};
-      validation.error.errors.forEach((err) => {
+      validation.error.issues.forEach((err) => {
         if (err.path[0]) {
           fieldErrors[err.path[0] as string] = err.message;
         }
