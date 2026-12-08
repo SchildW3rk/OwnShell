@@ -1,0 +1,11 @@
+# Sample stack (the containers on this demo server are simulated)
+services:
+  web:
+    image: nginx:1.27-alpine
+    ports: ["80:80"]
+  api:
+    image: node:22-alpine
+    environment:
+      DATABASE_URL: postgres://db.internal/demo
+  backup:
+    image: alpine:3.22

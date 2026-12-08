@@ -49,6 +49,8 @@ SETUP_CODE=<code> docker compose up -d bot
 docker compose logs bot          # shows the invite link for the review notes
 ```
 
+The bot prints the invite only when it starts: `docker compose restart bot` shows it again.
+
 Later starts and stops: `docker compose up -d` / `docker compose stop`. `docker compose down -v`
 deletes the demo team; the next start needs a new setup code and a new invite.
 
