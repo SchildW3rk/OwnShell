@@ -1,0 +1,46 @@
+#!/bin/sh
+# Stand-in for Docker on the App Review demo server: three sample containers, nothing real runs.
+state=/tmp/docker-demo
+ids="a1f3c9e07b21 b7d24e5a19c8 c94e0b3d6f52"
+mkdir -p "$state"
+for id in $ids; do [ -f "$state/$id" ] || { [ "$id" = c94e0b3d6f52 ] && echo exited || echo running; } > "$state/$id"; done
+
+info() {
+  case "$1" in
+    a1f3c9e07b21) echo "web nginx:1.27-alpine" ;;
+    b7d24e5a19c8) echo "api node:22-alpine" ;;
+    c94e0b3d6f52) echo "backup alpine:3.22" ;;
+    *) echo "Error response from daemon: No such container: $1" >&2; exit 1 ;;
+  esac
+}
+
+# Sample log lines, three seconds apart, ending now.
+logline() {
+  ts=$(date -u -d "@$(( start + $2 * 3 ))" '+%H:%M:%S')
+  case "$1" in
+    web) set -- "$2" "/" "/orders" "/assets/app.js" "/login"; n=$1; shift $(( n % 4 + 1 )); echo "$ts 10.0.0.$(( n * 7 % 50 + 2 )) GET $1 200" ;;
+    api) set -- "$2" "GET /v1/orders 200" "POST /v1/cart 201" "GET /v1/users/42 200" "GET /health 200"; n=$1; shift $(( n % 4 + 1 )); echo "$ts INFO $1 $(( n * 7 % 40 + 3 ))ms" ;;
+    *) echo "$ts backup done: 42 files, 3.1 MB" ;;
+  esac
+}
+
+case "${1:-}" in
+  ps)
+    for id in $ids; do
+      set -- $(info "$id")
+      if [ "$(cat "$state/$id")" = running ]; then st=running; text="Up 3 hours"; else st=exited; text="Exited (0) 2 days ago"; fi
+      printf '{"ID":"%s","Names":"%s","Image":"%s","State":"%s","Status":"%s"}\n' "$id" "$1" "$2" "$st" "$text"
+    done ;;
+  start|stop|restart)
+    info "$2" >/dev/null
+    [ "$1" = stop ] && echo exited > "$state/$2" || echo running > "$state/$2"
+    echo "$2" ;;
+  logs)
+    eval "id=\${$#}"
+    info "$id" >/dev/null
+    set -- $(info "$id") "$*"
+    start=$(( $(date +%s) - 60 )); i=0; while [ $i -lt 20 ]; do logline "$1" $i; i=$((i + 1)); done
+    case "$3" in *-f*) [ "$(cat "$state/$id")" = running ] && while sleep 3; do logline "$1" $i; i=$((i + 1)); done ;; esac ;;
+  *)
+    echo "This demo server only simulates: docker ps, start, stop, restart, logs" >&2; exit 1 ;;
+esac

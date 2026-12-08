@@ -29,6 +29,11 @@ export function Privacy() {
       </section>
 
       <section className="mb-8">
+        <h2 className="text-xl font-semibold text-white mb-4">{m.legal_privacy_ios_title()}</h2>
+        <p className="text-[#969696] leading-relaxed">{m.legal_privacy_ios_text()}</p>
+      </section>
+
+      <section className="mb-8">
         <h2 className="text-xl font-semibold text-white mb-4">
           {m.legal_privacy_diagnostics_title()}
         </h2>

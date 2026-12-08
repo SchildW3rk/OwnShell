@@ -2,7 +2,7 @@
 # (or: cd apps/sync-hub && docker compose up -d)
 FROM node:24-alpine AS build
 WORKDIR /src
-RUN npm install --no-save --no-package-lock --ignore-scripts esbuild@0.25.12 zod@3.23.6 && npx esbuild --version
+RUN npm install --no-save --no-package-lock --ignore-scripts esbuild@0.25.12 zod@4.6.7 && npx esbuild --version
 COPY packages/sync-protocol/src packages/sync-protocol/src
 COPY apps/sync-hub/src apps/sync-hub/src
 RUN npx esbuild apps/sync-hub/src/server.ts --bundle --platform=node --format=esm --target=node22 \

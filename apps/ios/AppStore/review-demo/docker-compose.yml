@@ -1,0 +1,77 @@
+# App Review demo: a team server, a bot that owns the demo team and a sandboxed SSH server.
+# Runs only while Apple reviews the app. Setup and use: README.md
+name: ownshell-review
+services:
+  hub:
+    image: ownshell-review-hub
+    restart: unless-stopped
+    ports: ["7464:7464"]
+    environment:
+      HUB_NAME: ownshell-demo
+      HUB_ADDRESS: ${PUBLIC_ADDRESS:?}
+      HUB_ADDRESSES: ${PUBLIC_ADDRESS:?}
+    volumes: [hub:/data]
+    networks: [public]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 100
+
+  bot:
+    image: ownshell-review-bot
+    restart: unless-stopped
+    depends_on: [hub]
+    environment:
+      HUB_ADDRESS: hub
+      PUBLIC_ADDRESS: ${PUBLIC_ADDRESS:?}
+      SETUP_CODE: ${SETUP_CODE:-}
+      DEMO_SSH_HOST: ${PUBLIC_ADDRESS:?}
+      DEMO_SSH_PORT: "2222"
+      DEMO_SSH_PASSWORD: ${DEMO_PASSWORD:?}
+    volumes: [bot:/data]
+    networks: [public]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 100
+
+  # No route to the internet: reviewers' shells cannot reach anything beyond this box.
+  ssh:
+    image: ownshell-review-ssh
+    restart: unless-stopped
+    environment:
+      DEMO_PASSWORD: ${DEMO_PASSWORD:?}
+    networks: [sandbox]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID, SYS_CHROOT, AUDIT_WRITE]
+    security_opt: [no-new-privileges:true]
+    tmpfs: ["/tmp:size=16m"]
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 64
+
+  # The only way in to the sandbox.
+  ssh-proxy:
+    image: ownshell-review-ssh
+    restart: unless-stopped
+    user: nobody
+    entrypoint: []
+    command: socat TCP-LISTEN:2222,fork,reuseaddr,max-children=20 TCP:ssh:22
+    ports: ["2222:2222"]
+    networks: [public, sandbox]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 64m
+    cpus: 0.25
+    pids_limit: 50
+
+networks:
+  public:
+  sandbox:
+    internal: true
+
+volumes:
+  hub:
+  bot:
