@@ -52,7 +52,7 @@
     "codemirror": "^6.0.2",
     "electron-log": "5.3.0",
     "electron-updater": "^6.8.11",
-    "i18next": "25.2.1",
+    "i18next": "26.3.4",
     "i18next-browser-languagedetector": "8.0.4",
     "ioredis": "^5.9.2",
     "kysely": "0.28.17",
