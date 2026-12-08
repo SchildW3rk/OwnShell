@@ -505,7 +505,7 @@ async function initializeApp() {
     cryptoManager.init(db);
 
     // Run development seeder (auto-setup for dev mode)
-    await runDevelopmentSeeder(db);
+    await runDevelopmentSeeder();
 
     logger.info('Application initialized successfully');
   } catch (error) {

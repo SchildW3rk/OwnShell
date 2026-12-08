@@ -120,7 +120,7 @@ node apps/desktop/scripts/screenshots/capture.cjs
 npm run build --workspace=ownshell-desktop
 ```
 
-In development mode the database is seeded with sample data and the master password `dev123`.
+In development mode a fresh database gets the master password `dev123` and is unlocked automatically.
 
 ## Repository layout
 
