@@ -36,7 +36,7 @@ Use `$ARGUMENTS` for a requested version, bump type, package/workspace, release 
 4. Update version sources:
    - prefer the repo's package-manager command when it updates lockfiles correctly
    - keep all source-of-truth version files in sync
-   - do not create git tags unless explicitly requested
+   - tag the version only after it is released (see OwnShell Defaults)
 5. Update changelog or release notes:
    - write user-facing bullets
    - mention fixed bugs, new features, migration/data impact, and security/privacy changes when relevant
@@ -46,6 +46,7 @@ Use `$ARGUMENTS` for a requested version, bump type, package/workspace, release 
    - always run `git diff --check`
    - stop before committing if checks fail, unless the user explicitly accepts the risk
 7. Stage only the coherent release set, commit with a clear message, and push when requested.
+   `main` is protected: no direct pushes or force pushes. Push the release branch and open a PR; the maintainer merges it.
 8. Stop before deploy, upload, notarization, publishing, or release scripts unless the user explicitly asks for that step.
 
 ## OwnShell Defaults
@@ -58,6 +59,10 @@ Use `$ARGUMENTS` for a requested version, bump type, package/workspace, release 
   - `git diff --check`
 - Landing page check when landing files changed:
   - `volta run --node 22.22.0 npm run build --workspace=landing`
+- Commits and tags are SSH-signed (repo git config: `gpg.format ssh`, `commit.gpgsign`, `tag.gpgsign`); never pass `--no-gpg-sign`.
+- After the maintainer has uploaded a release and merged it into `main`, tag the release commit and push the tag:
+  `git tag -s v<version> <commit> -m "OwnShell <version>"` then `git push origin v<version>`.
+  Release tags `v*` are protected and cannot be moved or deleted, so tag only the commit that was actually built.
 - Preferred desktop commit message shape:
   - `Prepare <version> <short release scope>`
   - example: `Prepare 1.22.34 sidebar organization`
