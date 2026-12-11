@@ -57,7 +57,7 @@
     "ioredis": "^5.9.2",
     "kysely": "0.28.17",
     "lucide-react": "0.469.0",
-    "mongodb": "^7.1.0",
+    "mongodb": "^7.9.0",
     "mongodb-connection-string-url": "^7.0.1",
     "mysql2": "^3.26.1",
     "node-pty": "1.1.0",
