@@ -1,3 +1,7 @@
+## OwnShell 2.3.2
+
+- Fixed a MongoDB connection error (`Yh is not a constructor`) that could prevent OwnShell from connecting to local and remote databases. Existing connection profiles work without changes.
+
 ## OwnShell 2.3.1
 
 Security update for the libraries OwnShell is built on.
