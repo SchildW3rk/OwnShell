@@ -1,3 +1,10 @@
+## OwnShell 2.5.1
+
+### Zeile30 colors and app icon
+- The default OwnShell theme now uses warm light and dark surfaces with orange accents. In light mode, links and highlighted text use a deeper orange for readability.
+- The new orange shield appears in the app, in the Dock and in Finder.
+- Your selected theme, custom themes, saved connections and backups stay as they are.
+
 ## OwnShell 2.5.0
 
 ### A redesigned workspace

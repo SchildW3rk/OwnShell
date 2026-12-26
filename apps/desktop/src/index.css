@@ -20,6 +20,15 @@
  */
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
+/* The bright orange button fill has too little contrast as text on pale surfaces. */
+@theme inline {
+  --text-color-primary: hsl(var(--primary-ink, var(--primary)));
+}
+
+:root[data-theme-id='ownshell'][data-theme='light'] {
+  --primary-ink: var(--sidebar-accent);
+}
+
 /**
  * Base Styles
  */
