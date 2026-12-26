@@ -18,7 +18,7 @@ Notes are encrypted with your master password (AES-256-GCM), together with the n
 
 ## Deleted hosts and projects
 
-Deleting a host or project does not delete its note. The note moves to **Vault → Orphaned notes**, where you can:
+Deleting a host or project does not delete its note. The note moves to **Security → Orphaned notes**, where you can:
 
 - read it,
 - assign it to another host or project (of the same kind) that has no note yet,

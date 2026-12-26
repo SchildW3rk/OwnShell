@@ -1,46 +1,55 @@
-import React from 'react';
 import { useTranslation } from 'react-i18next';
+import { ChevronRight, Mail } from 'lucide-react';
 import logoUrl from '../../assets/logo.svg';
+import { LicensesTab } from './LicensesTab';
 
-interface AboutTabProps {
-  appVersion: string;
-}
-
-export const AboutTab: React.FC<AboutTabProps> = ({ appVersion }) => {
+export function AboutTab({ appVersion }: { appVersion: string }) {
   const { t } = useTranslation();
-
   return (
-    <div className="max-w-2xl space-y-6">
-      <div className="p-6 bg-secondary rounded border border-border">
-        <div className="flex items-center gap-4 mb-6">
-          <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-xl border border-primary/20 bg-background shadow-sm">
-            <img src={logoUrl} alt="" className="h-16 w-16" />
-          </div>
+    <div className="divide-y divide-border">
+      <section className="space-y-4 pb-5">
+        <div className="flex items-center gap-3">
+          <img src={logoUrl} alt="" className="size-12 rounded-lg" />
           <div>
-            <h4 className="text-lg font-semibold text-foreground">{t('app.name')}</h4>
-            <p className="text-sm text-muted-foreground">{t('app.tagline')}</p>
+            <h2 className="text-base font-semibold">{t('app.name')}</h2>
+            <p className="text-xs text-muted-foreground">{t('app.tagline')}</p>
           </div>
         </div>
-
-        <div className="space-y-2 text-sm">
-          <div className="flex justify-between py-2 border-t border-border">
-            <span className="text-muted-foreground">{t('settings.version')}</span>
-            <span className="text-foreground font-mono">{appVersion}</span>
-          </div>
-          <div className="flex justify-between py-2 border-t border-border">
-            <span className="text-muted-foreground">{t('settings.platform')}</span>
-            <span className="text-foreground">Electron + React</span>
-          </div>
-          <div className="flex justify-between py-2 border-t border-border">
-            <span className="text-muted-foreground">{t('settings.database')}</span>
-            <span className="text-foreground">SQLite (AES-256-GCM)</span>
-          </div>
-        </div>
-
-        <div className="pt-4 mt-4 border-t border-border">
-          <p className="text-xs text-muted-foreground">{t('settings.securityNote')}</p>
-        </div>
-      </div>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
+          <dt className="text-muted-foreground">{t('settings.version')}</dt>
+          <dd className="font-mono">{appVersion}</dd>
+          <dt className="text-muted-foreground">{t('settings.platform')}</dt>
+          <dd>Electron + React</dd>
+          <dt className="text-muted-foreground">{t('settings.database')}</dt>
+          <dd>SQLite (AES-256-GCM)</dd>
+        </dl>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          {t('settings.securityNote')}
+        </p>
+      </section>
+      <section className="space-y-2 py-5">
+        <h2 className="text-sm font-semibold">{t('settings.supportTitle')}</h2>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          {t('settings.supportDescription')}
+        </p>
+        <a
+          href="mailto:support@ownshell.app?subject=OwnShell%20Feedback"
+          className="inline-flex items-center gap-2 text-sm text-primary hover:underline"
+        >
+          <Mail className="size-4" />
+          support@ownshell.app
+        </a>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          {t('settings.supportPrivacyNote')}
+        </p>
+      </section>
+      <details className="group/licenses">
+        <summary className="flex cursor-pointer items-center justify-between gap-2 py-4 text-sm font-medium">
+          {t('settings.licenses.title')}
+          <ChevronRight className="size-4 text-muted-foreground group-open/licenses:rotate-90" />
+        </summary>
+        <LicensesTab />
+      </details>
     </div>
   );
-};
+}

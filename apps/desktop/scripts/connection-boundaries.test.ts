@@ -207,6 +207,28 @@ test('MongoDB probes confirm private hosts and never send a metadata target to t
   assert.equal(confirm.mock.callCount(), 2);
 });
 
+test('MongoDB validates directConnection before replacing it for a probe or saving the profile', async (t) => {
+  t.mock.method(cryptoManager, 'isUnlocked', () => true);
+  const prompt = t.mock.method(dialog, 'showMessageBox', async () => ({ response: 1 }));
+  const connect = t.mock.method(MongoClient.prototype, 'connect', async () => undefined);
+  setupDBConnectionHandlers({ dbConnectionQueries: {} } as DBExplorerHandlerContext);
+  const base = { type: 'mongodb', name: 'Local', host: 'localhost', port: 27017, database: 'app' };
+  const uri = 'mongodb://localhost:27017/app?replicaSet=rs0&directConnection=';
+  for (const value of ['tru', '1', 'True', '', 'true&directConnection=false']) {
+    const config = { ...base, connectionUri: uri + value };
+    assert.deepEqual(await invoke('db:dbconnections:test', config), { success: false, code: 'MONGO_DIRECT_CONNECTION_INVALID' });
+    assert.deepEqual(await invoke('db:dbconnections:create', config), {
+      success: false, i18nKey: 'db.connectionErrors.MONGO_DIRECT_CONNECTION_INVALID',
+    });
+  }
+  assert.equal(prompt.mock.callCount(), 0);
+  assert.equal(connect.mock.callCount(), 0);
+  for (const value of ['true', 'false']) {
+    assert.deepEqual(await invoke('db:dbconnections:test', { ...base, connectionUri: uri + value }), { success: true });
+  }
+  assert.equal(connect.mock.callCount(), 2);
+});
+
 test('MongoDB SRV probes pin validated DNS and restrict connections to each seed', async (t) => {
   t.mock.method(dns, 'resolveSrv', async () => [{ name: 'member.example.test', port: 27017, priority: 0, weight: 1 }]);
   t.mock.method(dns, 'resolveTxt', async () => [['authSource=admin']]);

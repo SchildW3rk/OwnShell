@@ -1,3 +1,19 @@
+## OwnShell 2.4.0
+
+### MongoDB Query Builder
+- Build queries visually in the MongoDB Explorer. The mongosh preview updates as you edit, highlights the selected step and explains what it does. Run a query when you're ready or copy the code.
+- Combine nested filters, sort and limit results, join collections with `$lookup`, combine them with `$unionWith` and group results. The builder is read-only and shows up to 500 results.
+- Save a query by name, edit it later or save a copy. OwnShell encrypts saved queries locally for each connection, database and collection. Encrypted backups now include them. Restoring an older backup without queries keeps your existing drafts.
+
+### Desktop improvements
+- Settings now has one sidebar. Create and restore backups in Data & Backup, and open all six Security sections directly from the sidebar.
+- The transfer bar hides when the queue is empty. Failed transfers stay visible until dismissed. Press ⌘K and choose Transfer history to see the last 100 transfers.
+- MongoDB connection tests and saved profiles now flag invalid `directConnection` values consistently. Private destinations use an isolated confirmation dialog in the app's theme. Explorer headers and action bars line up across columns.
+
+## OwnShell 2.3.2
+
+- Fixed a MongoDB connection error (`Yh is not a constructor`) that could prevent OwnShell from connecting to local and remote databases. Existing connection profiles work without changes.
+
 ## OwnShell 2.3.1
 
 Security update for the libraries OwnShell is built on.

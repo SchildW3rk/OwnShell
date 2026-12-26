@@ -6,7 +6,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from './lib/queryClient';
-import { App } from './App';
+import { MongoDestinationDialog } from './components/db-explorer/MongoDestinationDialog';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
 import i18n from './i18n/config';
 import { initializeTheme, useThemeStore } from './stores/useThemeStore';
@@ -23,12 +23,32 @@ function syncMenuLanguage() {
 i18n.on('languageChanged', syncMenuLanguage);
 if (i18n.isInitialized) syncMenuLanguage();
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <AppErrorBoundary>
-      <QueryClientProvider client={queryClient}>
-        <App />
-      </QueryClientProvider>
-    </AppErrorBoundary>
-  </React.StrictMode>
-);
+const container = document.getElementById('root');
+if (!container) throw new Error('Missing root element');
+const root = ReactDOM.createRoot(container);
+const prompt = window.mongoPrompt;
+if (prompt) {
+  void prompt
+    .request()
+    .then(({ destination, language }) => {
+      document.documentElement.lang = language;
+      root.render(
+        <MongoDestinationDialog destination={destination} language={language} prompt={prompt} />
+      );
+    })
+    .catch(() => window.close());
+} else {
+  // The main app subscribes to vault events on import. The isolated prompt has no vault API.
+  const App = React.lazy(() => import('./App').then(({ App }) => ({ default: App })));
+  root.render(
+    <React.StrictMode>
+      <AppErrorBoundary>
+        <QueryClientProvider client={queryClient}>
+          <React.Suspense fallback={null}>
+            <App />
+          </React.Suspense>
+        </QueryClientProvider>
+      </AppErrorBoundary>
+    </React.StrictMode>
+  );
+}

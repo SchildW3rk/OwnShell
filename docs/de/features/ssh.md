@@ -34,7 +34,7 @@ OwnShell liest nur `~/.ssh/config` und die darin genannten Schlüsseldateien. Es
 
 ## SSH-Schlüssel
 
-Schlüssel verwaltest du unter **Tresor → SSH-Schlüssel**.
+Schlüssel verwaltest du unter **Sicherheit → SSH-Schlüssel**.
 
 - **Schlüssel importieren** liest eine private Schlüsseldatei im OpenSSH- oder PEM-Format ein (OwnShell erzeugt keine Schlüssel).
 - Gib die Passphrase ein, falls der Schlüssel eine hat. Schlüssel und Passphrase werden verschlüsselt gespeichert.

@@ -34,7 +34,7 @@ OwnShell only reads `~/.ssh/config` and the key files it names. Nothing is writt
 
 ## SSH keys
 
-Keys are managed in **Vault → SSH Keys**.
+Keys are managed in **Security → SSH Keys**.
 
 - **Import Private Key** reads an OpenSSH or PEM private key file (OwnShell does not generate keys).
 - Enter the passphrase if the key has one. Key and passphrase are stored encrypted.

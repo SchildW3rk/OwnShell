@@ -37,14 +37,14 @@ Eine Funktion „Master-Passwort ändern“ gibt es derzeit nicht. Für ein neue
 ## Sperren und Auto-Sperre
 
 - Klick im Header auf **Sperren**, um OwnShell jederzeit zu sperren.
-- OwnShell sperrt sich nach einer Zeit ohne Tastatur- oder Mausaktivität. Standard sind **5 Minuten**; ändern kannst du das (1–60 Minuten) unter **Einstellungen → Allgemein → Sicherheit → Auto-Sperre**.
+- OwnShell sperrt sich nach einer Zeit ohne Tastatur- oder Mausaktivität. Standard sind **5 Minuten**; ändern kannst du das (1–60 Minuten) unter **Einstellungen → Allgemein → Auto-Sperre**.
 - OwnShell sperrt sich immer, wenn dein Mac in den Ruhezustand geht oder der Bildschirm gesperrt wird.
 
 Nach jedem Neustart entsperrst du mit deinem Master-Passwort.
 
 ## Updates
 
-OwnShell sucht kurz nach dem Start und danach alle 30 Minuten nach Updates. Unter **Einstellungen → Allgemein → Updates** legst du fest, ob Updates automatisch heruntergeladen werden (standardmäßig aus). Ein heruntergeladenes Update wird beim Beenden installiert oder sofort über **Jetzt installieren**.
+OwnShell sucht kurz nach dem Start und danach alle 30 Minuten nach Updates. Unter **Einstellungen → Updates** legst du fest, ob Updates automatisch heruntergeladen werden (standardmäßig aus). Ein heruntergeladenes Update wird beim Beenden installiert oder sofort über **Jetzt installieren**.
 
 ## Nächste Schritte
 

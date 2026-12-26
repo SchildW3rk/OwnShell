@@ -17,6 +17,8 @@ Existing files with the same name are overwritten without asking.
 
 ### Transfer queue
 
+The transfer bar appears when you queue a transfer and hides when the queue is empty. Failure notices stay visible until you dismiss them with **×**. Open **⌘K → Transfer history** to see the last 100 transfers, including failures you dismissed.
+
 Transfers run in a queue, 3 at a time. Each transfer can be paused, resumed or cancelled, and all transfers of a host can be cancelled at once. A resumed transfer starts the file again from the beginning.
 
 SFTP transfers use local files and folders you select in a dialog or drag into OwnShell from Finder. To drag files from the server into the local pane of the standalone SFTP browser, first choose the local transfer folder with the folder button. After restarting OwnShell, choose the local file or folder again and queue a new transfer. You can cancel the old entry in the queue.
