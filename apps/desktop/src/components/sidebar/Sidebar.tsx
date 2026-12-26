@@ -17,7 +17,7 @@ interface SidebarProps {
   /** Navigation items */
   navItems: SidebarNavItem[];
   /** Active section */
-  activeSection: SidebarSectionId;
+  activeSection: SidebarSectionId | null;
   /** Section change handler */
   onSectionChange: (section: SidebarSectionId) => void;
   /** Content for each section (render only active) */
@@ -59,6 +59,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           isPanelOpen ? 'w-80 opacity-100' : 'w-0 border-transparent opacity-0'
         )}
         aria-hidden={!isPanelOpen}
+        inert={!isPanelOpen}
       >
         <div
           className={cn(

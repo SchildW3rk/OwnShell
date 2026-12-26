@@ -1,22 +1,23 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Cloud, LayoutDashboard, Server, Terminal as TerminalIcon } from 'lucide-react';
-import { Button } from '@ownshell/ui';
+import { Cloud, LayoutDashboard, Server, Terminal as TerminalIcon, X } from 'lucide-react';
+import { Button, Select } from '@ownshell/ui';
+import { useSidebar } from '../../components/sidebar';
+import { settingsPages, vaultPages, type OverlayPage } from './overlayPages';
 
-import { TransferQueuePanel } from '../../components/transfers';
+import { TransferQueuePanel, type TransferPanelMode } from '../../components/transfers';
 import { LayoutSwitcher, WorkspaceView } from '../../components/workspace';
 import type { WorkspacePane } from './types';
 
 interface MainWorkspaceProps {
-  showSettings: boolean;
-  showVault: boolean;
+  overlay: OverlayPage | null;
+  onPageChange: (page: OverlayPage | null) => void;
   panes: WorkspacePane[];
-  transferPanelOpen: boolean;
-  onCloseSettings: () => void;
+  transferPanel: TransferPanelMode;
   onOpenLocalTerminal: () => void;
   onAddHost: () => void;
   onAddStorage: () => void;
-  onToggleTransferPanel: () => void;
+  onTransferPanelChange: (panel: TransferPanelMode) => void;
 }
 
 const SettingsView = React.lazy(() =>
@@ -33,36 +34,63 @@ const OverlayLoadingFallback: React.FC = () => (
 );
 
 export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
-  showSettings,
-  showVault,
+  overlay,
+  onPageChange,
   panes,
-  transferPanelOpen,
-  onCloseSettings,
+  transferPanel,
   onOpenLocalTerminal,
   onAddHost,
   onAddStorage,
-  onToggleTransferPanel,
+  onTransferPanelChange,
 }) => {
   const { t } = useTranslation();
+  const { isExpanded } = useSidebar();
+  const settings = overlay?.kind === 'settings';
+  const pages = settings ? settingsPages : vaultPages;
 
   return (
     <div className="flex-1 min-w-0 min-h-0 flex flex-col bg-background relative">
-      {showSettings && (
-        <div className="absolute inset-0 z-50 bg-background">
-          <React.Suspense fallback={<OverlayLoadingFallback />}>
-            <SettingsView onClose={onCloseSettings} />
-          </React.Suspense>
-        </div>
-      )}
-      {showVault && (
-        <div className="absolute inset-0 z-50 bg-background">
-          <React.Suspense fallback={<OverlayLoadingFallback />}>
-            <VaultView />
-          </React.Suspense>
+      {overlay && (
+        <div className="absolute inset-0 z-50 flex flex-col bg-background">
+          <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border pl-4 pr-2">
+            {isExpanded ? (
+              <h1 className="flex min-w-0 items-center gap-2 text-sm font-medium">
+                <overlay.icon className="size-4 shrink-0 text-muted-foreground" />
+                <span className="truncate">{t(overlay.label)}</span>
+              </h1>
+            ) : (
+              <div className="min-w-0">
+                <Select
+                  aria-label={t(settings ? 'settings.title' : 'sidebar.security')}
+                  className="h-8 py-1!"
+                  value={overlay.id}
+                  options={pages.map(({ id, label }) => ({ value: id, label: t(label) }))}
+                  onChange={(event) => {
+                    const page = pages.find(({ id }) => id === event.target.value);
+                    if (page) onPageChange(page);
+                  }}
+                />
+              </div>
+            )}
+            <Button
+              size="sm"
+              variant="ghost"
+              className="ml-auto size-7 shrink-0 p-0 text-muted-foreground"
+              onClick={() => onPageChange(null)}
+              aria-label={t(settings ? 'settings.close' : 'common.close')}
+            >
+              <X className="size-4" />
+            </Button>
+          </div>
+          <div className="min-h-0 flex-1">
+            <React.Suspense fallback={<OverlayLoadingFallback />}>
+              {settings ? <SettingsView activeTab={overlay.id} /> : <VaultView page={overlay} />}
+            </React.Suspense>
+          </div>
         </div>
       )}
 
-      <div className="flex-1 min-h-0 flex flex-col">
+      <div className="flex-1 min-h-0 flex flex-col" inert={!!overlay}>
         {panes.length > 0 ? (
           <>
             <div className="flex h-9 items-center justify-between border-b border-border bg-surface/80 px-3">
@@ -75,12 +103,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
               </div>
 
               <div className="flex items-center gap-2">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={onOpenLocalTerminal}
-                  className="no-drag"
-                >
+                <Button variant="ghost" size="sm" onClick={onOpenLocalTerminal} className="no-drag">
                   <TerminalIcon className="w-4 h-4 mr-2" />
                   Local
                 </Button>
@@ -90,7 +113,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
             </div>
 
             <div className="flex-1 min-w-0 min-h-0 overflow-hidden">
-              <WorkspaceView isVisible={!showSettings && !showVault} />
+              <WorkspaceView isVisible={!overlay} />
             </div>
           </>
         ) : (
@@ -120,7 +143,11 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
         )}
       </div>
 
-      <TransferQueuePanel isOpen={transferPanelOpen} onToggle={onToggleTransferPanel} />
+      <TransferQueuePanel
+        mode={transferPanel}
+        onModeChange={onTransferPanelChange}
+        hidden={!!overlay}
+      />
     </div>
   );
 };

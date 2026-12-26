@@ -15,6 +15,8 @@ import { AppHeader } from '../components/AppHeader';
 import { useWorkspaceStore } from '../stores/useWorkspaceStore';
 import { MainSidebar } from './main-screen/MainSidebar';
 import { MainWorkspace } from './main-screen/MainWorkspace';
+import { settingsPages, vaultPages, type OverlayPage } from './main-screen/overlayPages';
+import type { TransferPanelMode } from '../components/transfers';
 import type { EditingS3Connection } from './main-screen/types';
 import { useMainApiActions } from './main-screen/useMainApiActions';
 import { useMainNavItems } from './main-screen/useMainNavItems';
@@ -84,9 +86,7 @@ export const MainScreen: React.FC = () => {
   const [isS3ModalOpen, setIsS3ModalOpen] = useState(false);
   const [isDBModalOpen, setIsDBModalOpen] = useState(false);
 
-  // Overlay states (Settings & Vault remain as overlays, not workspace panes)
-  const [showSettings, setShowSettings] = useState(false);
-  const [showVault, setShowVault] = useState(false);
+  const [overlay, setOverlay] = useState<OverlayPage | null>(null);
 
   // Edit states
   const [editingHost, setEditingHost] = useState<HostsTable | undefined>();
@@ -107,17 +107,14 @@ export const MainScreen: React.FC = () => {
   const sshHosts = useMemo(() => hosts.filter((h) => h.connection_type !== 'sftp_only'), [hosts]);
   const sftpTransferHosts = hosts;
 
-  // Transfer panel state (v1.16.0)
-  const [transferPanelOpen, setTransferPanelOpen] = useState(false);
+  const [transferPanel, setTransferPanel] = useState<TransferPanelMode>(null);
 
   // Active sidebar section (v1.18.0 - VS Code style)
   const [activeSidebarSection, setActiveSidebarSection] = useState<SidebarSectionId>('servers');
 
   // Close overlay views (Settings & Vault)
-  const closeOverlays = () => {
-    setShowSettings(false);
-    setShowVault(false);
-  };
+  const closeOverlays = () => setOverlay(null);
+  const openSettings = () => setOverlay(settingsPages[0]);
 
   const navItems = useMainNavItems({
     projectCount: projects.length,
@@ -184,7 +181,9 @@ export const MainScreen: React.FC = () => {
 
   const handleSectionChange = (section: SidebarSectionId) => {
     setActiveSidebarSection(section);
-    closeOverlays();
+    setOverlay(
+      section === 'security' ? (overlay?.kind === 'vault' ? overlay : vaultPages[0]) : null
+    );
   };
 
   const handleProjectSelect = (project: ProjectsTable) => {
@@ -299,7 +298,10 @@ export const MainScreen: React.FC = () => {
       await deleteHost(deleteHostConfirm.id);
     } catch (error) {
       const message = error instanceof Error ? error.message : t('hosts.deleteFailed');
-      toast.error(readOnlyErrorText(error) ?? (message.includes('team:jump-in-use') ? t('hosts.jumpInUse') : message));
+      toast.error(
+        readOnlyErrorText(error) ??
+          (message.includes('team:jump-in-use') ? t('hosts.jumpInUse') : message)
+      );
     } finally {
       setIsDeleting(false);
       setDeleteHostConfirm(null);
@@ -403,11 +405,6 @@ export const MainScreen: React.FC = () => {
     setHostPrefill(prefill);
     setDefaultConnectionType(connectionType);
     setIsHostFormOpen(true);
-  };
-
-  const handleOpenVault = () => {
-    setShowSettings(false);
-    setShowVault(true);
   };
 
   const hasOpenDialog =
@@ -519,11 +516,12 @@ export const MainScreen: React.FC = () => {
       action('new-api-request', t('commandPalette.actions.newApiRequest'), () =>
         apiActions.handleCreateApiRequest()
       ),
-      action('settings', t('commandPalette.actions.settings'), () => {
-        setShowVault(false);
-        setShowSettings(true);
+      action('settings', t('commandPalette.actions.settings'), openSettings),
+      action('vault', t('commandPalette.actions.vault'), () => handleSectionChange('security')),
+      action('transfer-history', t('transfers.history'), () => {
+        closeOverlays();
+        setTransferPanel('history');
       }),
-      action('vault', t('commandPalette.actions.vault'), handleOpenVault),
       ...navItems
         .filter((item) => !item.disabled)
         .map((item) =>
@@ -604,12 +602,7 @@ export const MainScreen: React.FC = () => {
 
   return (
     <div className="flex flex-col h-screen bg-background">
-      <AppHeader
-        onOpenSettings={() => {
-          setShowVault(false);
-          setShowSettings(true);
-        }}
-      />
+      <AppHeader onOpenSettings={openSettings} />
 
       <div className="flex flex-1 min-h-0">
         <MainSidebar
@@ -629,7 +622,8 @@ export const MainScreen: React.FC = () => {
           isLoadingProjects={isLoadingProjects}
           isLoadingDB={isLoadingDB}
           isLoadingS3={isLoadingS3}
-          showVault={showVault}
+          overlay={overlay}
+          onPageChange={setOverlay}
           onAddHost={handleAddHost}
           onProjectSelect={handleProjectSelect}
           onHostSelect={handleHostSelect}
@@ -647,7 +641,6 @@ export const MainScreen: React.FC = () => {
           onEditS3={handleEditS3Connection}
           onDeleteS3={handleDeleteS3Connection}
           onUpdateS3Organization={handleUpdateS3Organization}
-          onOpenVault={handleOpenVault}
           onSelectApiRequest={apiActions.handleSelectApiRequest}
           onCreateApiCollection={apiActions.handleCreateApiCollection}
           onCreateApiRequest={apiActions.handleCreateApiRequest}
@@ -659,15 +652,14 @@ export const MainScreen: React.FC = () => {
         />
 
         <MainWorkspace
-          showSettings={showSettings}
-          showVault={showVault}
+          overlay={overlay}
+          onPageChange={setOverlay}
           panes={panes}
-          transferPanelOpen={transferPanelOpen}
-          onCloseSettings={() => setShowSettings(false)}
+          transferPanel={transferPanel}
           onOpenLocalTerminal={handleLocalTerminalOpen}
           onAddHost={() => handleAddHost('ssh')}
           onAddStorage={() => setIsS3ModalOpen(true)}
-          onToggleTransferPanel={() => setTransferPanelOpen(!transferPanelOpen)}
+          onTransferPanelChange={setTransferPanel}
         />
       </div>
 
@@ -749,7 +741,7 @@ export const MainScreen: React.FC = () => {
       <BroadcastDialogHost />
       <MobileExportDialogHost />
 
-      <UpdateNotification suppress={showSettings || showVault} />
+      <UpdateNotification suppress={overlay !== null} />
     </div>
   );
 };

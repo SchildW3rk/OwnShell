@@ -102,7 +102,7 @@ export function AppearanceSettings() {
 
   return (
     <div className="space-y-4">
-      <section className="space-y-4 rounded border border-border bg-secondary p-4 sm:p-5">
+      <section className="space-y-4">
         <div className="space-y-2">
           <h3 className="text-sm font-semibold">{t('settings.themeEditor.mode')}</h3>
           <ThemeToggle />
@@ -156,7 +156,7 @@ export function AppearanceSettings() {
           </div>
         </div>
 
-        <div className="grid gap-3 border-t border-border pt-4 sm:grid-cols-2">
+        <div className="grid gap-3 border-t border-border pt-4 @lg:grid-cols-2">
           <div className="min-w-0 space-y-1">
             <label htmlFor="ui-scale" className="block text-sm font-medium">
               {t('settings.themeEditor.scale')}

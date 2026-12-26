@@ -27,7 +27,7 @@ export interface SidebarNavItem {
 
 interface SidebarNavProps {
   items: SidebarNavItem[];
-  activeSection: SidebarSectionId;
+  activeSection: SidebarSectionId | null;
   onSectionChange: (section: SidebarSectionId) => void;
 }
 

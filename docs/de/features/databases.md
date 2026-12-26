@@ -84,6 +84,38 @@ Durchsuche Keys mit einem Muster (`SCAN`) und filtere nach Typ (String, Hash, Li
 
 ## MongoDB
 
+### Query Builder
+
+Wähle im MongoDB-Explorer eine Collection und klicke neben der Dokumentanzahl auf **Query Builder**. Wenn du links ein Feld bearbeitest, markiert OwnShell rechts den passenden Teil des `mongosh`-Codes und erklärt den Schritt darunter. Erst **Ausführen** oder **⌘↩** sendet die Abfrage an MongoDB. Der Builder liest Daten und zeigt höchstens 500 Ergebnisse.
+
+**Beispiel mit der Collection `drinks`**
+
+Welche drei Getränke mit mindestens vier Sternen sind am günstigsten?
+
+1. Klicke unter **Filtern** auf **Bedingung**. Gib `rating` ein, wähle `≥ $gte` und setze den Wert auf `4`. Damit zählen auch Getränke mit genau vier Sternen.
+2. Ersetze unter **Sortieren** das Feld `_id` durch `price` und wähle **Aufsteigend**.
+3. Setze **Begrenzen** auf `3` und klicke auf **Ausführen**. Ändere zum Vergleich die Bewertung auf `5` und beobachte die erste Zeile im Code.
+
+![Filter, Sortierung und Limit mit Live-Code und den drei günstigsten Getränken](/screenshots/mongo-query-de.png)
+
+**Mehrere Collections verknüpfen**
+
+Wie hoch ist der Durchschnittspreis je aktiver Kategorie? Behalte den Filter `rating ≥ 4`. Deaktiviere die bisherige Sortierung und das Limit, damit alle passenden Getränke zählen.
+
+1. Wähle **Schritt hinzufügen → Verknüpfen** (`$lookup`). Verbinde `categoryId` mit `_id` in der Collection `categories`. Gib unter **Einbetten als** den Namen `categories` ein.
+2. Füge innerhalb der Ziel-Collection einen Filter für `active = true` hinzu. Mit **Array aufteilen** (`$unwind`) auf `categories` erhältst du je Treffer ein Dokument. Lass leere Arrays weg.
+3. Wähle **Gruppieren** (`$group`) und gib `categories.name` als Gruppenfeld ein. Ergänze zur Anzahl eine **Kennzahl** namens `average` mit `$avg` für `price`. Sortiere nach `average` und führe die Abfrage aus.
+
+![Verschachtelter Filter in der verknüpften Collection mit Durchschnittspreis pro Kategorie](/screenshots/mongo-lookup-de.png)
+
+Bei solchen Schritten wechselt die Vorschau von `find()` zu `aggregate()`. Du kannst Bedingungen in **Gruppen** verschachteln, mit **Zusammenführen** (`$unionWith`) Dokumente einer weiteren Collection ergänzen oder einen eigenen Schritt als JSON eingeben.
+
+**Abfragen speichern und bearbeiten**
+
+Wähle **Speichern** oder **⌘S** und vergib einen Namen. Über **Öffnen** findest du die Abfrage in derselben Verbindung, Datenbank und Collection wieder. Der bisherige Name aktualisiert die Abfrage. Mit einem neuen Namen speicherst du eine Kopie. OwnShell verschlüsselt die Entwürfe lokal und nimmt sie in dein [Backup](/de/advanced/backup-restore) auf.
+
+### Dokumente und JSON-Abfragen
+
 Durchsuche Collections (erstellen und löschen), filtere Dokumente mit einer JSON-Abfrage, blättere durch die Ergebnisse und füge Dokumente in einem JSON-Editor ein, bearbeite oder lösche sie.
 
 Führe **Aggregation-Pipelines** auf einer Collection aus: ein JSON-Array aus Stages. Extended JSON wie `{"$oid": "…"}` oder `{"$date": "…"}` wird unterstützt. Bis zu 500 Ergebnisse werden angezeigt. Bei Read-only-Verbindungen sind Pipelines mit `$out` oder `$merge` blockiert.

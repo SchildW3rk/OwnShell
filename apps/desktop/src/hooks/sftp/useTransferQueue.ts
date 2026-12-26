@@ -103,8 +103,9 @@ export function useTransferQueue() {
 /**
  * Hook to fetch transfer history
  */
-export function useTransferHistory(limit = 100) {
+export function useTransferHistory(limit = 100, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: queryKeys.transferQueue.history.byLimit(limit),
     queryFn: async () => {
       const result = await window.electronAPI.sftpTransfer.getHistory(limit);
@@ -238,9 +239,11 @@ export function useTransferEvents(
     const unsubProgress = window.electronAPI.sftpTransfer.onProgress((event) => {
       onProgress?.(event);
 
-      // If transfer completed or failed, invalidate queries
-      if (event.status === 'completed' || event.status === 'failed') {
-        queryClient.invalidateQueries({ queryKey: queryKeys.transferQueue.queue() });
+      if (
+        event.status === 'completed' ||
+        event.status === 'failed' ||
+        event.status === 'cancelled'
+      ) {
         queryClient.invalidateQueries({ queryKey: queryKeys.transferQueue.history.all() });
       }
     });
@@ -248,6 +251,7 @@ export function useTransferEvents(
     // Subscribe to queue changed events
     const unsubQueue = window.electronAPI.sftpTransfer.onQueueChanged((event) => {
       onQueueChanged?.(event);
+      queryClient.invalidateQueries({ queryKey: queryKeys.transferQueue.queue() });
       queryClient.invalidateQueries({ queryKey: queryKeys.transferQueue.stats() });
     });
 

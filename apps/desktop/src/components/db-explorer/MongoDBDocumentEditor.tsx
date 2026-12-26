@@ -22,6 +22,7 @@ import {
   Plus,
 } from 'lucide-react';
 import { MongoDBJsonEditor, type MongoDBJsonEditorHandle } from './MongoDBJsonEditor';
+import { MongoPanelHeader } from './mongodb-browser/MongoPanelHeader';
 import type { MongoDocumentSnapshot } from '../../../electron/db-explorer/adapters/mongodb-adapter-types';
 
 interface MongoDBDocumentEditorProps {
@@ -281,81 +282,76 @@ export const MongoDBDocumentEditor: React.FC<MongoDBDocumentEditorProps> = ({
   return (
     <div className="flex flex-col h-full">
       {/* Header */}
-      <div className="flex-shrink-0 px-4 py-3 border-b border-border bg-surface/50">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            {isNewDocument ? (
-              <>
-                <Plus className="w-4 h-4 text-success" />
-                <span className="text-sm font-medium text-foreground">New Document</span>
-              </>
-            ) : (
-              <>
-                <FileJson className="w-4 h-4 text-success" />
-                <span className="font-mono text-xs text-primary truncate max-w-xs">
-                  {document._id}
-                </span>
-              </>
-            )}
-            {hasChanges && (
-              <span className="px-1.5 py-0.5 bg-yellow-600/30 text-accent text-xs rounded">
-                Modified
+      <MongoPanelHeader details={<span className="truncate" title={collection}>{collection}</span>}>
+        <div className="flex min-w-0 items-center gap-2">
+          {isNewDocument ? (
+            <>
+              <Plus className="w-4 h-4 text-success" />
+              <span className="truncate text-sm font-medium text-foreground">New Document</span>
+            </>
+          ) : (
+            <>
+              <FileJson className="w-4 h-4 text-success" />
+              <span className="font-mono text-xs text-primary truncate max-w-xs" title={document._id}>
+                {document._id}
               </span>
-            )}
-            {readOnly && (
-              <span className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-xs text-amber-500">
-                <Lock className="h-3 w-3" />
-                {t('db.readOnlyBadge', 'Read-only')}
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-1">
-            <TooltipButton
-              icon={<FileJson className="w-4 h-4" />}
-              tooltip={t('db.formatJson', 'Format JSON')}
-              aria-label={t('db.formatJson', 'Format JSON')}
-              onClick={handleFormat}
-              disabled={documentUnavailable}
-              className={iconButtonClassName}
-            />
-            <TooltipButton
-              icon={
-                copied ? <Check className="w-4 h-4 text-success" /> : <Copy className="w-4 h-4" />
-              }
-              tooltip={
-                copied ? t('db.copiedJson', 'Copied JSON') : t('db.copyJson', 'Copy JSON')
-              }
-              aria-label={
-                copied ? t('db.copiedJson', 'Copied JSON') : t('db.copyJson', 'Copy JSON')
-              }
-              onClick={handleCopy}
-              disabled={documentUnavailable}
-              className={iconButtonClassName}
-            />
-            {!isNewDocument && (
-              <TooltipButton
-                icon={<RefreshCw className="w-4 h-4" />}
-                tooltip={t('db.refreshDocument', 'Refresh document')}
-                aria-label={t('db.refreshDocument', 'Refresh document')}
-                onClick={handleRefresh}
-                disabled={isSaving || isLoadingDocument}
-                className={iconButtonClassName}
-              />
-            )}
-            <TooltipButton
-              icon={<X className="w-4 h-4" />}
-              tooltip={t('db.closeDocument', 'Close document')}
-              aria-label={t('db.closeDocument', 'Close document')}
-              onClick={onClose}
-              className={iconButtonClassName}
-            />
-          </div>
+            </>
+          )}
+          {hasChanges && (
+            <span className="px-1.5 py-0.5 bg-yellow-600/30 text-accent text-xs rounded">
+              Modified
+            </span>
+          )}
+          {readOnly && (
+            <span className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-xs text-amber-500">
+              <Lock className="h-3 w-3" />
+              {t('db.readOnlyBadge', 'Read-only')}
+            </span>
+          )}
         </div>
 
-        {/* Collection info */}
-        <div className="text-xs text-muted-foreground mt-1">{collection}</div>
-      </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <TooltipButton
+            icon={<FileJson className="w-4 h-4" />}
+            tooltip={t('db.formatJson', 'Format JSON')}
+            aria-label={t('db.formatJson', 'Format JSON')}
+            onClick={handleFormat}
+            disabled={documentUnavailable}
+            className={iconButtonClassName}
+          />
+          <TooltipButton
+            icon={
+              copied ? <Check className="w-4 h-4 text-success" /> : <Copy className="w-4 h-4" />
+            }
+            tooltip={
+              copied ? t('db.copiedJson', 'Copied JSON') : t('db.copyJson', 'Copy JSON')
+            }
+            aria-label={
+              copied ? t('db.copiedJson', 'Copied JSON') : t('db.copyJson', 'Copy JSON')
+            }
+            onClick={handleCopy}
+            disabled={documentUnavailable}
+            className={iconButtonClassName}
+          />
+          {!isNewDocument && (
+            <TooltipButton
+              icon={<RefreshCw className="w-4 h-4" />}
+              tooltip={t('db.refreshDocument', 'Refresh document')}
+              aria-label={t('db.refreshDocument', 'Refresh document')}
+              onClick={handleRefresh}
+              disabled={isSaving || isLoadingDocument}
+              className={iconButtonClassName}
+            />
+          )}
+          <TooltipButton
+            icon={<X className="w-4 h-4" />}
+            tooltip={t('db.closeDocument', 'Close document')}
+            aria-label={t('db.closeDocument', 'Close document')}
+            onClick={onClose}
+            className={iconButtonClassName}
+          />
+        </div>
+      </MongoPanelHeader>
 
       {/* Error display */}
       {error && (
@@ -393,7 +389,7 @@ export const MongoDBDocumentEditor: React.FC<MongoDBDocumentEditorProps> = ({
       </div>
 
       {/* Actions */}
-      <div className="flex-shrink-0 px-4 py-3 border-t border-border flex items-center justify-between bg-surface/50">
+      <div className="flex-shrink-0 px-4 py-2 border-t border-border flex items-center justify-between bg-surface/50">
         <div>
           {!isNewDocument && !readOnly && (
             <Button

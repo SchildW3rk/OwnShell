@@ -1,8 +1,20 @@
 import React from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { Button, Input, cn } from '@ownshell/ui';
-import { ChevronRight, FileJson, Filter, FolderOpen, Layers, Loader2, Play, Plus, RefreshCw } from 'lucide-react';
+import {
+  ChevronRight,
+  FileJson,
+  Filter,
+  FolderOpen,
+  Layers,
+  Loader2,
+  Play,
+  Plus,
+  RefreshCw,
+  Workflow,
+} from 'lucide-react';
 import type { MongoDocumentSnapshot } from '../../../../electron/db-explorer/adapters/mongodb-adapter-types';
+import { MongoPanelHeader } from './MongoPanelHeader';
 
 interface DocumentsPanelProps {
   selectedCollection: string | null;
@@ -16,6 +28,7 @@ interface DocumentsPanelProps {
   limit: number;
   onToggleFilter: () => void;
   onOpenAggregation: () => void;
+  onOpenBuilder: () => void;
   onFilterChange: (value: string) => void;
   onLoadDocuments: () => void;
   onNewDocument: () => void;
@@ -36,6 +49,7 @@ export const DocumentsPanel: React.FC<DocumentsPanelProps> = ({
   limit,
   onToggleFilter,
   onOpenAggregation,
+  onOpenBuilder,
   onFilterChange,
   onLoadDocuments,
   onNewDocument,
@@ -46,33 +60,47 @@ export const DocumentsPanel: React.FC<DocumentsPanelProps> = ({
   <div className="w-80 flex-shrink-0 border-r border-border flex flex-col">
     {selectedCollection ? (
       <>
-        <div className="px-3 py-2 border-b border-border bg-surface/50">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-medium text-foreground truncate">{selectedCollection}</span>
-            <div className="flex items-center gap-1">
-              <Button variant="ghost" size="sm" onClick={onToggleFilter} title="Filter">
-                <Filter className="w-4 h-4" />
-              </Button>
-              <AggregationButton onClick={onOpenAggregation} />
-              <Button variant="ghost" size="sm" onClick={onNewDocument} title="New document">
-                <Plus className="w-4 h-4" />
-              </Button>
+        <MongoPanelHeader
+          details={
+            <>
+              <span className="truncate">
+                <Trans i18nKey="db.mongoDocuments" count={documentCount} />
+                {skip > 0 && ` · ${skip + 1}–${Math.min(skip + limit, documentCount)}`}
+              </span>
               <Button
-                variant="ghost"
                 size="sm"
-                onClick={onLoadDocuments}
-                disabled={isLoadingDocs}
-                title="Refresh"
+                variant="ghost"
+                className="ml-auto h-4 shrink-0 gap-1 px-1 text-xs text-primary"
+                onClick={onOpenBuilder}
               >
-                <RefreshCw className={cn('w-4 h-4', isLoadingDocs && 'animate-spin')} />
+                <Workflow className="size-3.5" />
+                <Trans i18nKey="db.mongoBuilder.open" />
               </Button>
-            </div>
+            </>
+          }
+        >
+          <span className="text-sm font-medium text-foreground truncate" title={selectedCollection}>
+            {selectedCollection}
+          </span>
+          <div className="flex shrink-0 items-center gap-1">
+            <Button variant="ghost" size="sm" onClick={onToggleFilter} title="Filter">
+              <Filter className="w-4 h-4" />
+            </Button>
+            <AggregationButton onClick={onOpenAggregation} />
+            <Button variant="ghost" size="sm" onClick={onNewDocument} title="New document">
+              <Plus className="w-4 h-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={onLoadDocuments}
+              disabled={isLoadingDocs}
+              title="Refresh"
+            >
+              <RefreshCw className={cn('w-4 h-4', isLoadingDocs && 'animate-spin')} />
+            </Button>
           </div>
-          <div className="text-xs text-muted-foreground mt-1">
-            {documentCount.toLocaleString()} documents
-            {skip > 0 && ` (showing ${skip + 1}-${Math.min(skip + limit, documentCount)})`}
-          </div>
-        </div>
+        </MongoPanelHeader>
 
         {showFilter && (
           <div className="p-3 border-b border-border space-y-2">
@@ -112,7 +140,7 @@ export const DocumentsPanel: React.FC<DocumentsPanelProps> = ({
                     selectedDocument?._id === document._id && 'bg-secondary/70'
                   )}
                 >
-                  <div className="flex items-center gap-2">
+                  <div className="flex h-5 items-center gap-2">
                     <FileJson className="w-4 h-4 text-success flex-shrink-0" />
                     <span className="font-mono text-xs text-primary truncate">{document._id}</span>
                     <ChevronRight className="w-4 h-4 text-muted-foreground ml-auto flex-shrink-0" />
@@ -131,7 +159,7 @@ export const DocumentsPanel: React.FC<DocumentsPanelProps> = ({
         </div>
 
         {documentCount > limit && (
-          <div className="p-2 border-t border-border flex items-center justify-between">
+          <div className="shrink-0 p-2 border-t border-border flex items-center justify-between bg-surface/50">
             <Button variant="ghost" size="sm" onClick={onPreviousPage} disabled={skip === 0}>
               Previous
             </Button>

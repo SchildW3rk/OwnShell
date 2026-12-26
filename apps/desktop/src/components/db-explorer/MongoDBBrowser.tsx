@@ -12,6 +12,7 @@ import { AggregationPanel } from './mongodb-browser/AggregationPanel';
 import { CollectionsPanel } from './mongodb-browser/CollectionsPanel';
 import { DocumentEditorPanel } from './mongodb-browser/DocumentEditorPanel';
 import { DocumentsPanel } from './mongodb-browser/DocumentsPanel';
+import { MongoQueryBuilder, type BuilderDraft } from './mongodb-browser/MongoQueryBuilder';
 import type { CollectionInfo, MongoServerStats } from './mongodb-browser/types';
 import type { MongoDocumentSnapshot } from '../../../electron/db-explorer/adapters/mongodb-adapter-types';
 
@@ -63,6 +64,10 @@ export const MongoDBBrowser: React.FC<MongoDBBrowserProps> = ({
   const [showCreateCollectionDialog, setShowCreateCollectionDialog] = useState(false);
   const [isCreatingCollection, setIsCreatingCollection] = useState(false);
   const [showAggregation, setShowAggregation] = useState(false);
+  const [builderKey, setBuilderKey] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState(() => new Map<string, BuilderDraft>());
+  const draftKey = JSON.stringify([connectionId, selectedCollection]);
+  const showBuilder = selectedCollection !== null && builderKey === draftKey;
   const [pipelineText, setPipelineText] = useState('[\n  {"$match": {}}\n]');
 
   const loadCollections = useCallback(async () => {
@@ -152,7 +157,9 @@ export const MongoDBBrowser: React.FC<MongoDBBrowserProps> = ({
     if (selectedCollection) {
       loadDocuments();
     }
-    return () => { documentsRequest.current++; };
+    return () => {
+      documentsRequest.current++;
+    };
   }, [selectedCollection, loadDocuments]);
 
   useEffect(() => {
@@ -267,14 +274,12 @@ export const MongoDBBrowser: React.FC<MongoDBBrowserProps> = ({
     setIsCreatingCollection(true);
 
     try {
-      const result = await window.electronAPI.mongodb.createCollection(
-        connectionId,
-        name,
-        options
-      );
+      const result = await window.electronAPI.mongodb.createCollection(connectionId, name, options);
 
       if (!result.success) {
-        throw new Error(result.error || t('db.createCollectionFailed', 'Failed to create collection'));
+        throw new Error(
+          result.error || t('db.createCollectionFailed', 'Failed to create collection')
+        );
       }
 
       setShowCreateCollectionDialog(false);
@@ -309,8 +314,9 @@ export const MongoDBBrowser: React.FC<MongoDBBrowserProps> = ({
     setSelectedDocumentId(document._id);
   };
 
-  return (
-    <div className="flex h-full">
+  // Keep the document editor mounted so opening the builder preserves unsaved edits.
+  const browser = (
+    <div className={showBuilder ? 'hidden' : 'flex h-full'}>
       <CollectionsPanel
         collections={collections}
         selectedCollection={selectedCollection}
@@ -348,6 +354,7 @@ export const MongoDBBrowser: React.FC<MongoDBBrowserProps> = ({
             limit={PAGE_SIZE}
             onToggleFilter={() => setShowFilter((current) => !current)}
             onOpenAggregation={() => setShowAggregation(true)}
+            onOpenBuilder={() => setBuilderKey(draftKey)}
             onFilterChange={(value) => {
               documentsRequest.current++;
               setFilterJson(value);
@@ -405,6 +412,27 @@ export const MongoDBBrowser: React.FC<MongoDBBrowserProps> = ({
         isLoading={isCreatingCollection}
       />
     </div>
+  );
+
+  return (
+    <>
+      {showBuilder && (
+        <MongoQueryBuilder
+          key={draftKey}
+          connectionId={connectionId}
+          collection={selectedCollection}
+          collections={collections}
+          documents={documents}
+          filterJson={filterJson}
+          draft={drafts.get(draftKey)}
+          onClose={(draft) => {
+            setDrafts(new Map(drafts).set(draftKey, draft));
+            setBuilderKey(null);
+          }}
+        />
+      )}
+      {browser}
+    </>
   );
 };
 

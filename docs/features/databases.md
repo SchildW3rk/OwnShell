@@ -84,6 +84,38 @@ Browse keys with a pattern (`SCAN`) and filter by type (string, hash, list, set,
 
 ## MongoDB
 
+### Query Builder
+
+Select a collection in the MongoDB explorer and click **Query Builder** next to the document count. Edit a field on the left to highlight the corresponding `mongosh` code on the right. The explanation below the code follows the selected step. Only **Run** or **⌘↩** sends the query to MongoDB. The builder is read-only and displays up to 500 results.
+
+**Example using the `drinks` collection**
+
+Which three drinks with at least four stars cost the least?
+
+1. Under **Filter**, click **Condition**. Enter `rating`, select `≥ $gte` and set the value to `4`. This includes drinks rated exactly four stars.
+2. Under **Sort**, replace `_id` with `price` and choose **Ascending**.
+3. Set **Limit** to `3` and click **Run**. Try changing the rating to `5` and watch the first line of code change.
+
+![Filter, sort and limit with live code and the three lowest-priced drinks](/screenshots/mongo-query-en.png)
+
+**Join collections**
+
+What is the average price in each active category? Keep the `rating ≥ 4` filter. Disable the previous sort and limit so all matching drinks count.
+
+1. Choose **Add stage → Join** (`$lookup`). Match `categoryId` to `_id` in the `categories` collection. Set **Embed as** to `categories`.
+2. Inside the target collection, add a filter for `active = true`. Use **Unwind array** (`$unwind`) on `categories` to get one document per match. Leave empty arrays out.
+3. Choose **Group** (`$group`) and group by `categories.name`. Keep the count and add a **Metric** called `average` using `$avg` on `price`. Sort by `average` and run the query.
+
+![Nested filter in the joined collection and average prices by category](/screenshots/mongo-lookup-en.png)
+
+The preview switches from `find()` to `aggregate()` for these stages. You can also nest filter groups, append documents from another collection with **Union** (`$unionWith`) or enter a custom stage as JSON.
+
+**Save and edit queries**
+
+Click **Save** or press **⌘S** and give your query a name. Use **Open** on the same connection, database and collection to edit it later. Keep the name to update the original or enter a new name to save a copy. OwnShell encrypts drafts locally and includes them in your [backup](/advanced/backup-restore).
+
+### Documents and JSON queries
+
 Browse collections (create and drop), filter documents with a JSON query, page through results, and insert, edit or delete documents in a JSON editor.
 
 Run **aggregation pipelines** on a collection: a JSON array of stages. Extended JSON such as `{"$oid": "…"}` or `{"$date": "…"}` is supported. Up to 500 results are shown. On read-only connections, pipelines with `$out` or `$merge` are blocked.
