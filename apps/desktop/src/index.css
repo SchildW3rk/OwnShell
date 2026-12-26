@@ -8,6 +8,7 @@
 
 /* Shared Theme (colors + Tailwind mapping) */
 @import '@ownshell/theme';
+@import './screens/main-screen/shell.css';
 
 /* Scan these paths for Tailwind classes */
 @source "../../../packages/ui/src/**/*.{js,ts,jsx,tsx}";

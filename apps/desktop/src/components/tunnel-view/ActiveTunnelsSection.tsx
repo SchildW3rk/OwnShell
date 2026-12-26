@@ -6,7 +6,6 @@ import {
   ArrowDownToLine,
   ArrowRight,
   ArrowUpFromLine,
-  Cable,
   Square,
   Users,
 } from 'lucide-react';
@@ -28,11 +27,7 @@ export const ActiveTunnelsSection: React.FC<ActiveTunnelsSectionProps> = ({
       <SectionHeader>{t('tunnels.active')}</SectionHeader>
 
       {activeTunnels.length === 0 ? (
-        <div className="text-center py-8 text-muted-foreground">
-          <Cable className="w-8 h-8 mx-auto mb-2 opacity-50" />
-          <p className="text-sm">{t('tunnels.noActive')}</p>
-          <p className="text-xs mt-1">{t('tunnels.noActiveHint')}</p>
-        </div>
+        <p className="py-1 text-sm text-muted-foreground">{t('tunnels.noActive')}</p>
       ) : (
         <div className="space-y-2">
           {activeTunnels.map((tunnel) => (

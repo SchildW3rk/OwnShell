@@ -6,7 +6,7 @@
 
 import React from 'react';
 import { Cloud, Database, RefreshCw, ArrowLeft, ChevronRight } from 'lucide-react';
-import { Button, LoadingState, SectionHeader } from '@ownshell/ui';
+import { Button, LoadingState } from '@ownshell/ui';
 import { S3Bucket } from '@ownshell/core';
 import { UseQueryResult } from '@tanstack/react-query';
 import { formatDate } from './s3-utils';
@@ -33,13 +33,7 @@ export const S3BucketList: React.FC<S3BucketListProps> = ({
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 bg-surface border-b border-border">
         <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={onBack}
-            className="no-drag"
-          >
+          <Button type="button" variant="ghost" size="sm" onClick={onBack} className="no-drag">
             <ArrowLeft className="w-4 h-4" />
           </Button>
           <Cloud className="w-5 h-5 text-primary" />
@@ -60,8 +54,11 @@ export const S3BucketList: React.FC<S3BucketListProps> = ({
       </div>
 
       {/* Bucket List */}
-      <div className="flex-1 overflow-auto p-4">
-        <SectionHeader>{t('s3.buckets')}</SectionHeader>
+      <div className="flex-1 overflow-auto">
+        <div className="flex items-center justify-between px-4 pr-11 h-8 border-b border-border bg-surface text-xs font-medium text-muted-foreground">
+          <span>{t('s3.buckets')}</span>
+          <span>{t('s3.created')}</span>
+        </div>
 
         {isLoading ? (
           <LoadingState className="py-12 h-auto" />
@@ -71,23 +68,23 @@ export const S3BucketList: React.FC<S3BucketListProps> = ({
             <p className="text-sm">{t('s3.noBuckets')}</p>
           </div>
         ) : (
-          <div className="space-y-2">
+          <div className="divide-y divide-border/60">
             {bucketsQuery.data.map((bucket) => (
               <button
                 key={bucket.name}
                 type="button"
                 onClick={() => onSelectBucket(bucket.name)}
-                className="w-full flex items-center gap-3 p-3 bg-surface hover:bg-secondary border border-border rounded-lg transition-colors text-left"
+                className="w-full flex items-center gap-2 h-8 px-4 hover:bg-secondary transition-colors text-left"
               >
-                <Database className="w-5 h-5 text-primary" />
+                <Database className="w-4 h-4 text-primary" />
                 <div className="flex-1 min-w-0">
                   <p className="text-sm text-foreground font-medium truncate">{bucket.name}</p>
-                  {bucket.creationDate && (
-                    <p className="text-xs text-muted-foreground/60">
-                      {t('s3.createdAt', { date: formatDate(bucket.creationDate) })}
-                    </p>
-                  )}
                 </div>
+                {bucket.creationDate && (
+                  <p className="text-xs text-muted-foreground tabular-nums">
+                    {formatDate(bucket.creationDate)}
+                  </p>
+                )}
                 <ChevronRight className="w-4 h-4 text-muted-foreground/60" />
               </button>
             ))}

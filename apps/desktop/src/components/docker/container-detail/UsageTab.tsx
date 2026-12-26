@@ -42,7 +42,7 @@ export const UsageTab: React.FC<UsageTabProps> = ({
   }
 
   return (
-    <div className="p-4 overflow-auto h-full">
+    <div className="@container p-3 overflow-auto h-full">
       <ContainerStatsCharts stats={stats} statsHistory={statsHistory} />
     </div>
   );

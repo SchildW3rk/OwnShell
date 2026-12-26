@@ -48,6 +48,11 @@ import { decodePayload, encodePayload, type NoteCrypto } from '../ipc/operationa
 import { caCertificateFingerprint } from '../db-explorer/connection/tls-options';
 import { splitUriCredentials } from '../db-explorer/connection/uri-credentials';
 import { dbConnectionManager } from '../db-explorer/connection-manager';
+import {
+  MONGO_QUERY_PREFIX,
+  mongoQueryEntrySchema,
+  savedMongoDraftSchema,
+} from '../db-explorer/saved-mongo-queries';
 import { endAllProfileSessions } from '../ipc/database-explorer/connections';
 import { prepareHostDeletion } from '../db/host-deletion';
 import { logger } from '../logger';
@@ -70,6 +75,40 @@ const noteCrypto: NoteCrypto = {
 };
 
 type SecretCodec = (value: string) => string;
+
+/** Read the indexes and drafts in one SQLite snapshot. An incomplete pair must fail the export. */
+async function loadMongoQueries(db: Kysely<Database>, decrypt: SecretCodec) {
+  const rows = await db
+    .selectFrom('app_settings')
+    .select(['key', 'value'])
+    .where('key', 'like', MONGO_QUERY_PREFIX + '%')
+    .orderBy('key')
+    .execute();
+  const values = new Map(rows.map(({ key, value }) => [key, value]));
+  const groups: NonNullable<VaultData['mongoQueries']> = [];
+  try {
+    for (const { key, value } of rows) {
+      const scope = key.slice(MONGO_QUERY_PREFIX.length);
+      if (scope.includes('.')) continue;
+      const entries = mongoQueryEntrySchema.array().parse(JSON.parse(decrypt(value)));
+      const queries = entries.map((entry) => {
+        const draftKey = key + '.' + entry.id;
+        const ciphertext = values.get(draftKey);
+        if (!ciphertext) throw new Error('Missing MongoDB query draft');
+        values.delete(draftKey);
+        const draft = savedMongoDraftSchema.parse(JSON.parse(decrypt(ciphertext)));
+        return { ...entry, draft };
+      });
+      groups.push({ scope, queries });
+      values.delete(key);
+    }
+    if (values.size) throw new Error('Missing MongoDB query index');
+    return groups;
+  } catch {
+    // JSON parse errors may contain parts of a private filter.
+    throw new Error('Could not read saved MongoDB queries for backup');
+  }
+}
 
 /** Environment variables are stored as JSON with each value encrypted. */
 export function decryptEnvironmentVariables(
@@ -416,7 +455,7 @@ export class BackupManager {
    * Restore vault data to database
    *
    * CRITICAL: Runs in atomic transaction with rollback on error
-   * Does NOT touch app_settings table (preserves master password)
+   * Restores only global API variables and saved MongoDB queries from app_settings.
    *
    * @param vaultData - Decrypted vault data
    * @throws Error if app is locked or restore fails (with rollback)
@@ -463,7 +502,7 @@ export class BackupManager {
         for (const row of rows) teamOwners.push({ table, id: row.id, team: row.team_vault_id! });
       }
 
-      // Clear all data tables (NOT app_settings!)
+      // Clear the data tables. Never clear app_settings wholesale.
       logger.info('Clearing existing data');
       await trx.deleteFrom('host_tunnels').execute();
       // Hosts are upserted, not deleted and re-inserted: deleting a host fires its ON DELETE
@@ -641,6 +680,25 @@ export class BackupManager {
         }
       }
 
+      // Older backups have no query section and leave the current library untouched.
+      if (vaultData.mongoQueries) {
+        await trx.deleteFrom('app_settings').where('key', 'like', MONGO_QUERY_PREFIX + '%').execute();
+        for (const { scope, queries } of vaultData.mongoQueries) {
+          const key = MONGO_QUERY_PREFIX + scope;
+          const index = queries.map(({ draft, ...entry }) => ({ ...entry, stepCount: draft.stages.length }));
+          await trx
+            .insertInto('app_settings')
+            .values({ key, value: encrypt(JSON.stringify(index)), updated_at: index[0].updatedAt })
+            .execute();
+          for (const { id, draft, updatedAt } of queries) {
+            await trx
+              .insertInto('app_settings')
+              .values({ key: key + '.' + id, value: encrypt(JSON.stringify(draft)), updated_at: updatedAt })
+              .execute();
+          }
+        }
+      }
+
       if (projects) {
         await trx.deleteFrom('projects').execute();
         for (const project of projects) {
@@ -669,7 +727,6 @@ export class BackupManager {
           .execute();
       }
       if (apiGlobalVariables) {
-        // The one app_settings row a backup carries; master password settings stay untouched.
         const value = encryptVariables(apiGlobalVariables, encrypt, uuidv4);
         await trx
           .insertInto('app_settings')
@@ -834,6 +891,7 @@ export class BackupManager {
       vaultCredentials,
       vaultEnvironments,
       dbConnections,
+      mongoQueries: await loadMongoQueries(this.db, decrypt),
       projects: await this.db.selectFrom('projects').selectAll().execute(),
       // Auth secrets are decrypted into the (encrypted) backup; cached OAuth tokens
       // and the cookie jar are deliberately not backed up.

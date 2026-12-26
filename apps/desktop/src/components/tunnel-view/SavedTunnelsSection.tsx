@@ -37,7 +37,7 @@ export const SavedTunnelsSection: React.FC<SavedTunnelsSectionProps> = ({
       </SectionHeader>
 
       {savedTunnels.length === 0 ? (
-        <div className="text-center py-6 text-muted-foreground">
+        <div className="py-1 text-muted-foreground">
           <p className="text-sm">{t('tunnels.noSaved')}</p>
           <p className="text-xs mt-1">{t('tunnels.noSavedHint')}</p>
         </div>

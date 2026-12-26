@@ -20,7 +20,7 @@ import {
   MongoIndexInfo,
 } from './base-adapter';
 import { destinationKind, endpointHostname } from '../../s3/endpoint';
-import { applyUriCredentials } from '../connection/uri-credentials';
+import { applyUriCredentials, assertMongoDirectConnection } from '../connection/uri-credentials';
 
 export function mongoAuthority(host: string, port: number): string {
   return `${isIP(host) === 6 ? `[${host}]` : host}:${port}`;
@@ -48,6 +48,7 @@ export function isBlockedMongoHost(target: string): boolean {
 }
 
 export function assertSafeMongoOptions(uri: ConnectionString): void {
+  assertMongoDirectConnection(uri);
   for (const [name, value] of uri.searchParams) {
     if (/^proxy/i.test(name)) throw new Error('MongoDB proxy options are unsupported');
     // External credential providers can also open sockets outside the driver's lookup hook.

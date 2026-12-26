@@ -43,14 +43,14 @@ docker compose exec wireguard /app/show-peer phone
 
 ## Set up the team
 
-1. In OwnShell, open **Vault → Team server**. Servers in your network appear under **Team servers in your network**. Behind a VPN, enter the address under **Connect by address or invite link**.
+1. In OwnShell, open **Security → Team server**. Servers in your network appear under **Team servers in your network**. Behind a VPN, enter the address under **Connect by address or invite link**.
 2. Click **Set up**, enter a team name and the setup code from the log.
 3. You are now an **admin**. Click **Choose shared items** and tick the hosts, keys, snippets and logins to share.
 4. Create a **recovery code** right away (see [below](#if-the-admin-mac-is-lost)). OwnShell reminds you until you do.
 
 ## Add a Mac
 
-1. On the new Mac, open **Vault → Team server** and click **Join** next to the team, or connect with the invite link from **Members**.
+1. On the new Mac, open **Security → Team server** and click **Join** next to the team, or connect with the invite link from **Members**.
 2. The new Mac shows an **approval code**, for example `C629-8G53`.
 3. On an admin's Mac, open **Members**. The new device waits under **Waiting for approval** with its code. Compare the code (in person, by phone or chat), choose the permission and click **Approve**.
 
@@ -103,7 +103,7 @@ In **Members**, click **Remove**. The device loses access, the team gets a new k
 Mac broken or stolen? With the **recovery code** a new Mac takes over the team:
 
 1. On an admin's Mac, open **Members** and click **Create recovery code**. Store the code (8 groups like `AH3N-5ETP-…`) in your password manager or print it and keep it somewhere safe. It is shown only once; OwnShell does not keep it. **Create new code** replaces it, and the old one stops working.
-2. When every admin Mac is lost: on a new Mac, open **Vault → Team server**, click **Join** next to the team, then **I have a recovery code**. Enter the code and click **Restore**. The new Mac becomes admin and receives all shared items.
+2. When every admin Mac is lost: on a new Mac, open **Security → Team server**, click **Join** next to the team, then **I have a recovery code**. Enter the code and click **Restore**. The new Mac becomes admin and receives all shared items.
 3. Open **Members** and **remove** the lost Mac. The team gets a new key, so the lost Mac can no longer read new changes.
 
 Whoever has the recovery code can manage the team. Treat it like the master password of a server. A second admin Mac is a backup too.

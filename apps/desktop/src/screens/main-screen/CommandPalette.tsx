@@ -23,6 +23,7 @@ import {
 } from '../../lib/command-palette';
 
 export interface PaletteEntry extends PaletteItem {
+  actionLabel?: string;
   run: () => void;
 }
 
@@ -60,7 +61,11 @@ interface CommandPaletteProps {
   onClose: () => void;
 }
 
-export const CommandPalette: React.FC<CommandPaletteProps> = ({ entries, entryForQuery, onClose }) => {
+export const CommandPalette: React.FC<CommandPaletteProps> = ({
+  entries,
+  entryForQuery,
+  onClose,
+}) => {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -68,8 +73,17 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ entries, entryFo
   const returnFocusRef = useRef<Element | null>(document.activeElement);
 
   const results = useMemo(() => {
+    const labels: Partial<Record<PaletteKind, string>> = {
+      ssh: t('commandPalette.openTerminal'),
+      sftp: t('commandPalette.openFiles'),
+      note: t('commandPalette.openNote'),
+    };
     const ranked = rankPaletteItems(
-      entries.map((entry) => ({ ...entry, keywords: t(`commandPalette.kinds.${entry.kind}`) })),
+      entries.map((entry) => ({
+        ...entry,
+        actionLabel: labels[entry.kind],
+        keywords: [t(`commandPalette.kinds.${entry.kind}`), labels[entry.kind]].join(' '),
+      })),
       query
     );
     const extra = entryForQuery?.(query);
@@ -141,9 +155,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ entries, entryFo
         role="dialog"
         aria-modal="true"
         aria-label={t('commandPalette.title')}
-        className="relative flex max-h-[60vh] w-full max-w-xl flex-col overflow-hidden rounded-lg border border-border bg-card shadow-2xl"
+        className="shell-dialog relative flex max-h-[60vh] w-full max-w-xl flex-col overflow-hidden rounded-lg border border-border bg-card shadow-2xl"
       >
-        <div className="flex items-center gap-2 border-b border-border px-3">
+        <div className="flex items-center gap-2 border-b border-border px-3 focus-within:border-primary">
           <Search className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
           <input
             autoFocus
@@ -154,7 +168,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ entries, entryFo
             role="combobox"
             aria-expanded="true"
             aria-controls="command-palette-list"
-            aria-activedescendant={active ? `command-palette-${active.kind}-${active.id}` : undefined}
+            aria-activedescendant={
+              active ? `command-palette-${active.kind}-${active.id}` : undefined
+            }
             spellCheck={false}
             className="h-11 w-full bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
           />
@@ -185,7 +201,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ entries, entryFo
                   )}
                 >
                   <Icon className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
-                  <span className="min-w-0 flex-1 truncate">
+                  {entry.actionLabel && (
+                    <span className="w-28 shrink-0 text-xs font-medium text-primary">
+                      {entry.actionLabel}
+                    </span>
+                  )}
+                  <span className="min-w-0 flex-1 truncate" title={entry.title}>
                     {entry.title}
                     {entry.detail && (
                       <span className="ml-2 text-xs text-muted-foreground">{entry.detail}</span>

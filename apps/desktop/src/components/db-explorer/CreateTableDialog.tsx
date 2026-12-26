@@ -25,6 +25,7 @@ interface TableColumn {
 }
 
 interface CreateTableDialogProps {
+  targetLabel?: string;
   isOpen: boolean;
   onClose: () => void;
   onConfirm: (name: string, columns: Omit<TableColumn, 'id'>[]) => void;
@@ -74,6 +75,7 @@ const COLUMN_TYPES: Record<CreateTableDialogProps['dbType'], string[]> = {
 };
 
 export const CreateTableDialog: React.FC<CreateTableDialogProps> = ({
+  targetLabel,
   isOpen,
   onClose,
   onConfirm,
@@ -107,9 +109,7 @@ export const CreateTableDialog: React.FC<CreateTableDialogProps> = ({
     }
 
     if (!isValidTableName(trimmedName)) {
-      toast.error(
-        t('db.invalidTableName')
-      );
+      toast.error(t('db.invalidTableName'));
       return;
     }
 
@@ -213,6 +213,9 @@ export const CreateTableDialog: React.FC<CreateTableDialogProps> = ({
       size="xl"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
+        {targetLabel && (
+          <p className="break-all font-mono text-xs text-muted-foreground">{targetLabel}</p>
+        )}
         {/* Table Name */}
         <div>
           <label htmlFor="table-name" className="block text-sm font-medium text-foreground mb-1">

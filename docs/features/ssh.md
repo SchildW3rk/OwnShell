@@ -22,7 +22,7 @@ Click the bookmark icon next to a filter to save it as a **view**. Views appear 
 
 ### Import from ~/.ssh/config
 
-Click **Import from ~/.ssh/config** in the Servers header (or search for it with ⌘K). OwnShell lists the concrete hosts from your SSH config with user, address, port and jump host. Hosts you already have are not selected.
+Choose **Tools → Import from ~/.ssh/config** in the Servers header (or search for it with ⌘K). OwnShell lists the concrete hosts from your SSH config with user, address, port and jump host. Hosts you already have are not selected.
 
 - `HostName`, `User`, `Port`, `IdentityFile` and `ProxyJump` are read; `%h`, `%n`, `%r`, `%d` and `~` are expanded. Wildcard entries (`Host *`) only supply defaults. `Include` and `Match` are skipped, and you are told so.
 - For each key file you choose: copy it into the encrypted vault (with its passphrase if it has one), use a key already in the vault, or no key. Hosts without a key use password authentication; enter the password when you connect.
@@ -34,7 +34,7 @@ OwnShell only reads `~/.ssh/config` and the key files it names. Nothing is writt
 
 ## SSH keys
 
-Keys are managed in **Vault → SSH Keys**.
+Keys are managed in **Security → SSH Keys**.
 
 - **Import Private Key** reads an OpenSSH or PEM private key file (OwnShell does not generate keys).
 - Enter the passphrase if the key has one. Key and passphrase are stored encrypted.
@@ -82,7 +82,7 @@ If a terminal loses its connection, it shows **Press Enter to reconnect**. Press
 
 ## Run a command on several hosts
 
-Click the terminal icon in the Servers header, **Run command on several hosts** (also in ⌘K), to run one command on up to 50 SSH hosts at once.
+Choose **Tools → Run command on several hosts** in the Servers header (also in ⌘K), to run one command on up to 50 SSH hosts at once.
 
 1. Select hosts. The filter and your saved views work here too; **Select shown** selects everything the filter shows.
 2. Enter the command and press **Run on N hosts** or ⌘Enter. OwnShell asks once more before anything runs.

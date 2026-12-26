@@ -35,7 +35,7 @@ export interface TransferItem {
  */
 export interface TransferHistoryItem {
   id: string;
-  host_id: string;
+  host_id: string | null;
   host_label: string;
   type: 'upload' | 'download';
   status: 'completed' | 'failed' | 'cancelled';
@@ -103,8 +103,9 @@ export function useTransferQueue() {
 /**
  * Hook to fetch transfer history
  */
-export function useTransferHistory(limit = 100) {
+export function useTransferHistory(limit = 100, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: queryKeys.transferQueue.history.byLimit(limit),
     queryFn: async () => {
       const result = await window.electronAPI.sftpTransfer.getHistory(limit);
@@ -148,6 +149,11 @@ export function useTransferMutations() {
     queryClient.invalidateQueries({ queryKey: queryKeys.transferQueue.stats() });
     queryClient.invalidateQueries({ queryKey: queryKeys.transferQueue.history.all() });
   };
+
+  const retryTransfer = useMutation({
+    mutationFn: window.electronAPI.sftpTransfer.retry,
+    onSuccess: invalidateQueries,
+  });
 
   const pauseTransfer = useMutation({
     mutationFn: async (transferId: string) => {
@@ -209,6 +215,7 @@ export function useTransferMutations() {
   });
 
   return {
+    retryTransfer,
     pauseTransfer,
     resumeTransfer,
     cancelTransfer,
@@ -238,9 +245,11 @@ export function useTransferEvents(
     const unsubProgress = window.electronAPI.sftpTransfer.onProgress((event) => {
       onProgress?.(event);
 
-      // If transfer completed or failed, invalidate queries
-      if (event.status === 'completed' || event.status === 'failed') {
-        queryClient.invalidateQueries({ queryKey: queryKeys.transferQueue.queue() });
+      if (
+        event.status === 'completed' ||
+        event.status === 'failed' ||
+        event.status === 'cancelled'
+      ) {
         queryClient.invalidateQueries({ queryKey: queryKeys.transferQueue.history.all() });
       }
     });
@@ -248,6 +257,7 @@ export function useTransferEvents(
     // Subscribe to queue changed events
     const unsubQueue = window.electronAPI.sftpTransfer.onQueueChanged((event) => {
       onQueueChanged?.(event);
+      queryClient.invalidateQueries({ queryKey: queryKeys.transferQueue.queue() });
       queryClient.invalidateQueries({ queryKey: queryKeys.transferQueue.stats() });
     });
 

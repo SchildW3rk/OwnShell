@@ -380,9 +380,10 @@ async function listInteractions(context) {
   await scroller.evaluate(element => element.scrollTo({ top: 0, behavior: 'instant' }));
   const last = `file-${String(profile.entries - 1).padStart(6, '0')}.txt`;
   const filtered = `file-${String(Math.floor(profile.entries / 2)).padStart(6, '0')}.txt`;
-  await view.getByRole('button', { name: 'Name', exact: true }).click();
+  const sshRemote = view.locator('table').last();
+  await sshRemote.getByRole('button', { name: 'Name', exact: true }).click();
   await view.getByText(last, { exact: true }).waitFor({ state: 'visible' });
-  await view.getByRole('button', { name: 'Search', exact: true }).click();
+  await sshRemote.getByRole('button', { name: 'Search', exact: true }).click();
   const search = view.getByRole('searchbox', { name: 'Search', exact: true });
   await search.fill(filtered);
   await view.getByText(filtered, { exact: true }).waitFor({ state: 'visible' });
@@ -400,14 +401,14 @@ async function listInteractions(context) {
   await dialogInput.fill(filtered); await page.keyboard.press('Enter');
   await until(() => context.ssh.events.some(event => event.type === 'rename' && event.oldPath === '/listing/' + renamed && event.newPath === '/listing/' + filtered), 'offscreen entry restored through actual protocol rename');
   await search.fill('');
-  await view.getByRole('button', { name: 'Name', exact: true }).click();
+  await sshRemote.getByRole('button', { name: 'Name', exact: true }).click();
   await view.getByText('file-000000.txt', { exact: true }).waitFor({ state: 'visible' });
   await page.getByRole('button', { name: 'File Transfer', exact: true }).click();
   const sftpView = standalonePane(page);
   const rootRemote = sftpView.locator('table:visible').last();
   const originalFirst = await rootRemote.getByText('editor.txt', { exact: true }).boundingBox();
   const originalSecond = await rootRemote.getByText('listing', { exact: true }).boundingBox();
-  assert.ok(originalFirst && originalSecond && originalFirst.y < originalSecond.y, 'standalone default retains real server entry order until a sort is requested');
+  assert.ok(originalFirst && originalSecond && originalSecond.y < originalFirst.y, 'standalone lists directories first, like SSH Files');
   const sizeOrders = [
     ['listing', 'editor.txt', 'transfer-a.bin', 'transfer-b.bin'],
     ['listing', 'transfer-b.bin', 'transfer-a.bin', 'editor.txt'],

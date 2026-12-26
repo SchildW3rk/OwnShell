@@ -71,7 +71,9 @@ export const CreateNetworkModal: React.FC<CreateNetworkModalProps> = ({
 
       {/* Modal */}
       <div
-        className="relative bg-background border border-border rounded-lg shadow-2xl w-full max-w-md mx-4"
+        role="dialog"
+        aria-modal="true"
+        className="shell-dialog relative bg-background border border-border rounded-lg shadow-2xl w-full max-w-md mx-4"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

@@ -11,6 +11,7 @@ import { Modal, Button, Input } from '@ownshell/ui';
 import { Trash2, Loader2, AlertTriangle } from 'lucide-react';
 
 interface DeleteConfirmDialogProps {
+  targetLabel?: string;
   isOpen: boolean;
   onClose: () => void;
   onConfirm: () => void;
@@ -24,6 +25,7 @@ interface DeleteConfirmDialogProps {
 }
 
 export const DeleteConfirmDialog: React.FC<DeleteConfirmDialogProps> = ({
+  targetLabel,
   isOpen,
   onClose,
   onConfirm,
@@ -81,6 +83,9 @@ export const DeleteConfirmDialog: React.FC<DeleteConfirmDialogProps> = ({
       title={t('db.dropItem', 'Drop {{itemType}}', { itemType })}
     >
       <form onSubmit={handleSubmit} className="space-y-4">
+        {targetLabel && (
+          <p className="break-all font-mono text-xs text-muted-foreground">{targetLabel}</p>
+        )}
         {/* Warning Banner */}
         <div className="flex items-start gap-3 p-4 bg-destructive/10 border border-destructive/30 rounded">
           <AlertTriangle className="w-5 h-5 text-destructive flex-shrink-0 mt-0.5" />

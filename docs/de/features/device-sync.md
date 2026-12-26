@@ -13,13 +13,13 @@ Der Geräte-Sync ist für **deine eigenen Macs** gedacht: Wer den Ordner und das
 
 ## Sync-Ordner einrichten
 
-1. Öffne auf deinem ersten Mac **Vault → Geräte-Sync** und klicke auf **Sync-Ordner einrichten**.
+1. Öffne auf deinem ersten Mac **Sicherheit → Geräte-Sync** und klicke auf **Sync-Ordner einrichten**.
 2. Gib einen Namen ein, wähle einen leeren Ordner, den dein Sync-Werkzeug auf deine anderen Macs kopiert, und lege ein Sync-Passwort fest (mindestens 8 Zeichen).
 3. Klicke auf **Abgeglichene Einträge wählen** und hake die Hosts, Schlüssel, Snippets und Zugangsdaten an.
 
 ## Weiteren Mac verbinden
 
-Warte, bis dein Sync-Werkzeug den Ordner kopiert hat, öffne dann **Vault → Geräte-Sync → Sync-Ordner verbinden**, wähle den Ordner und gib das Sync-Passwort ein. Die abgeglichenen Einträge erscheinen in Seitenleiste und Vault neben deinen persönlichen.
+Warte, bis dein Sync-Werkzeug den Ordner kopiert hat, öffne dann **Sicherheit → Geräte-Sync → Sync-Ordner verbinden**, wähle den Ordner und gib das Sync-Passwort ein. Die abgeglichenen Einträge erscheinen in Seitenleiste und Vault neben deinen persönlichen.
 
 ## So funktioniert der Abgleich
 

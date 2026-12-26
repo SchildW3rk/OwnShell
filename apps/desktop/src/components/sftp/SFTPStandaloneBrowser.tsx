@@ -19,8 +19,8 @@ import {
   useTransferEvents,
   type TransferProgressEvent,
 } from '../../hooks/sftp';
-import { ChevronRight, ChevronLeft, Loader2, Trash2 } from 'lucide-react';
-import { Button } from '@ownshell/ui';
+import { TransferSelectionBar } from './pane/TransferSelectionBar';
+import type { FileSelection } from './pane/types';
 import { queryKeys } from '../../lib/queryClient';
 import { LocalPane } from './standalone/LocalPane';
 import { RemotePane } from './standalone/RemotePane';
@@ -45,9 +45,7 @@ export const SFTPStandaloneBrowser: React.FC<SFTPStandaloneBrowserProps> = ({
   const connectMutation = useSFTPConnect();
   const disconnectMutation = useSFTPDisconnect();
   const addTransfer = useAddTransfer();
-  const [bulkDeleteConfirm, setBulkDeleteConfirm] = useState(false);
-  const [isDeleting, setIsDeleting] = useState(false);
-
+  const [localRefreshKey, setLocalRefreshKey] = useState(0);
   const [connectionId, setConnectionId] = useState<string | null>(null);
   const [isConnecting, setIsConnecting] = useState(true);
   const [connectionError, setConnectionError] = useState<string | null>(null);
@@ -56,16 +54,20 @@ export const SFTPStandaloneBrowser: React.FC<SFTPStandaloneBrowserProps> = ({
   const connectionIdRef = useRef<string | null>(null);
 
   // Multi-select state (v1.16.0)
-  const [selectedLocalFiles, setSelectedLocalFiles] = useState<Set<string>>(new Set());
-  const [selectedRemoteFiles, setSelectedRemoteFiles] = useState<Set<string>>(new Set());
+  const [selectedLocalFiles, setSelectedLocalFiles] = useState<FileSelection>(new Map());
+  const [selectedRemoteFiles, setSelectedRemoteFiles] = useState<FileSelection>(new Map());
 
   useTransferEvents(
     useCallback(
       (event: TransferProgressEvent) => {
-        if (event.status !== 'completed' || event.type !== 'upload' || event.hostId !== host.id) {
+        if (event.status !== 'completed' || event.hostId !== host.id) {
           return;
         }
 
+        if (event.type === 'download') {
+          setLocalRefreshKey((key) => key + 1);
+          return;
+        }
         const activeConnectionId = connectionIdRef.current;
         if (!activeConnectionId) return;
 
@@ -190,208 +192,58 @@ export const SFTPStandaloneBrowser: React.FC<SFTPStandaloneBrowserProps> = ({
 
   return (
     <div className="flex flex-col h-full bg-background">
-      {/* Bulk Transfer Toolbar (v1.16.0) */}
-      {(selectedLocalFiles.size > 0 || selectedRemoteFiles.size > 0) && (
-        <div className="flex min-w-0 shrink-0 items-center justify-between gap-4 overflow-x-auto whitespace-nowrap px-4 py-2 bg-primary border-b border-primary">
-          <div className="flex shrink-0 items-center gap-4 text-sm text-white">
-            {selectedLocalFiles.size > 0 && (
-              <span>
-                {t('files.localSelected', { count: selectedLocalFiles.size })}
-              </span>
-            )}
-            {selectedRemoteFiles.size > 0 && (
-              <span>
-                {t('files.remoteSelected', { count: selectedRemoteFiles.size })}
-              </span>
-            )}
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            {selectedLocalFiles.size > 0 && connectionId && (
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => {
-                  const items = [...selectedLocalFiles].map((localFilePath) => ({
-                    hostId: host.id,
-                    type: 'upload' as const,
-                    localPath: localFilePath,
-                    remotePath: `${remotePath.replace(/\/$/, '')}/${localFilePath.split('/').pop()}`,
-                  }));
-                  addTransfer.addBulk.mutate(items, {
-                    onSuccess: () => {
-                      toast.success(t('transfers.bulkQueued', { count: items.length }));
-                      setSelectedLocalFiles(new Set());
-                      onOpenTransferPanel?.();
-                    },
-                    onError: (error) => toast.error(`${t('transfers.queueFailed')}: ${error.message}`),
-                  });
-                }}
-                className="no-drag"
-              >
-                <ChevronRight className="w-4 h-4 mr-1" />
-                {t('files.uploadSelected', 'Upload')} ({selectedLocalFiles.size})
-              </Button>
-            )}
-            {selectedRemoteFiles.size > 0 && connectionId && (
-              <>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => {
-                    const items = [...selectedRemoteFiles].map((remoteFilePath) => ({
-                      hostId: host.id,
-                      type: 'download' as const,
-                      localPath: `${localPath.replace(/\/$/, '')}/${remoteFilePath.split('/').pop()}`,
-                      remotePath: remoteFilePath,
-                    }));
-                    addTransfer.addBulk.mutate(items, {
-                      onSuccess: () => {
-                        toast.success(t('transfers.bulkQueued', { count: items.length }));
-                        setSelectedRemoteFiles(new Set());
-                        onOpenTransferPanel?.();
-                      },
-                      onError: (error) => toast.error(`${t('transfers.queueFailed')}: ${error.message}`),
-                    });
-                  }}
-                  className="no-drag"
-                >
-                  <ChevronLeft className="w-4 h-4 mr-1" />
-                  {t('files.downloadSelected', 'Download')} ({selectedRemoteFiles.size})
-                </Button>
-                {!bulkDeleteConfirm ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setBulkDeleteConfirm(true)}
-                    className="no-drag text-destructive hover:bg-destructive/20 hover:text-destructive"
-                    disabled={isDeleting}
-                  >
-                    <Trash2 className="w-4 h-4 mr-1" />
-                    {t('files.deleteSelected', 'Delete')} ({selectedRemoteFiles.size})
-                  </Button>
-                ) : (
-                  <div className="flex items-center gap-1 bg-destructive/20 rounded px-2 py-1">
-                    <span className="text-xs text-destructive mr-2">
-                      {t('files.confirmDelete', 'Delete')} {selectedRemoteFiles.size}{' '}
-                      {t('files.files', 'file(s)')}?
-                    </span>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={async () => {
-                        setIsDeleting(true);
-                        try {
-                          for (const filePath of selectedRemoteFiles) {
-                            await window.electronAPI.sftpStandalone.delete(connectionId, filePath);
-                          }
-                          toast.success(
-                            t('files.filesDeleted', { count: selectedRemoteFiles.size })
-                          );
-                          setSelectedRemoteFiles(new Set());
-                        } catch (err) {
-                          toast.error(`${t('transfers.deleteFailed')}: ${(err as Error).message}`);
-                        } finally {
-                          setIsDeleting(false);
-                          setBulkDeleteConfirm(false);
-                        }
-                      }}
-                      className="no-drag text-destructive hover:bg-destructive/30 px-2 py-0.5"
-                      disabled={isDeleting}
-                    >
-                      {isDeleting ? (
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                      ) : (
-                        t('common.yes', 'Yes')
-                      )}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setBulkDeleteConfirm(false)}
-                      className="no-drag text-white hover:bg-white/10 px-2 py-0.5"
-                      disabled={isDeleting}
-                    >
-                      {t('common.no', 'No')}
-                    </Button>
-                  </div>
-                )}
-              </>
-            )}
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setSelectedLocalFiles(new Set());
-                setSelectedRemoteFiles(new Set());
-              }}
-              className="no-drag text-white hover:bg-primary"
-            >
-              {t('common.clearSelection', 'Clear')}
-            </Button>
-          </div>
-        </div>
+      {connectionId && (
+        <TransferSelectionBar
+          hostId={host.id}
+          host={host.label}
+          connection={{ kind: 'sftp', id: connectionId }}
+          localPath={localPath}
+          remotePath={remotePath}
+          local={selectedLocalFiles}
+          remote={selectedRemoteFiles}
+          setLocal={setSelectedLocalFiles}
+          setRemote={setSelectedRemoteFiles}
+          onQueued={onOpenTransferPanel}
+        />
       )}
-
       {/* Split Panes */}
       <div className="flex-1 flex min-h-0">
         {/* Local Pane */}
         <div className="flex-1 border-r border-border min-w-0">
           <LocalPane
+            refreshToken={localRefreshKey}
             currentPath={localPath}
             onPathChange={(path) => {
               setLocalPath(path);
-              setSelectedLocalFiles(new Set()); // Clear selection on navigate
+              setSelectedLocalFiles(new Map()); // Clear selection on navigate
             }}
             onFileDragStart={() => {}}
             onDirectoryDragStart={() => {}}
             isDropTarget={!!connectionId}
             onDrop={handleDownload}
             selectedFiles={selectedLocalFiles}
-            onToggleSelect={(path) => {
-              setSelectedLocalFiles((prev) => {
-                const next = new Set(prev);
-                if (next.has(path)) {
-                  next.delete(path);
-                } else {
-                  next.add(path);
-                }
-                return next;
-              });
-            }}
-            onSelectAll={(paths) => setSelectedLocalFiles(new Set(paths))}
-            onClearSelection={() => setSelectedLocalFiles(new Set())}
+            onSelectionChange={setSelectedLocalFiles}
           />
         </div>
 
         {/* Remote Pane */}
         <div className="flex-1 min-w-0">
           <RemotePane
+            host={host.label}
             connectionId={connectionId}
             isConnecting={isConnecting}
             connectionError={connectionError}
             currentPath={remotePath}
             onPathChange={(path) => {
               setRemotePath(path);
-              setSelectedRemoteFiles(new Set()); // Clear selection on navigate
+              setSelectedRemoteFiles(new Map()); // Clear selection on navigate
             }}
             onFileDragStart={() => {}}
             onDirectoryDragStart={() => {}}
             isDropTarget={!!connectionId}
             onDrop={handleUpload}
             selectedFiles={selectedRemoteFiles}
-            onToggleSelect={(path) => {
-              setSelectedRemoteFiles((prev) => {
-                const next = new Set(prev);
-                if (next.has(path)) {
-                  next.delete(path);
-                } else {
-                  next.add(path);
-                }
-                return next;
-              });
-            }}
-            onSelectAll={(paths) => setSelectedRemoteFiles(new Set(paths))}
-            onClearSelection={() => setSelectedRemoteFiles(new Set())}
+            onSelectionChange={setSelectedRemoteFiles}
           />
         </div>
       </div>

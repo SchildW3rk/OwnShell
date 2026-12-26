@@ -3,9 +3,9 @@
 <!-- v-pre: {{…}} in this page is OwnShell variable syntax, not Vue interpolation -->
 :::: v-pre
 
-The **Vault** has four tabs: **Credentials**, **Environments**, **SSH Keys** (see [SSH keys](/features/ssh#ssh-keys)) and **Orphaned notes** (notes of deleted hosts and projects, see [Operational notes](/features/notes#deleted-hosts-and-projects)).
+Open **Security** in the sidebar to access **Credentials**, **Environments**, [SSH Keys](/features/ssh#ssh-keys), [Team server](/features/team-server), [Device sync](/features/device-sync) and [Orphaned notes](/features/notes#deleted-hosts-and-projects). When the sidebar is collapsed, use the dropdown at the top to switch sections.
 
-![Vault with environments and variables](/screenshots/vault.png)
+![Security sidebar with six sections and an example environment](/screenshots/vault.png)
 
 ## Credentials
 

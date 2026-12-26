@@ -54,8 +54,13 @@ const BroadcastDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const canRun =
     selectedHosts.length > 0 && selectedHosts.length <= MAX_HOSTS && command.trim() !== '';
 
+  const changeSelection = (value: React.SetStateAction<Set<string>>) => {
+    setConfirming(false);
+    setSelected(value);
+  };
+
   const toggle = (id: string) =>
-    setSelected((current) => {
+    changeSelection((current) => {
       const next = new Set(current);
       if (next.has(id)) next.delete(id);
       else next.add(id);
@@ -63,6 +68,7 @@ const BroadcastDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     });
 
   const run = async () => {
+    if (!confirming || !canRun || running) return;
     setConfirming(false);
     setRunning(true);
     setResults(null);
@@ -107,7 +113,7 @@ const BroadcastDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                   size="sm"
                   variant="ghost"
                   onClick={() =>
-                    setSelected(new Set([...selected, ...shown.map((host) => host.id)]))
+                    changeSelection(new Set([...selected, ...shown.map((host) => host.id)]))
                   }
                   disabled={shown.length === 0}
                 >
@@ -116,7 +122,7 @@ const BroadcastDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                 <Button
                   size="sm"
                   variant="ghost"
-                  onClick={() => setSelected(new Set())}
+                  onClick={() => changeSelection(new Set())}
                   disabled={selected.size === 0}
                 >
                   {t('broadcast.clear')}
@@ -218,13 +224,21 @@ const BroadcastDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                     aria-hidden
                     className="mt-0.5 h-4 w-4 flex-shrink-0 text-warning"
                   />
-                  <span>
-                    {t('broadcast.confirm', { count: selectedHosts.length })}{' '}
-                    <span className="text-muted-foreground">
-                      {selectedHosts.map((host) => host.label).join(', ')}
-                    </span>
-                  </span>
+                  <span>{t('broadcast.confirm', { count: selectedHosts.length })}</span>
                 </p>
+                <ul className="max-h-28 overflow-y-auto divide-y divide-border text-xs">
+                  {selectedHosts.map((host) => (
+                    <li
+                      key={host.id}
+                      className="flex flex-wrap justify-between gap-x-3 py-1 [overflow-wrap:anywhere]"
+                    >
+                      <strong>{host.label}</strong>
+                      <span className="font-mono text-muted-foreground">
+                        {host.username}@{host.hostname}:{host.port}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
                 <pre className="max-h-24 overflow-auto rounded bg-background p-2 font-mono text-xs text-foreground">
                   {command.trim()}
                 </pre>

@@ -1,7 +1,5 @@
-import type { LanguageCode } from '../../i18n/config';
+import type { SettingsPage } from '../main-screen/overlayPages';
 
-export type SettingsTab = 'general' | 'data' | 'about' | 'licenses';
+export type SettingsTab = SettingsPage['id'];
 export type BackupMode = 'none' | 'export' | 'import';
 export type UpdateStatus = 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error';
-
-export type { LanguageCode };

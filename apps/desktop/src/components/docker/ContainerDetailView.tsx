@@ -64,9 +64,10 @@ export const ContainerDetailView: React.FC<ContainerDetailViewProps> = ({
   });
 
   useEffect(() => {
-    if (statsQuery.data) {
+    const snapshot = statsQuery.data;
+    if (snapshot) {
       setStatsHistory((prev) => {
-        const newHistory = [...prev, statsQuery.data!];
+        const newHistory = [...prev, snapshot];
         return newHistory.length > 30 ? newHistory.slice(-30) : newHistory;
       });
     }
@@ -120,16 +121,17 @@ export const ContainerDetailView: React.FC<ContainerDetailViewProps> = ({
         onRestart={onRestart}
       />
 
-      {isRunning && statsQuery.data && <StatsSummaryBar stats={statsQuery.data} />}
-
       <Tabs
         tabs={tabs}
         activeTab={activeTab}
         onChange={(id) => setActiveTab(id as TabType)}
         variant="pills"
-        className="px-4 py-2 bg-surface border-b border-border"
+        className="shrink-0 overflow-x-auto whitespace-nowrap px-2 py-1.5 bg-surface border-b border-border [&>button]:shrink-0"
       />
 
+      {activeTab === 'usage' && isRunning && statsQuery.data && (
+        <StatsSummaryBar stats={statsQuery.data} />
+      )}
       <div className="flex-1 overflow-hidden">
         {activeTab === 'usage' && (
           <React.Suspense fallback={<ContainerDetailTabLoading />}>

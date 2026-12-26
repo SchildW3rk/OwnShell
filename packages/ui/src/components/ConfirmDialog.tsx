@@ -103,11 +103,23 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   return (
     <div className="fixed inset-0 flex items-center justify-center z-50">
       {/* Backdrop */}
-      <div className={`absolute inset-0 ${backdropClass}`} onClick={onCancel} />
+      <div
+        className={`absolute inset-0 ${backdropClass}`}
+        onClick={isLoading ? undefined : onCancel}
+      />
 
       {/* Modal */}
       <div
-        className={`relative ${bgClass} border ${borderClass} rounded-lg shadow-2xl w-96 max-w-[90vw] transition-colors duration-200`}
+        role="alertdialog"
+        aria-modal="true"
+        aria-label={title}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.stopPropagation();
+            if (!isLoading) onCancel();
+          }
+        }}
+        className={`shell-dialog relative ${bgClass} border ${borderClass} rounded-lg shadow-2xl max-h-[90vh] overflow-auto w-[26rem] max-w-[90vw] transition-colors duration-200`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -115,29 +127,33 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
           className={`flex items-center gap-3 px-5 py-4 border-b ${borderClass} transition-colors duration-200`}
         >
           <div
-            className={`w-10 h-10 rounded-lg flex items-center justify-center ${iconBgClass} transition-colors duration-200`}
+            className={`w-7 h-7 shrink-0 rounded flex items-center justify-center ${iconBgClass} transition-colors duration-200`}
           >
-            <AlertTriangle className={`w-5 h-5 ${iconClass} transition-colors duration-200`} />
+            <AlertTriangle className={`w-4 h-4 ${iconClass} transition-colors duration-200`} />
           </div>
-          <h3 className={`text-lg font-semibold ${textClass} transition-colors duration-200`}>
+          <h3 className={`text-base font-semibold ${textClass} transition-colors duration-200`}>
             {title}
           </h3>
         </div>
 
         {/* Content */}
         <div className="px-5 py-4">
-          <p className={`text-sm ${textSecondaryClass} transition-colors duration-200`}>
+          <p
+            className={`text-sm whitespace-pre-wrap [overflow-wrap:anywhere] ${textSecondaryClass} transition-colors duration-200`}
+          >
             {message}
           </p>
         </div>
 
         {/* Footer */}
         <div
-          className={`flex justify-end gap-3 px-5 py-4 border-t ${borderClass} transition-colors duration-200`}
+          className={`flex flex-wrap justify-end gap-2 px-5 py-3 border-t ${borderClass} transition-colors duration-200`}
         >
           <Button
             variant="secondary"
             size="sm"
+            autoFocus
+            type="button"
             onClick={onCancel}
             disabled={isLoading}
             className="no-drag"
@@ -147,6 +163,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
           <Button
             variant="primary"
             size="sm"
+            type="button"
             onClick={onConfirm}
             disabled={isLoading}
             className={`no-drag ${isDanger ? 'bg-destructive hover:bg-destructive/80' : ''}`}

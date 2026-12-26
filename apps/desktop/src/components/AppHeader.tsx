@@ -1,16 +1,8 @@
-/**
- * AppHeader Component (v1.18.0)
- *
- * Unified top header spanning the entire app width
- * - Sidebar toggle (left)
- * - Logo + App name (left-center)
- * - Language, Theme, Settings, Lock buttons (right)
- * - Platform-aware padding for macOS traffic lights
- */
-
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { PanelLeftClose, PanelLeft, Globe, Sun, Moon, Monitor, Settings, Lock } from 'lucide-react';
+import { Zeile30Link } from './Zeile30Link';
+import { CommandSearch } from './CommandSearch';
 import logoImage from '../assets/logo.svg';
 import { cn } from '@ownshell/ui';
 import { useSidebar } from './sidebar/SidebarContext';
@@ -22,11 +14,18 @@ import { LANGUAGES, changeLanguage, getCurrentLanguage, type LanguageCode } from
 const HEADER_HEIGHT = 48;
 
 interface AppHeaderProps {
-  /** Navigate to settings view */
+  settingsOpen: boolean;
+  showSearch: boolean;
+  onOpenPalette?: () => void;
   onOpenSettings: () => void;
 }
 
-export const AppHeader: React.FC<AppHeaderProps> = ({ onOpenSettings }) => {
+export const AppHeader: React.FC<AppHeaderProps> = ({
+  onOpenSettings,
+  settingsOpen,
+  showSearch,
+  onOpenPalette,
+}) => {
   const { t } = useTranslation();
   const { mode: themeMode, cycleTheme } = useThemeStore();
   const { lock } = useAuthStore();
@@ -58,20 +57,20 @@ export const AppHeader: React.FC<AppHeaderProps> = ({ onOpenSettings }) => {
   return (
     <header
       className={cn(
-        'flex items-center justify-between border-b border-border bg-background',
+        'shell-header flex items-center justify-between gap-4 border-b border-shell-panel-border bg-shell-rail',
         'drag-region', // Allow window dragging
         'transition-colors duration-200'
       )}
       style={{ height: HEADER_HEIGHT, minHeight: HEADER_HEIGHT }}
     >
       {/* Left Section: Sidebar Toggle + Logo */}
-      <div className={cn('flex items-center gap-2 h-full', isMac ? 'pl-20' : 'pl-3')}>
+      <div className={cn('flex shrink-0 items-center gap-2 h-full', isMac ? 'pl-[80px]' : 'pl-3')}>
         {/* Sidebar Toggle */}
         <button
           type="button"
           onClick={handleSidebarToggle}
           className="no-drag p-2 rounded-md hover:bg-secondary transition-colors text-muted-foreground hover:text-foreground"
-          title={isSlim ? t('sidebar.expand') : t('sidebar.collapse')}
+          title={isSlim || isCollapsed ? t('sidebar.expand') : t('sidebar.collapse')}
         >
           {isSlim || isCollapsed ? (
             <PanelLeft className="w-4 h-4" />
@@ -80,17 +79,19 @@ export const AppHeader: React.FC<AppHeaderProps> = ({ onOpenSettings }) => {
           )}
         </button>
 
-        {/* Logo + App Name */}
-        <div className="flex items-center gap-2">
-          <img src={logoImage} alt="OwnShell" className="w-6 h-6 rounded flex-shrink-0" />
-          <span className="text-sm font-semibold text-foreground hidden sm:block">
+        <div className="flex items-center gap-1.5">
+          <img src={logoImage} alt="" className="size-7 rounded-md" />
+          <span className="text-base font-bold tracking-tight text-foreground">
             {t('app.name')}
           </span>
         </div>
+        <Zeile30Link />
       </div>
 
+      {showSearch && <CommandSearch onOpen={onOpenPalette} />}
+
       {/* Right Section: Actions */}
-      <div className="flex items-center gap-1 pr-3 h-full">
+      <div className="flex shrink-0 items-center gap-1 pr-3 h-full">
         {/* Language Toggle */}
         <button
           type="button"
@@ -107,7 +108,9 @@ export const AppHeader: React.FC<AppHeaderProps> = ({ onOpenSettings }) => {
           type="button"
           onClick={cycleTheme}
           className="no-drag p-2 rounded-md hover:bg-secondary transition-colors text-muted-foreground hover:text-foreground"
-          title={t('settings.themeEditor.modeTitle', { mode: t(`settings.themeEditor.${themeMode}`) })}
+          title={t('settings.themeEditor.modeTitle', {
+            mode: t(`settings.themeEditor.${themeMode}`),
+          })}
         >
           <ThemeIcon className="w-4 h-4" />
         </button>
@@ -116,6 +119,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({ onOpenSettings }) => {
         <button
           type="button"
           onClick={onOpenSettings}
+          aria-current={settingsOpen ? 'page' : undefined}
           className="no-drag p-2 rounded-md hover:bg-secondary transition-colors text-muted-foreground hover:text-foreground"
           title={t('settings.title')}
         >

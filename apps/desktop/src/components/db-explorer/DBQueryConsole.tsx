@@ -6,6 +6,9 @@
  * so the editor is created once and never destroyed on prop changes.
  */
 
+import type { DBQueryHistoryTable } from '@ownshell/core';
+import { Group, Panel, Separator } from 'react-resizable-panels';
+import { numericColumns } from './numericColumns';
 import React, { useRef, useEffect, useLayoutEffect, useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EditorView, basicSetup } from 'codemirror';
@@ -13,7 +16,16 @@ import { EditorState, Compartment, Prec } from '@codemirror/state';
 import { sql, PostgreSQL } from '@codemirror/lang-sql';
 import { keymap } from '@codemirror/view';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { Play, Loader2, Clock, AlertCircle, CheckCircle, History, Lock, Trash2 } from 'lucide-react';
+import {
+  Play,
+  Loader2,
+  Clock,
+  AlertCircle,
+  CheckCircle,
+  History,
+  Lock,
+  Trash2,
+} from 'lucide-react';
 import { Button } from '@ownshell/ui';
 import { useExecuteQuery, useClearQueryHistory } from '../../hooks/db-explorer';
 import { useDBQueryHistory } from '../../hooks/db-explorer';
@@ -53,7 +65,12 @@ function buildTableSchema(tables: TableInfo[]): Record<string, string[]> {
   return schema;
 }
 
-const SQLQueryResults = React.memo(function SQLQueryResults({ result }: { result: SQLQueryResult }) {
+const SQLQueryResults = React.memo(function SQLQueryResults({
+  result,
+}: {
+  result: SQLQueryResult;
+}) {
+  const numeric = React.useMemo(() => numericColumns(result.columns, result.rows), [result]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
     count: result.rows.length,
@@ -73,7 +90,8 @@ const SQLQueryResults = React.memo(function SQLQueryResults({ result }: { result
             {result.columns.map((col) => (
               <th
                 key={col}
-                className="px-3 py-2 text-left text-xs font-medium text-muted-foreground border-b border-border"
+                data-numeric={numeric.has(col)}
+                className="px-3 py-2 text-left data-[numeric=true]:text-right text-xs font-medium text-muted-foreground border-b border-border"
               >
                 {col}
               </th>
@@ -83,7 +101,10 @@ const SQLQueryResults = React.memo(function SQLQueryResults({ result }: { result
         <tbody>
           {paddingTop > 0 && (
             <tr aria-hidden="true">
-              <td colSpan={result.columns.length} style={{ height: paddingTop, padding: 0, border: 0 }} />
+              <td
+                colSpan={result.columns.length}
+                style={{ height: paddingTop, padding: 0, border: 0 }}
+              />
             </tr>
           )}
           {items.map((item) => {
@@ -101,7 +122,8 @@ const SQLQueryResults = React.memo(function SQLQueryResults({ result }: { result
                   return (
                     <td
                       key={col}
-                      className={`px-3 py-1.5 font-mono text-xs max-w-xs truncate ${
+                      data-numeric={numeric.has(col)}
+                      className={`px-3 py-1.5 data-[numeric=true]:text-right tabular-nums font-mono text-xs max-w-xs truncate ${
                         value === null
                           ? 'text-muted-foreground italic'
                           : typeof value === 'number'
@@ -118,7 +140,10 @@ const SQLQueryResults = React.memo(function SQLQueryResults({ result }: { result
           })}
           {paddingBottom > 0 && (
             <tr aria-hidden="true">
-              <td colSpan={result.columns.length} style={{ height: paddingBottom, padding: 0, border: 0 }} />
+              <td
+                colSpan={result.columns.length}
+                style={{ height: paddingBottom, padding: 0, border: 0 }}
+              />
             </tr>
           )}
         </tbody>
@@ -221,15 +246,17 @@ export const DBQueryConsole: React.FC<DBQueryConsoleProps> = ({
       EditorView.theme({
         '&': { height: '100%' },
       }),
-      Prec.high(keymap.of([
-        {
-          key: 'Mod-Enter',
-          run: () => {
-            handleExecuteRef.current();
-            return true;
+      Prec.high(
+        keymap.of([
+          {
+            key: 'Mod-Enter',
+            run: () => {
+              handleExecuteRef.current();
+              return true;
+            },
           },
-        },
-      ])),
+        ])
+      ),
     ];
 
     const state = EditorState.create({
@@ -294,141 +321,166 @@ export const DBQueryConsole: React.FC<DBQueryConsoleProps> = ({
   };
 
   return (
-    <div className="flex min-h-0 flex-col h-full">
-      {/* Editor Section */}
-      <div className="flex max-h-[50%] shrink-0 flex-col border-b border-border">
-        {/* Editor Toolbar */}
-        <div className="flex shrink-0 items-center justify-between px-3 py-2 bg-surface/50 border-b border-border">
-          <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              variant="primary"
-              onClick={handleExecute}
-              disabled={!connectionId || isExecuting}
-            >
-              {isExecuting ? (
-                <Loader2 className="w-4 h-4 animate-spin mr-1" />
-              ) : (
-                <Play className="w-4 h-4 mr-1" />
-              )}
-              {t('db.execute')}
-            </Button>
-            <span className="text-xs text-muted-foreground">Cmd/Ctrl + Enter</span>
-            {readOnly && (
-              <span className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-xs text-amber-500">
-                <Lock className="h-3 w-3" />
-                {t('db.readOnlyQueryHint', 'Write queries are blocked')}
+    <Group
+      orientation="vertical"
+      className="h-full min-h-0"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') setShowHistory(false);
+      }}
+    >
+      <Panel defaultSize="45%" minSize="110px">
+        <div className="@container flex h-full flex-col">
+          {/* Editor Toolbar */}
+          <div className="flex shrink-0 items-center justify-between px-3 py-2 bg-surface/50 border-b border-border">
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={handleExecute}
+                disabled={!connectionId || isExecuting}
+              >
+                {isExecuting ? (
+                  <Loader2 className="w-4 h-4 animate-spin mr-1" />
+                ) : (
+                  <Play className="w-4 h-4 mr-1" />
+                )}
+                {t('db.execute')}
+              </Button>
+              <span className="hidden @lg:inline text-xs text-muted-foreground">
+                Cmd/Ctrl + Enter
               </span>
-            )}
-          </div>
+              {readOnly && (
+                <span className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-xs text-amber-500">
+                  <Lock className="h-3 w-3" />
+                  {t('db.readOnlyQueryHint')}
+                </span>
+              )}
+            </div>
 
-          <div className="flex items-center gap-2">
-            <Button size="sm" variant="ghost" onClick={() => setShowHistory(!showHistory)}>
-              <History className="w-4 h-4 mr-1" />
-              {t('db.history')}
-            </Button>
-          </div>
-        </div>
-
-        {/* CodeMirror Editor */}
-        <div ref={editorRef} className="h-[200px] min-h-0 shrink bg-background" />
-      </div>
-
-      {/* Results Section */}
-      <div className="flex-1 overflow-hidden flex flex-col">
-        {/* History Panel */}
-        {showHistory && (
-          <div className="flex-shrink-0 max-h-48 overflow-auto border-b border-border bg-surface/30">
-            <div className="flex items-center justify-between px-3 py-2 border-b border-border">
-              <span className="text-sm font-medium text-foreground">{t('db.queryHistory')}</span>
+            <div className="flex items-center gap-2">
               <Button
                 size="sm"
                 variant="ghost"
-                onClick={() => clearHistory.mutate()}
-                disabled={clearHistory.isPending}
+                aria-expanded={showHistory}
+                onClick={() => setShowHistory(!showHistory)}
               >
-                <Trash2 className="w-3.5 h-3.5 mr-1" />
-                {t('db.clear')}
+                <History className="w-4 h-4 mr-1" />
+                {t('db.history')}
               </Button>
             </div>
-            {history?.length === 0 ? (
-              <div className="p-4 text-center text-muted-foreground text-sm">{t('db.noQueryHistory')}</div>
-            ) : (
-              <div className="divide-y divide-border">
-                {history?.slice(0, 20).map((entry: any) => (
-                  <button
-                    key={entry.id}
-                    type="button"
-                    onClick={() => loadFromHistory(entry.query)}
-                    className="w-full px-3 py-2 text-left hover:bg-secondary/50 transition-colors"
+          </div>
+
+          {/* CodeMirror Editor */}
+          <div className="relative min-h-0 flex-1">
+            <div ref={editorRef} className="h-full overflow-hidden bg-background" />
+            {/* History Panel */}
+            {showHistory && (
+              <div className="absolute inset-y-0 right-0 z-10 w-full max-w-sm overflow-auto border-l border-border bg-surface shadow-lg">
+                <div className="sticky top-0 z-10 flex items-center justify-between bg-surface px-3 py-2 border-b border-border">
+                  <span className="text-sm font-medium text-foreground">
+                    {t('db.queryHistory')}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => clearHistory.mutate()}
+                    disabled={clearHistory.isPending}
                   >
-                    <div className="flex items-center gap-2 mb-1">
-                      {entry.success ? (
-                        <CheckCircle className="w-3.5 h-3.5 text-success" />
-                      ) : (
-                        <AlertCircle className="w-3.5 h-3.5 text-destructive" />
-                      )}
-                      <span className="text-xs text-muted-foreground">
-                        {new Date(entry.executed_at).toLocaleString()}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {entry.execution_time}ms
-                      </span>
-                    </div>
-                    <div className="font-mono text-xs text-foreground truncate">{entry.query}</div>
-                  </button>
-                ))}
+                    <Trash2 className="w-3.5 h-3.5 mr-1" />
+                    {t('db.clear')}
+                  </Button>
+                </div>
+                {history?.length === 0 ? (
+                  <div className="p-4 text-center text-muted-foreground text-sm">
+                    {t('db.noQueryHistory')}
+                  </div>
+                ) : (
+                  <div className="divide-y divide-border">
+                    {history?.slice(0, 20).map((entry: DBQueryHistoryTable) => (
+                      <button
+                        key={entry.id}
+                        type="button"
+                        onClick={() => loadFromHistory(entry.query)}
+                        className="w-full px-3 py-2 text-left hover:bg-secondary/50 transition-colors"
+                      >
+                        <div className="flex items-center gap-2 mb-1">
+                          {entry.success ? (
+                            <CheckCircle className="w-3.5 h-3.5 text-success" />
+                          ) : (
+                            <AlertCircle className="w-3.5 h-3.5 text-destructive" />
+                          )}
+                          <span className="text-xs text-muted-foreground">
+                            {new Date(entry.executed_at).toLocaleString()}
+                          </span>
+                          <span className="text-xs text-muted-foreground">
+                            {entry.execution_time}ms
+                          </span>
+                        </div>
+                        <div className="font-mono text-xs text-foreground truncate">
+                          {entry.query}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>
-        )}
-
-        {/* Error Display */}
-        {error && (
-          <div className="flex-shrink-0 px-4 py-3 bg-destructive/20/20 border-b border-destructive">
-            <div className="flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 text-destructive flex-shrink-0 mt-0.5" />
-              <div>
-                <p className="text-sm text-destructive font-medium">{t('db.queryError')}</p>
-                <p className="text-xs text-destructive mt-1 font-mono">{error}</p>
+        </div>
+      </Panel>
+      <Separator
+        aria-label={t('db.resizeResults')}
+        className="h-1 bg-border hover:bg-primary focus-visible:bg-primary"
+      />
+      <Panel minSize="120px">
+        <div className="flex h-full flex-col overflow-auto">
+          {/* Error Display */}
+          {error && (
+            <div className="flex-shrink-0 px-4 py-3 bg-destructive/20/20 border-b border-destructive">
+              <div className="flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-destructive flex-shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-sm text-destructive font-medium">{t('db.queryError')}</p>
+                  <p className="text-xs text-destructive mt-1 font-mono">{error}</p>
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {/* Success Info */}
-        {queryResult && (
-          <div className="flex-shrink-0 px-4 py-2 bg-success/20/20 border-b border-success flex items-center gap-4 text-sm">
-            <div className="flex items-center gap-1 text-success">
-              <CheckCircle className="w-4 h-4" />
-              <span>{t('common.success')}</span>
+          {/* Success Info */}
+          {queryResult && (
+            <div className="flex-shrink-0 px-4 py-2 bg-success/20/20 border-b border-success flex items-center gap-4 text-sm">
+              <div className="flex items-center gap-1 text-success">
+                <CheckCircle className="w-4 h-4" />
+                <span>{t('common.success')}</span>
+              </div>
+              <div className="flex items-center gap-1 text-muted-foreground">
+                <Clock className="w-3.5 h-3.5" />
+                <span>{queryResult.executionTime}ms</span>
+              </div>
+              <span className="text-muted-foreground">
+                {queryResult.affectedRows !== undefined
+                  ? t('db.rowsAffected', { count: queryResult.affectedRows })
+                  : t('db.rowsReturned', { count: queryResult.rowCount })}
+              </span>
             </div>
-            <div className="flex items-center gap-1 text-muted-foreground">
-              <Clock className="w-3.5 h-3.5" />
-              <span>{queryResult.executionTime}ms</span>
-            </div>
-            <span className="text-muted-foreground">
-              {queryResult.affectedRows !== undefined
-                ? t('db.rowsAffected', { count: queryResult.affectedRows })
-                : t('db.rowsReturned', { count: queryResult.rowCount })}
-            </span>
-          </div>
-        )}
+          )}
 
-        {/* Results Table */}
-        {queryResult && queryResult.rows.length > 0 && <SQLQueryResults result={queryResult} />}
+          {/* Results Table */}
+          {queryResult && queryResult.rows.length > 0 && <SQLQueryResults result={queryResult} />}
 
-        {/* Empty State */}
-        {!queryResult && !error && (
-          <div className="flex-1 flex items-center justify-center text-muted-foreground">
-            <div className="text-center">
-              <Play className="w-12 h-12 mx-auto mb-3 opacity-30" />
-              <p>{t('db.executeHint')}</p>
+          {/* Empty State */}
+          {!queryResult && !error && (
+            <div className="flex-1 flex items-center justify-center text-muted-foreground">
+              <div className="text-center">
+                <Play className="w-12 h-12 mx-auto mb-3 opacity-30" />
+                <p>{t('db.executeHint')}</p>
+              </div>
             </div>
-          </div>
-        )}
-      </div>
-    </div>
+          )}
+        </div>
+      </Panel>
+    </Group>
   );
 };
 

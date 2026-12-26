@@ -255,11 +255,11 @@ async function scenario(context, redis) {
   await pattern.fill('item:000*'); await nativeInput(app, [{ type: 'keyDown', keyCode: 'Return' }, { type: 'keyUp', keyCode: 'Return' }]);
   const searched = await collectScan('item:000*', 'item:000*');
   check('search scan completeness', [...searched.observed].sort(), Array.from({ length: 1000 }, (_, index) => `item:${String(index).padStart(6, '0')}`));
-  await nativeClick(app, browser.getByRole('button', { name: 'Hash', exact: true }));
-  await pattern.press('Enter');
+  await browser.getByRole('combobox', { name: 'Type', exact: true }).selectOption('hash');
   const hashes = await collectScan('item:000* TYPE hash', 'item:000*', 'hash');
   check('type-filtered search completeness', [...hashes.observed].sort(), Array.from({ length: 200 }, (_, index) => `item:${String(index * 5 + 1).padStart(6, '0')}`));
-  await nativeClick(app, browser.getByRole('button', { name: 'All', exact: true }));
+  await browser.getByRole('combobox', { name: 'Type', exact: true }).selectOption('all');
+  await idle();
   // A draft edit must not change the query bound to the continuation cursor.
   await redis.client.call('CLIENT', 'PAUSE', '200', 'ALL');
   await pattern.fill('*'); await pattern.press('Enter');

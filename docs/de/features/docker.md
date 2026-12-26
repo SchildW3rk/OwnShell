@@ -2,7 +2,7 @@
 
 Der Tab **Docker** funktioniert in jeder SSH-Sitzung und in lokalen Sitzungen (mit der `docker`-CLI auf deinem Mac).
 
-![Docker-Container mit Live-Auslastung und Logs](/screenshots/docker.png)
+![Container mit Image, Status und Aktionen](/screenshots/docker.png)
 
 ## Voraussetzungen
 
@@ -15,7 +15,7 @@ Der Tab **Docker** funktioniert in jeder SSH-Sitzung und in lokalen Sitzungen (m
 - Liste Container auf und **starte**, **stoppe**, **starte neu** oder **entferne** sie (nur gestoppte Container lassen sich entfernen). Container eines Compose-Projekts lassen sich gemeinsam steuern.
 - Container-Details:
   - **Nutzung**: CPU und Arbeitsspeicher aus `docker stats`, alle 2 Sekunden aktualisiert.
-  - **Logs**: die letzten 100 Zeilen (bis zu 1000). Live-Verfolgung über SSH.
+  - **Logs** zeigt standardmäßig die letzten 500 Zeilen. Der Live-Modus hält bis zu 1.000 Zeilen im Speicher. Durchsuche geladene Zeilen, filtere nach Stufe und wechsle mit den Pfeilen zwischen Treffern. Beim Hochscrollen bleibt deine Leseposition erhalten. Klicke auf die Anzahl neuer Zeilen, um zur Live-Ausgabe zurückzukehren.
   - **Konsole**: eine Shell im Container (`docker exec -it … /bin/sh`), über SSH.
   - **Ports** (über SSH) und **Netzwerke**.
 

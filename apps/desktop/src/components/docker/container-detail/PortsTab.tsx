@@ -44,9 +44,7 @@ const isValidPort = (value: string): boolean => {
 
 const getPublishedLabel = (target: DockerContainerPortTarget): string =>
   target.published.length > 0
-    ? target.published
-        .map((binding) => `${binding.hostIp || '*'}:${binding.hostPort}`)
-        .join(', ')
+    ? target.published.map((binding) => `${binding.hostIp || '*'}:${binding.hostPort}`).join(', ')
     : 'internal';
 
 export const PortsTab: React.FC<PortsTabProps> = ({ sessionId, hostId, container }) => {
@@ -296,7 +294,11 @@ export const PortsTab: React.FC<PortsTabProps> = ({ sessionId, hostId, container
 
       {draft && (
         <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/60 p-4">
-          <div className="w-full max-w-lg rounded-lg border border-border bg-surface shadow-2xl">
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="shell-dialog w-full max-w-lg rounded-lg border border-border bg-surface shadow-2xl"
+          >
             <div className="flex items-center justify-between border-b border-border px-5 py-4">
               <div className="flex items-center gap-3">
                 <div className="flex h-10 w-10 items-center justify-center rounded bg-primary/15 text-primary">
@@ -325,9 +327,7 @@ export const PortsTab: React.FC<PortsTabProps> = ({ sessionId, hostId, container
                     <CheckCircle2 className="h-4 w-4" />
                     {t('docker.portsTab.running', 'Tunnel is running')}
                   </div>
-                  <div className="mt-2 font-mono">
-                    http://127.0.0.1:{startedTunnel.localPort}
-                  </div>
+                  <div className="mt-2 font-mono">http://127.0.0.1:{startedTunnel.localPort}</div>
                 </div>
               ) : (
                 <>

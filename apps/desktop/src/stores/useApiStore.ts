@@ -30,6 +30,7 @@ interface ApiClientState {
   // UI State
   selectedCollectionId: string | null;
   selectedRequestId: string | null;
+  pendingAssertionId?:string;
   expandedCollectionIds: Set<string>;
   isLoading: boolean;
   error: string | null;
@@ -309,7 +310,7 @@ export const useApiStore = create<ApiClientState>((set, get) => ({
   },
 
   selectRequest: (id) => {
-    set({ selectedRequestId: id });
+    set({ selectedRequestId: id, pendingAssertionId:undefined });
   },
 
   toggleCollectionExpanded: (id) => {

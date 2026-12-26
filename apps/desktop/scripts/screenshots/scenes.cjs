@@ -299,6 +299,7 @@ module.exports = [
         'Host backup-nas', '  HostName 192.168.1.20', '  Port 2222', '  User backup', '',
         'Host *', '  User sam', '',
       ].join('\n'));
+      await page.getByRole('button', { name: 'Tools', exact: true }).click();
       await page.getByRole('button', { name: 'Import from ~/.ssh/config' }).click();
       await page.getByText('app-1', { exact: true }).waitFor();
       await wait(600);
@@ -308,6 +309,7 @@ module.exports = [
     name: 'broadcast',
     async reset({ page }) { await page.keyboard.press('Escape'); await wait(400); },
     async run({ page }) {
+      await page.getByRole('button', { name: 'Tools', exact: true }).click();
       await page.getByRole('button', { name: 'Run command on several hosts' }).click();
       await page.getByRole('button', { name: 'Production', exact: true }).last().click();
       await page.getByRole('button', { name: 'Select shown' }).click();

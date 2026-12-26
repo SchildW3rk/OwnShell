@@ -20,7 +20,9 @@ export const EnvironmentStatusDialog: React.FC<EnvironmentStatusDialogProps> = (
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
 
       <div
-        className="relative w-96 max-w-[90vw] rounded-lg border border-border bg-card shadow-2xl transition-colors duration-200"
+        role="dialog"
+        aria-modal="true"
+        className="shell-dialog relative w-96 max-w-[90vw] rounded-lg border border-border bg-card shadow-2xl transition-colors duration-200"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-3 border-b border-border px-5 py-4 transition-colors duration-200">
@@ -35,7 +37,7 @@ export const EnvironmentStatusDialog: React.FC<EnvironmentStatusDialogProps> = (
               <AlertCircle className="h-5 w-5 text-destructive" />
             )}
           </div>
-          <h3 className="text-lg font-semibold text-foreground">
+          <h3 className="text-base font-semibold text-foreground">
             {isSuccess ? t('common.success') : t('common.error')}
           </h3>
         </div>

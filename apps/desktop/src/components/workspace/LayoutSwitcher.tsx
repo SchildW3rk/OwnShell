@@ -6,11 +6,13 @@
  */
 
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import { Columns2, Rows2 } from 'lucide-react';
 import { Button, cn } from '@ownshell/ui';
 import { useWorkspaceStore } from '../../stores/useWorkspaceStore';
 
 export const LayoutSwitcher: React.FC = () => {
+  const { t } = useTranslation();
   const paneCount = useWorkspaceStore((state) => state.panes.length);
   const twoPaneOrientation = useWorkspaceStore((state) => state.twoPaneOrientation);
   const setTwoPaneOrientation = useWorkspaceStore((state) => state.setTwoPaneOrientation);
@@ -31,7 +33,8 @@ export const LayoutSwitcher: React.FC = () => {
           twoPaneOrientation === 'horizontal' &&
             'bg-primary text-primary-foreground hover:bg-primary'
         )}
-        title="Split Horizontal (Side by Side)"
+        title={t('workspace.sideBySide')}
+        aria-pressed={twoPaneOrientation === 'horizontal'}
       >
         <Columns2 className="h-4 w-4" />
       </Button>
@@ -43,7 +46,8 @@ export const LayoutSwitcher: React.FC = () => {
           'h-8 w-8 p-0',
           twoPaneOrientation === 'vertical' && 'bg-primary text-primary-foreground hover:bg-primary'
         )}
-        title="Split Vertical (Stacked)"
+        title={t('workspace.stacked')}
+        aria-pressed={twoPaneOrientation === 'vertical'}
       >
         <Rows2 className="h-4 w-4" />
       </Button>

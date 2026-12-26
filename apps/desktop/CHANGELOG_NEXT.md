@@ -1,3 +1,36 @@
+## OwnShell 2.5.0
+
+### A redesigned workspace
+- The new OwnShell by Zeile30 start screen puts search and quick actions up front. The command palette shows what each result opens. Terminals distinguish local and SSH sessions, and you can keep a host note open next to your work.
+- Projects keep the host, active branch and changes together. File paths show enough of the parent folder to tell apart files with the same name.
+- Dialogs, settings and update notices share a more consistent layout. The updater shows when it last checked successfully and keeps the buttons in place during a download.
+
+### Files and transfers
+- SSH Files and File Transfer now share the same two-pane browser. Filter each side independently, select files or folders and check the destination before starting a transfer.
+- Expand a failed transfer to copy the error or retry. OwnShell checks the connection, original target and local file permission again. If access has expired, select the file or folder again.
+- The remote editor shows the host and file path. Renaming a file in the starting directory now keeps it in that directory. S3 has separate actions to open a file in the browser or download it.
+
+### Docker, databases and APIs
+- Docker keeps the tabs in place when metrics arrive. Search logs, jump between matches, wrap long lines and copy the original text. Scrolling up pauses automatic scrolling while new lines are counted.
+- Resize the SQL editor and results independently of history. In MongoDB, click the code preview to jump to a pipeline step and search saved queries by name. The encrypted query index includes the step count when you save or restore a query. Existing queries and backups remain readable.
+- Redis distinguishes deleting a field from deleting the whole key. The API client keeps the active tab and request destination in view, links failed checks to their conditions and adds search to WebSocket and event streams.
+
+## OwnShell 2.4.0
+
+### MongoDB Query Builder
+- Build queries visually in the MongoDB Explorer. The mongosh preview updates as you edit, highlights the selected step and explains what it does. Run a query when you're ready or copy the code.
+- Combine nested filters, sort and limit results, join collections with `$lookup`, combine them with `$unionWith` and group results. The builder is read-only and shows up to 500 results.
+- Save a query by name, edit it later or save a copy. OwnShell encrypts saved queries locally for each connection, database and collection. Encrypted backups now include them. Restoring an older backup without queries keeps your existing drafts.
+
+### Desktop improvements
+- Settings now has one sidebar. Create and restore backups in Data & Backup, and open all six Security sections directly from the sidebar.
+- The transfer bar hides when the queue is empty. Failed transfers stay visible until dismissed. Press ⌘K and choose Transfer history to see the last 100 transfers.
+- MongoDB connection tests and saved profiles now flag invalid `directConnection` values consistently. Private destinations use an isolated confirmation dialog in the app's theme. Explorer headers and action bars line up across columns.
+
+## OwnShell 2.3.2
+
+- Fixed a MongoDB connection error (`Yh is not a constructor`) that could prevent OwnShell from connecting to local and remote databases. Existing connection profiles work without changes.
+
 ## OwnShell 2.3.1
 
 Security update for the libraries OwnShell is built on.

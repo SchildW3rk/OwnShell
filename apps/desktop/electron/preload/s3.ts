@@ -55,6 +55,7 @@ export function createS3Api(ipcRenderer: IpcRenderer) {
       bucket: string;
       key: string;
       expiresIn?: number;
+      download?: boolean;
     }) => ipcRenderer.invoke('s3:get-presigned-url', params),
     getCORS: (params: { connectionId: string; bucket: string }) =>
       ipcRenderer.invoke('s3:get-cors', params),

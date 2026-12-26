@@ -91,9 +91,10 @@ export const EnvironmentsTab: React.FC = () => {
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
 
-    const variables = editorMode === 'bulk'
-      ? parseEnvContent(bulkEditorRef.current?.getContent() ?? bulkContent)
-      : formData.variables;
+    const variables =
+      editorMode === 'bulk'
+        ? parseEnvContent(bulkEditorRef.current?.getContent() ?? bulkContent)
+        : formData.variables;
     const validVariables = variables.filter((variable) => variable.key);
     const dataToValidate = {
       name: formData.name,
@@ -197,7 +198,6 @@ export const EnvironmentsTab: React.FC = () => {
     });
   };
 
-
   const handleDelete = (id: string) => {
     setEnvironmentToDelete(id);
     setDeleteDialogOpen(true);
@@ -216,12 +216,12 @@ export const EnvironmentsTab: React.FC = () => {
     setEnvironmentToDelete(null);
   };
 
+  const deployHost = hosts.find((host) => host.id === showDeployModal?.host_id);
   const handleDeploy = async () => {
     if (!showDeployModal || !deployPath) return;
 
     try {
-      const host = hosts.find((candidate) => candidate.id === showDeployModal.host_id);
-      if (!host) {
+      if (!deployHost) {
         setErrorMessage(t('vault.hostNotFound'));
         setErrorDialogOpen(true);
         return;
@@ -230,7 +230,7 @@ export const EnvironmentsTab: React.FC = () => {
       await deployMutation.mutateAsync({
         envId: showDeployModal.id,
         params: {
-          connectionId: showDeployModal.host_id!,
+          connectionId: deployHost.id,
           remotePath: deployPath,
         },
       });
@@ -306,6 +306,7 @@ export const EnvironmentsTab: React.FC = () => {
       {showDeployModal && (
         <DeployEnvironmentModal
           environment={showDeployModal}
+          hostLabel={deployHost?.label}
           deployPath={deployPath}
           isDeploying={deployMutation.isPending}
           onDeployPathChange={setDeployPath}
