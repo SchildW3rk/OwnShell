@@ -13,36 +13,36 @@
      ======================================== */
 
   /* --- Backgrounds --- */
-  --background: 0 0% 100%; /* #ffffff - Main background */
-  --foreground: 240 10% 4%; /* #0a0a0f - Main text */
+  --background: 45 28.57% 97.25%;
+  --foreground: 60 4.55% 8.63%;
 
-  --surface: 0 0% 98%; /* #fafafa - Panels, headers, elevated surfaces */
-  --surface-foreground: 240 10% 4%; /* Text on surface */
+  --surface: 50 17.65% 93.33%;
+  --surface-foreground: 60 4.55% 8.63%;
 
-  --card: 0 0% 100%; /* #ffffff - Card/Panel background */
-  --card-foreground: 240 10% 4%; /* Text on cards */
+  --card: 45 28.57% 97.25%;
+  --card-foreground: 60 4.55% 8.63%;
 
-  --popover: 0 0% 100%; /* Dropdown/Popover background */
-  --popover-foreground: 240 10% 4%; /* Text in popovers */
+  --popover: 45 28.57% 97.25%;
+  --popover-foreground: 60 4.55% 8.63%;
 
-  /* --- Primary (Brand Cyan) --- */
-  --primary: 187 92% 43%; /* #06b6d4 - Primary actions */
-  --primary-foreground: 240 10% 4%; /* Text on primary */
+  /* --- Primary (Zeile30) --- */
+  --primary: 13.46 100% 58.04%;
+  --primary-foreground: 20 20% 5.88%;
 
   /* --- Secondary --- */
-  --secondary: 240 5% 96%; /* #f4f4f5 - Secondary backgrounds */
-  --secondary-foreground: 240 6% 10%; /* Text on secondary */
+  --secondary: 46.67 19.15% 90.78%;
+  --secondary-foreground: 60 4.55% 8.63%;
 
   /* --- Muted --- */
-  --muted: 240 5% 96%; /* #f4f4f5 - Muted backgrounds */
-  --muted-foreground: 240 4% 43%; /* Muted text */
+  --muted: 46.67 19.15% 90.78%;
+  --muted-foreground: 40 6.45% 36.47%;
 
-  /* --- Accent (VS Code Teal) --- */
-  --accent: 172 66% 50%; /* #4ec9b0 - Highlights, links */
-  --accent-foreground: 240 6% 10%; /* Text on accent */
+  /* --- Accent --- */
+  --accent: 14.18 90.16% 35.88%;
+  --accent-foreground: 45 28.57% 97.25%;
 
   /* --- Destructive --- */
-  --destructive: 12 76% 70%; /* #f48771 - Errors, delete */
+  --destructive: 352.07 84.62% 71.96%;
   --destructive-foreground: 240 10% 4%; /* Text on destructive */
 
   /* --- Success --- */
@@ -58,57 +58,57 @@
   --info-foreground: 240 10% 4%; /* Text on info */
 
   /* --- Border & Input --- */
-  --border: 240 6% 90%; /* #e4e4e7 - Default borders */
-  --input: 240 6% 90%; /* Input borders */
-  --ring: 187 92% 43%; /* Focus ring (primary) */
+  --border: 46.67 10.34% 82.94%;
+  --input: 42 6.58% 70.2%;
+  --ring: 14.51 86.44% 34.71%;
 
   /* --- Sidebar --- */
-  --sidebar: 240 6% 97%; /* #f7f7f8 - Sidebar background */
-  --sidebar-foreground: 240 6% 10%; /* Sidebar text */
-  --sidebar-muted: 240 4% 46%; /* Sidebar muted text */
-  --sidebar-accent: 187 92% 43%; /* Sidebar active/accent */
-  --sidebar-border: 240 6% 90%; /* Sidebar borders */
+  --sidebar: 50 17.65% 93.33%;
+  --sidebar-foreground: 60 4.55% 8.63%;
+  --sidebar-muted: 40 6.45% 36.47%;
+  --sidebar-accent: 14.18 90.16% 35.88%;
+  --sidebar-border: 46.67 10.34% 82.94%;
 
   /* --- Shell UI Surfaces --- */
-  --shell-rail: 240 6% 97%; /* Vertical icon rail */
-  --shell-rail-foreground: 240 6% 18%;
-  --shell-rail-muted: 240 4% 46%;
-  --shell-rail-hover: 240 5% 93%;
-  --shell-rail-active: 187 92% 43%;
-  --shell-rail-active-foreground: 240 10% 4%;
-  --shell-rail-border: 240 6% 88%;
+  --shell-rail: 50 17.65% 93.33%;
+  --shell-rail-foreground: 48 3.36% 29.22%;
+  --shell-rail-muted: 40 6.45% 36.47%;
+  --shell-rail-hover: 46.67 14.75% 88.04%;
+  --shell-rail-active: 14.18 90.16% 35.88%;
+  --shell-rail-active-foreground: 45 28.57% 97.25%;
+  --shell-rail-border: 46.67 10.34% 82.94%;
 
-  --shell-panel: 0 0% 100%; /* Context sidebars and tool panels */
-  --shell-panel-foreground: 240 10% 4%;
-  --shell-panel-muted: 240 4% 46%;
-  --shell-panel-hover: 240 5% 96%;
-  --shell-panel-active: 187 92% 43%;
-  --shell-panel-border: 240 6% 88%;
+  --shell-panel: 50 17.65% 93.33%;
+  --shell-panel-foreground: 60 4.55% 8.63%;
+  --shell-panel-muted: 40 6.45% 36.47%;
+  --shell-panel-hover: 46.67 14.75% 88.04%;
+  --shell-panel-active: 14.18 90.16% 35.88%;
+  --shell-panel-border: 46.67 10.34% 82.94%;
 
-  --shell-control: 240 5% 96%;
-  --shell-control-foreground: 240 6% 10%;
-  --shell-control-hover: 240 5% 92%;
-  --shell-control-active: 187 92% 43%;
-  --shell-control-active-foreground: 240 10% 4%;
-  --shell-control-border: 240 6% 88%;
-  --shell-focus-soft: 187 92% 43%;
+  --shell-control: 46.67 19.15% 90.78%;
+  --shell-control-foreground: 60 4.55% 8.63%;
+  --shell-control-hover: 46.67 14.75% 88.04%;
+  --shell-control-active: 14.18 90.16% 35.88%;
+  --shell-control-active-foreground: 45 28.57% 97.25%;
+  --shell-control-border: 42 6.58% 70.2%;
+  --shell-focus-soft: 13.46 100% 58.04%;
 
   /* --- Chart Colors (for data visualization) --- */
-  --chart-1: 187 92% 34%; /* Cyan */
-  --chart-2: 172 66% 35%; /* Teal */
-  --chart-3: 152 76% 32%; /* Green */
-  --chart-4: 38 92% 37%; /* Orange */
-  --chart-5: 12 76% 53%; /* Red */
+  --chart-1: 14.18 90.16% 35.88%;
+  --chart-2: 173.08 70.27% 29.02%;
+  --chart-3: 153.86 71.63% 27.65%;
+  --chart-4: 37.11 100% 29.8%;
+  --chart-5: 349.43 65.43% 47.65%;
 
   /* --- Editor --- */
-  --editor-background: 0 0% 100%;
+  --editor-background: 45 28.57% 97.25%;
   --syntax-keyword: 299 63% 40%;
-  --syntax-string: 114 34% 38%;
-  --syntax-number: 40 99% 31%;
+  --syntax-string: 112.62 39.39% 32.35%;
+  --syntax-number: 38.1 100% 26.86%;
   --syntax-function: 221 78% 48%;
   --syntax-property: 5 61% 45%;
-  --syntax-operator: 197 100% 32%;
-  --syntax-comment: 240 4% 43%;
+  --syntax-operator: 196.48 100% 27.84%;
+  --syntax-comment: 40 6.45% 36.47%;
 }
 
 [data-theme='dark'] {
@@ -116,37 +116,37 @@
      DARK MODE - Unified Dark Design
      ======================================== */
 
-  /* --- Backgrounds (cool dark shell) --- */
-  --background: 216 22% 6%; /* #0c0f13 - Main background */
-  --foreground: 214 18% 82%; /* Main text */
+  /* --- Backgrounds --- */
+  --background: 0 0% 3.14%;
+  --foreground: 45 18.18% 95.69%;
 
-  --surface: 216 22% 7%; /* Elevated app surfaces */
-  --surface-foreground: 214 18% 82%; /* Text on surface */
+  --surface: 0 0% 6.27%;
+  --surface-foreground: 45 18.18% 95.69%;
 
-  --card: 216 22% 7%; /* Same shell family */
-  --card-foreground: 214 18% 82%; /* Text on cards */
+  --card: 0 0% 6.27%;
+  --card-foreground: 45 18.18% 95.69%;
 
-  --popover: 216 22% 7%; /* Opaque dark popovers */
-  --popover-foreground: 214 18% 82%; /* Text in popovers */
+  --popover: 0 0% 6.27%;
+  --popover-foreground: 45 18.18% 95.69%;
 
-  /* --- Primary (Brand Cyan - same) --- */
-  --primary: 187 92% 43%; /* #06b6d4 */
-  --primary-foreground: 240 10% 4%;
+  /* --- Primary (Zeile30) --- */
+  --primary: 13.46 100% 58.04%;
+  --primary-foreground: 20 20% 5.88%;
 
   /* --- Secondary (subtle contrast for inputs) --- */
-  --secondary: 216 18% 10%; /* Subtle secondary surface */
-  --secondary-foreground: 214 16% 76%; /* Text on secondary */
+  --secondary: 0 0% 10.2%;
+  --secondary-foreground: 45 18.18% 95.69%;
 
   /* --- Muted --- */
-  --muted: 216 18% 12%; /* Muted dark surface */
-  --muted-foreground: 217 11% 58%; /* Muted text */
+  --muted: 0 0% 10.2%;
+  --muted-foreground: 0 0% 58.04%;
 
-  /* --- Accent (VS Code Teal - same) --- */
-  --accent: 172 66% 50%; /* #4ec9b0 */
-  --accent-foreground: 240 10% 4%;
+  /* --- Accent --- */
+  --accent: 18 100% 76.47%;
+  --accent-foreground: 20 20% 5.88%;
 
   /* --- Destructive (same) --- */
-  --destructive: 12 76% 70%; /* #f48771 */
+  --destructive: 353.82 100% 73.33%;
   --destructive-foreground: 240 10% 4%;
 
   /* --- Success (same) --- */
@@ -162,55 +162,55 @@
   --info-foreground: 240 10% 4%;
 
   /* --- Border & Input --- */
-  --border: 215 18% 18%; /* Softer dark borders */
-  --input: 215 18% 18%; /* Input borders */
-  --ring: 187 92% 43%; /* Focus ring (primary) */
+  --border: 0 0% 16.86%;
+  --input: 0 0% 28.63%;
+  --ring: 14.8 100% 70.59%;
 
   /* --- Sidebar (unified with background) --- */
-  --sidebar: 216 24% 7%; /* Same family as shell rail */
-  --sidebar-foreground: 214 18% 82%; /* Sidebar text */
-  --sidebar-muted: 217 11% 58%; /* Sidebar muted text */
-  --sidebar-accent: 187 92% 43%; /* Sidebar active/accent */
-  --sidebar-border: 240 6% 18%; /* #2a2a30 - Subtle border */
+  --sidebar: 0 0% 6.27%;
+  --sidebar-foreground: 45 18.18% 95.69%;
+  --sidebar-muted: 0 0% 58.04%;
+  --sidebar-accent: 13.46 100% 58.04%;
+  --sidebar-border: 0 0% 16.86%;
 
   /* --- Shell UI Surfaces --- */
-  --shell-rail: 216 24% 7%; /* #0d1219 - Vertical icon rail */
-  --shell-rail-foreground: 214 18% 78%;
-  --shell-rail-muted: 217 11% 53%;
-  --shell-rail-hover: 216 21% 11%;
-  --shell-rail-active: 187 72% 58%;
-  --shell-rail-active-foreground: 220 18% 8%;
-  --shell-rail-border: 215 18% 15%;
+  --shell-rail: 0 0% 6.27%;
+  --shell-rail-foreground: 45 4.44% 82.35%;
+  --shell-rail-muted: 0 0% 58.04%;
+  --shell-rail-hover: 0 0% 14.12%;
+  --shell-rail-active: 13.46 100% 58.04%;
+  --shell-rail-active-foreground: 20 20% 5.88%;
+  --shell-rail-border: 0 0% 16.86%;
 
-  --shell-panel: 216 22% 8%; /* Context sidebars and tool panels */
-  --shell-panel-foreground: 214 18% 82%;
-  --shell-panel-muted: 217 11% 58%;
-  --shell-panel-hover: 216 18% 12%;
-  --shell-panel-active: 187 72% 58%;
-  --shell-panel-border: 215 18% 16%;
+  --shell-panel: 0 0% 6.27%;
+  --shell-panel-foreground: 45 18.18% 95.69%;
+  --shell-panel-muted: 0 0% 58.04%;
+  --shell-panel-hover: 0 0% 14.12%;
+  --shell-panel-active: 13.46 100% 58.04%;
+  --shell-panel-border: 0 0% 16.86%;
 
-  --shell-control: 216 18% 10%;
-  --shell-control-foreground: 214 18% 82%;
-  --shell-control-hover: 216 18% 14%;
-  --shell-control-active: 187 72% 58%;
-  --shell-control-active-foreground: 220 18% 8%;
-  --shell-control-border: 215 18% 18%;
-  --shell-focus-soft: 187 72% 58%;
+  --shell-control: 0 0% 10.2%;
+  --shell-control-foreground: 45 18.18% 95.69%;
+  --shell-control-hover: 0 0% 14.12%;
+  --shell-control-active: 13.46 100% 58.04%;
+  --shell-control-active-foreground: 20 20% 5.88%;
+  --shell-control-border: 0 0% 28.63%;
+  --shell-focus-soft: 13.46 100% 58.04%;
 
   /* --- Chart Colors (same) --- */
-  --chart-1: 187 92% 43%;
-  --chart-2: 172 66% 50%;
-  --chart-3: 152 76% 40%;
-  --chart-4: 38 92% 50%;
-  --chart-5: 12 76% 70%;
+  --chart-1: 13.46 100% 58.04%;
+  --chart-2: 171.83 66.27% 50%;
+  --chart-3: 151.92 76.47% 40%;
+  --chart-4: 38.04 92.16% 50%;
+  --chart-5: 12.31 76.47% 70%;
 
   /* --- Editor --- */
-  --editor-background: 220 13% 18%;
+  --editor-background: 0 0% 3.14%;
   --syntax-keyword: 286 60% 67%;
-  --syntax-string: 95 38% 62%;
-  --syntax-number: 29 54% 61%;
+  --syntax-string: 94.86 38.14% 61.96%;
+  --syntax-number: 18 100% 76.47%;
   --syntax-function: 207 82% 66%;
   --syntax-property: 355 65% 67%;
-  --syntax-operator: 187 47% 55%;
-  --syntax-comment: 220 12% 65%;
+  --syntax-operator: 186.67 46.96% 54.9%;
+  --syntax-comment: 0 0% 58.04%;
 }

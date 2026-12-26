@@ -1,3 +1,4 @@
+import { ProjectFilePath } from './ProjectFilePath';
 import React from 'react';
 import type { GitCodeEntry, GitCodeErrorCode } from '@ownshell/core';
 import {
@@ -238,8 +239,15 @@ const TreeEntry: React.FC<TreeDirectoryProps & { entry: GitCodeEntry }> = ({ ent
   const { depth, expanded, selection, onToggleDirectory, onOpenFile } = props;
   const isDirectory = entry.kind === 'directory';
   const isOpen = isDirectory && expanded.has(entry.path);
-  const selected = selection.path === entry.path && selection.kind === (isDirectory ? 'directory' : 'file');
-  const Icon = isDirectory ? (isOpen ? FolderOpen : Folder) : entry.kind === 'submodule' ? Box : FileCode2;
+  const selected =
+    selection.path === entry.path && selection.kind === (isDirectory ? 'directory' : 'file');
+  const Icon = isDirectory
+    ? isOpen
+      ? FolderOpen
+      : Folder
+    : entry.kind === 'submodule'
+      ? Box
+      : FileCode2;
 
   return (
     <>
@@ -304,7 +312,9 @@ const FileView: React.FC<FileViewProps> = ({ projectId, path, rootPath, bare, he
   };
 
   const placeholderCode =
-    query.error instanceof ProjectGitCodeError && query.error.code && PLACEHOLDER_CODES.has(query.error.code)
+    query.error instanceof ProjectGitCodeError &&
+    query.error.code &&
+    PLACEHOLDER_CODES.has(query.error.code)
       ? query.error.code
       : null;
 
@@ -313,9 +323,7 @@ const FileView: React.FC<FileViewProps> = ({ projectId, path, rootPath, bare, he
       <div className="flex h-9 shrink-0 items-center gap-3 border-b border-border px-3">
         <FileCode2 aria-hidden className="h-4 w-4 shrink-0 text-primary" />
         {heading && <span className="shrink-0 text-xs font-medium text-foreground">{heading}</span>}
-        <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground" translate="no" title={path}>
-          {path}
-        </span>
+        <ProjectFilePath path={path} />
         {query.data && (
           <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
             {t('projects.codeFileSize', { bytes: query.data.byteLength })}
@@ -327,7 +335,11 @@ const FileView: React.FC<FileViewProps> = ({ projectId, path, rootPath, bare, he
           title={copyValue}
           className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-1 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
-          {copied ? <Check aria-hidden className="h-3.5 w-3.5 text-success" /> : <Copy aria-hidden className="h-3.5 w-3.5" />}
+          {copied ? (
+            <Check aria-hidden className="h-3.5 w-3.5 text-success" />
+          ) : (
+            <Copy aria-hidden className="h-3.5 w-3.5" />
+          )}
           {copied ? t('projects.copied') : t('projects.codeCopyPath')}
         </button>
       </div>
@@ -340,13 +352,20 @@ const FileView: React.FC<FileViewProps> = ({ projectId, path, rootPath, bare, he
         ) : placeholderCode ? (
           <div className="flex h-full flex-col items-center justify-center px-6 text-center">
             <FileWarning aria-hidden className="mb-2 h-7 w-7 text-muted-foreground" />
-            <p className="max-w-md text-sm text-muted-foreground">{t(codeErrorKeys[placeholderCode])}</p>
+            <p className="max-w-md text-sm text-muted-foreground">
+              {t(codeErrorKeys[placeholderCode])}
+            </p>
           </div>
         ) : query.isError ? (
           <div className="flex h-full flex-col items-center justify-center px-6 text-center">
             <AlertCircle aria-hidden className="mb-2 h-7 w-7 text-destructive" />
             <p className="max-w-xl text-sm text-destructive">{errorMessage(query.error, t)}</p>
-            <Button variant="secondary" size="sm" className="mt-3" onClick={() => void query.refetch()}>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="mt-3"
+              onClick={() => void query.refetch()}
+            >
               {t('projects.retry')}
             </Button>
           </div>
@@ -361,19 +380,36 @@ const FileView: React.FC<FileViewProps> = ({ projectId, path, rootPath, bare, he
 const README_PATTERN = /^readme(\.md|\.markdown)?$/i;
 
 // shortcut: README is shown as highlighted markdown source; no markdown renderer is installed.
-const DirectoryReadme: React.FC<Omit<FileViewProps, 'heading'>> = ({ projectId, path, rootPath, bare }) => {
+const DirectoryReadme: React.FC<Omit<FileViewProps, 'heading'>> = ({
+  projectId,
+  path,
+  rootPath,
+  bare,
+}) => {
   const { t } = useTranslation();
   const query = useProjectGitCodeDirectory(projectId, path, true);
-  const readme = query.data?.entries.find((entry) => entry.kind === 'file' && README_PATTERN.test(entry.name));
+  const readme = query.data?.entries.find(
+    (entry) => entry.kind === 'file' && README_PATTERN.test(entry.name)
+  );
 
   if (readme) {
-    return <FileView projectId={projectId} path={readme.path} rootPath={rootPath} bare={bare} heading="README" />;
+    return (
+      <FileView
+        projectId={projectId}
+        path={readme.path}
+        rootPath={rootPath}
+        bare={bare}
+        heading="README"
+      />
+    );
   }
   return (
     <div className="flex h-full flex-col items-center justify-center px-6 text-center">
       <FileCode2 aria-hidden className="h-8 w-8 text-muted-foreground" />
       <h3 className="mt-4 font-medium text-foreground">{t('projects.codeSelectFile')}</h3>
-      <p className="mt-1 max-w-md text-sm text-muted-foreground">{t('projects.codeHeadDescription')}</p>
+      <p className="mt-1 max-w-md text-sm text-muted-foreground">
+        {t('projects.codeHeadDescription')}
+      </p>
     </div>
   );
 };
@@ -468,11 +504,14 @@ const QuickOpen: React.FC<QuickOpenProps> = ({ projectId, onClose, onOpen }) => 
   };
 
   return (
-    <div className="absolute inset-0 z-20 flex justify-center bg-background/40 pt-10" onMouseDown={onClose}>
+    <div
+      className="absolute inset-0 z-20 flex justify-center bg-background/40 pt-10"
+      onMouseDown={onClose}
+    >
       <div
         role="dialog"
         aria-label={t('projects.codeQuickOpen')}
-        className="flex h-fit max-h-[70%] w-full max-w-xl flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-xl"
+        className="shell-dialog flex h-fit max-h-[70%] w-full max-w-xl flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-xl"
         onMouseDown={(event) => event.stopPropagation()}
       >
         <input
@@ -497,10 +536,11 @@ const QuickOpen: React.FC<QuickOpenProps> = ({ projectId, onClose, onOpen }) => 
           ) : filesQuery.isError ? (
             <p className="px-3 py-2 text-xs text-destructive">{filesQuery.error.message}</p>
           ) : results.length === 0 ? (
-            <p className="px-3 py-2 text-xs text-muted-foreground">{t('projects.codeQuickOpenEmpty')}</p>
+            <p className="px-3 py-2 text-xs text-muted-foreground">
+              {t('projects.codeQuickOpenEmpty')}
+            </p>
           ) : (
             results.map((path, index) => {
-              const slash = path.lastIndexOf('/');
               return (
                 <button
                   key={path}
@@ -515,14 +555,15 @@ const QuickOpen: React.FC<QuickOpenProps> = ({ projectId, onClose, onOpen }) => 
                   )}
                   translate="no"
                 >
-                  <span className="shrink-0 text-foreground">{path.slice(slash + 1)}</span>
-                  <span className="min-w-0 truncate text-xs">{slash > 0 ? path.slice(0, slash) : ''}</span>
+                  <ProjectFilePath path={path} />
                 </button>
               );
             })
           )}
           {filesQuery.data?.truncated && (
-            <p className="px-3 py-1 text-[11px] text-warning">{t('projects.codeFileListTruncated')}</p>
+            <p className="px-3 py-1 text-[11px] text-warning">
+              {t('projects.codeFileListTruncated')}
+            </p>
           )}
         </div>
       </div>

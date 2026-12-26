@@ -68,8 +68,15 @@ export const ContainerStatsCharts: React.FC<ContainerStatsChartsProps> = ({
         <div className="bg-surface border border-border rounded px-3 py-2 text-xs">
           <p className="text-muted-foreground mb-1">{label}</p>
           {payload.map((entry: any) => (
-            <p key={entry.dataKey || entry.name} className="flex items-center gap-1.5 text-surface-foreground">
-              <span className="size-2 shrink-0 rounded-full" aria-hidden style={{ backgroundColor: entry.color }} />
+            <p
+              key={entry.dataKey || entry.name}
+              className="flex items-center gap-1.5 text-surface-foreground"
+            >
+              <span
+                className="size-2 shrink-0 rounded-full"
+                aria-hidden
+                style={{ backgroundColor: entry.color }}
+              />
               {entry.name}: {typeof entry.value === 'number' ? entry.value.toFixed(2) : entry.value}
               {entry.unit || ''}
             </p>
@@ -81,10 +88,10 @@ export const ContainerStatsCharts: React.FC<ContainerStatsChartsProps> = ({
   };
 
   return (
-    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-4">
+    <div className="grid grid-cols-1 @2xl:grid-cols-2 gap-3">
       {/* CPU Usage Chart */}
-      <div className="bg-surface rounded-lg p-4 border border-border">
-        <div className="flex items-center gap-2 mb-3">
+      <div className="min-w-0 bg-surface rounded p-3 border border-border">
+        <div className="flex flex-wrap items-center gap-2 mb-3">
           <Cpu className="w-4 h-4 text-primary" />
           <h3 className="text-sm font-medium text-foreground">
             {t('docker.cpuUsage', 'CPU Usage')}
@@ -132,8 +139,8 @@ export const ContainerStatsCharts: React.FC<ContainerStatsChartsProps> = ({
       </div>
 
       {/* Memory Usage Chart */}
-      <div className="bg-surface rounded-lg p-4 border border-border">
-        <div className="flex items-center gap-2 mb-3">
+      <div className="min-w-0 bg-surface rounded p-3 border border-border">
+        <div className="flex flex-wrap items-center gap-2 mb-3">
           <HardDrive className="w-4 h-4 text-accent" />
           <h3 className="text-sm font-medium text-foreground">
             {t('docker.memoryUsage', 'Memory Usage')}
@@ -200,8 +207,8 @@ export const ContainerStatsCharts: React.FC<ContainerStatsChartsProps> = ({
       </div>
 
       {/* Network I/O Chart */}
-      <div className="bg-surface rounded-lg p-4 border border-border">
-        <div className="flex items-center gap-2 mb-3">
+      <div className="min-w-0 bg-surface rounded p-3 border border-border">
+        <div className="flex flex-wrap items-center gap-2 mb-3">
           <Network className="w-4 h-4 text-info" />
           <h3 className="text-sm font-medium text-foreground">
             {t('docker.networkIO', 'Network I/O')}
@@ -251,14 +258,16 @@ export const ContainerStatsCharts: React.FC<ContainerStatsChartsProps> = ({
       </div>
 
       {/* Process Count Chart */}
-      <div className="bg-surface rounded-lg p-4 border border-border">
-        <div className="flex items-center gap-2 mb-3">
+      <div className="min-w-0 bg-surface rounded p-3 border border-border">
+        <div className="flex flex-wrap items-center gap-2 mb-3">
           <Hash className="w-4 h-4 text-warning" />
           <h3 className="text-sm font-medium text-foreground">
             {t('docker.processes', 'Processes')}
           </h3>
           {stats && (
-            <span className="ml-auto text-sm font-medium text-surface-foreground">{stats.pids}</span>
+            <span className="ml-auto text-sm font-medium text-surface-foreground">
+              {stats.pids}
+            </span>
           )}
         </div>
         <ResponsiveContainer width="100%" height={150}>

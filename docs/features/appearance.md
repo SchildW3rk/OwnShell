@@ -1,6 +1,6 @@
 # Appearance
 
-Open **Settings → General → Appearance** to change the colors and size of the OwnShell desktop interface. Changes take effect immediately and persist on this device.
+Open **Settings → Appearance** to change the colors and size of the OwnShell desktop interface. Changes take effect immediately and persist on this device.
 
 ## Themes and color mode
 
@@ -22,4 +22,4 @@ Set **UI scale** between 90% and 125% in 5-point increments. Use the separate te
 
 ## Open-source licenses
 
-Open **Settings → Open-source licenses** to search the license information for OwnShell, the theme palettes, and the direct libraries the desktop app ships with.
+Open **Settings → Help & About → Open-source licenses** to search the license information for OwnShell, the theme palettes, and the direct libraries the desktop app ships with.

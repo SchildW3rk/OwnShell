@@ -10,7 +10,7 @@ Lege ein Projekt mit Name, Host, Repository-Pfad und optional dem Namen des Comp
 
 ## So funktioniert es
 
-Alle Git-Befehle laufen **auf dem Server** über SSH (`git -C <path> …`). Nichts wird auf deinen Mac geklont, und du brauchst `git` auf dem Server. Die **Übersicht** zeigt kopierfertige `git clone ssh://…`- und `git remote add`-Befehle, falls du eine lokale Kopie möchtest.
+Alle Git-Befehle laufen **auf dem Server** über SSH (`git -C <path> …`). Nichts wird auf deinen Mac geklont, und du brauchst `git` auf dem Server. Unter **Übersicht → Repository-Zugriff** findest du kopierfertige `git clone ssh://…`- und `git remote add`-Befehle, falls du eine lokale Kopie möchtest.
 
 ## Bereiche
 
@@ -20,7 +20,7 @@ Alle Git-Befehle laufen **auf dem Server** über SSH (`git -C <path> …`). Nich
 - **Verlauf**: Commits, 50 pro Seite, durchsuchbar nach Nachricht oder Autor. Öffne einen Commit, um die geänderten Dateien und seinen Diff zu sehen.
 - **Branches**: lokale und Remote-Branches mit Ahead/Behind-Zählern. Branches erstellen, wechseln und löschen. Das Auschecken eines Remote-Branches erstellt einen lokalen Tracking-Branch. Zum Wechseln muss das Arbeitsverzeichnis sauber sein.
 
-![Split-Diff mit Hervorhebung auf Wortebene](/screenshots/projects-diff.png)
+![Geänderte Dateien mit übergeordnetem Ordner und hervorgehobenen Unterschieden](/screenshots/projects-diff.png)
 
 OwnShell führt kein Push, Pull, Fetch oder Merge aus. Das erledigst du im Terminal.
 

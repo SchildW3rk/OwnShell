@@ -240,6 +240,14 @@ class SFTPConnectionManager {
     }
   }
 
+  // Never reconnect automatically when checking an old failure.
+  activeTransferClient(hostId: string, failedAt: number): ISSHSFTP | null {
+    const id = this.queueConnections.get(hostId);
+    const connection = id ? this.connections.get(id) : undefined;
+    if (!connection || connection.createdAt > failedAt || !this.isConnected(connection.id)) return null;
+    return connection.sftpClient;
+  }
+
   /**
    * Resolve a queue-owned transport. A standalone pane's connection must not be
    * borrowed: its unmount cleanup is allowed to disconnect that connection.

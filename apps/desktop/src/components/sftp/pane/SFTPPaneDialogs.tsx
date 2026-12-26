@@ -1,10 +1,78 @@
 import React from 'react';
 import type { SFTPFileEntry } from '@ownshell/core';
-import { Loader2 } from 'lucide-react';
-import { Button } from '@ownshell/ui';
+import { Button, ConfirmDialog, FormInput, Modal } from '@ownshell/ui';
 import { useTranslation } from 'react-i18next';
 
+import { displayRemotePath } from './utils';
 import type { SFTPRenameDialogState } from './types';
+
+interface NamePromptProps {
+  title: string;
+  action: string;
+  value: string;
+  isPending: boolean;
+  onClose: () => void;
+  onNameChange: (value: string) => void;
+  onSubmit: () => void;
+}
+
+function NamePrompt({
+  title,
+  action,
+  value,
+  isPending,
+  onClose,
+  onNameChange,
+  onSubmit,
+}: NamePromptProps) {
+  const { t } = useTranslation();
+  const formId = React.useId();
+  return (
+    <Modal
+      isOpen
+      title={title}
+      size="sm"
+      closeOnBackdrop={false}
+      showCloseButton={!isPending}
+      onClose={() => {
+        if (!isPending) onClose();
+      }}
+      footer={
+        <>
+          <Button size="sm" variant="secondary" disabled={isPending} onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button
+            size="sm"
+            type="submit"
+            form={formId}
+            isLoading={isPending}
+            disabled={!value.trim()}
+          >
+            {action}
+          </Button>
+        </>
+      }
+    >
+      <form
+        id={formId}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!isPending && value.trim()) onSubmit();
+        }}
+      >
+        <FormInput
+          type="text"
+          aria-label={t('files.name')}
+          autoFocus
+          value={value}
+          onChange={(event) => onNameChange(event.target.value)}
+          disabled={isPending}
+        />
+      </form>
+    </Modal>
+  );
+}
 
 interface RenameDialogProps {
   renameDialog: SFTPRenameDialogState | null;
@@ -25,36 +93,15 @@ export const RenameDialog: React.FC<RenameDialogProps> = ({
   if (!renameDialog) return null;
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-      <div className="bg-surface border border-border rounded p-4 w-80">
-        <h3 className="text-sm font-semibold text-foreground mb-3">{t('files.rename')}</h3>
-        <input
-          type="text"
-          value={renameDialog.newName}
-          onChange={(e) => onNameChange(e.target.value)}
-          className="w-full px-3 py-2 bg-background border border-border rounded text-foreground text-sm focus:outline-none focus:border-primary mb-3"
-          autoFocus
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && renameDialog.newName.trim()) onSave();
-            if (e.key === 'Escape') onClose();
-          }}
-        />
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" size="sm" onClick={onClose} className="no-drag">
-            {t('common.cancel')}
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={onSave}
-            disabled={isPending}
-            className="no-drag"
-          >
-            {isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : t('common.save')}
-          </Button>
-        </div>
-      </div>
-    </div>
+    <NamePrompt
+      title={t('files.rename')}
+      action={t('common.save')}
+      value={renameDialog.newName}
+      isPending={isPending}
+      onClose={onClose}
+      onNameChange={onNameChange}
+      onSubmit={onSave}
+    />
   );
 };
 
@@ -79,36 +126,15 @@ export const MkdirDialog: React.FC<MkdirDialogProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-      <div className="bg-surface border border-border rounded p-4 w-80">
-        <h3 className="text-sm font-semibold text-foreground mb-3">{t('files.newFolder')}</h3>
-        <input
-          type="text"
-          value={mkdirName}
-          onChange={(e) => onNameChange(e.target.value)}
-          className="w-full px-3 py-2 bg-background border border-border rounded text-foreground text-sm focus:outline-none focus:border-primary mb-3"
-          autoFocus
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && mkdirName.trim()) onCreate();
-            if (e.key === 'Escape') onClose();
-          }}
-        />
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" size="sm" onClick={onClose} className="no-drag">
-            {t('common.cancel')}
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={onCreate}
-            disabled={isPending}
-            className="no-drag"
-          >
-            {isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : t('files.create')}
-          </Button>
-        </div>
-      </div>
-    </div>
+    <NamePrompt
+      title={t('files.newFolder')}
+      action={t('files.create')}
+      value={mkdirName}
+      isPending={isPending}
+      onClose={onClose}
+      onNameChange={onNameChange}
+      onSubmit={onCreate}
+    />
   );
 };
 
@@ -133,40 +159,20 @@ export const CreateFileDialog: React.FC<CreateFileDialogProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-      <div className="bg-surface border border-border rounded p-4 w-80">
-        <h3 className="text-sm font-semibold text-foreground mb-3">{t('files.newFile')}</h3>
-        <input
-          type="text"
-          value={fileName}
-          onChange={(e) => onNameChange(e.target.value)}
-          className="w-full px-3 py-2 bg-background border border-border rounded text-foreground text-sm focus:outline-none focus:border-primary mb-3"
-          autoFocus
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && fileName.trim()) onCreate();
-            if (e.key === 'Escape') onClose();
-          }}
-        />
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" size="sm" onClick={onClose} className="no-drag">
-            {t('common.cancel')}
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={onCreate}
-            disabled={isPending}
-            className="no-drag"
-          >
-            {isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : t('files.create')}
-          </Button>
-        </div>
-      </div>
-    </div>
+    <NamePrompt
+      title={t('files.newFile')}
+      action={t('files.create')}
+      value={fileName}
+      isPending={isPending}
+      onClose={onClose}
+      onNameChange={onNameChange}
+      onSubmit={onCreate}
+    />
   );
 };
 
 interface DeleteDialogProps {
+  host: string;
   file: SFTPFileEntry | null;
   isPending: boolean;
   onClose: () => void;
@@ -174,6 +180,7 @@ interface DeleteDialogProps {
 }
 
 export const DeleteDialog: React.FC<DeleteDialogProps> = ({
+  host,
   file,
   isPending,
   onClose,
@@ -183,32 +190,18 @@ export const DeleteDialog: React.FC<DeleteDialogProps> = ({
   if (!file) return null;
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-      <div className="bg-surface border border-border rounded p-4 w-80">
-        <h3 className="text-sm font-semibold text-foreground mb-2">
-          {t('files.deleteTitle', {
-            type: file.type === 'directory' ? t('files.deleteFolder') : t('files.deleteFile'),
-          })}
-        </h3>
-        <p className="text-sm text-muted-foreground mb-3">
-          {t('files.deleteConfirm')}{' '}
-          <span className="text-foreground font-medium">{file.name}</span>?
-        </p>
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" size="sm" onClick={onClose} className="no-drag">
-            {t('common.cancel')}
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={onDelete}
-            disabled={isPending}
-            className="no-drag bg-destructive hover:bg-destructive/80"
-          >
-            {isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : t('files.delete')}
-          </Button>
-        </div>
-      </div>
-    </div>
+    <ConfirmDialog
+      isOpen
+      variant="danger"
+      title={t('files.deleteTitle', {
+        type: file.type === 'directory' ? t('files.deleteFolder') : t('files.deleteFile'),
+      })}
+      message={t('files.deletePath', { name: file.name, host, path: displayRemotePath(file.path) })}
+      isLoading={isPending}
+      cancelLabel={t('common.cancel')}
+      confirmLabel={t('files.delete')}
+      onCancel={onClose}
+      onConfirm={onDelete}
+    />
   );
 };

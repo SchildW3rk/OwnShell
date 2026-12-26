@@ -10,6 +10,7 @@ import { Modal, Button, Input } from '@ownshell/ui';
 import { FolderPlus, Loader2 } from 'lucide-react';
 
 interface CreateSchemaDialogProps {
+  targetLabel?: string;
   isOpen: boolean;
   onClose: () => void;
   onConfirm: (name: string, options?: Record<string, unknown>) => void;
@@ -17,6 +18,7 @@ interface CreateSchemaDialogProps {
 }
 
 export const CreateSchemaDialog: React.FC<CreateSchemaDialogProps> = ({
+  targetLabel,
   isOpen,
   onClose,
   onConfirm,
@@ -57,6 +59,9 @@ export const CreateSchemaDialog: React.FC<CreateSchemaDialogProps> = ({
   return (
     <Modal isOpen={isOpen} onClose={handleClose} title={t('db.createSchema', 'Create Schema')}>
       <form onSubmit={handleSubmit} className="space-y-4">
+        {targetLabel && (
+          <p className="break-all font-mono text-xs text-muted-foreground">{targetLabel}</p>
+        )}
         {/* Schema Name */}
         <div>
           <label htmlFor="schema-name" className="block text-sm font-medium text-foreground mb-1">

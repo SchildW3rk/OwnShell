@@ -467,7 +467,7 @@ export const TeamServerTab: React.FC = () => {
         )}
       </section>
 
-      <form className="space-y-2" onSubmit={(event) => void connectByAddress(event)}>
+      <form className="max-w-2xl space-y-2 border-t border-border pt-4" onSubmit={(event) => void connectByAddress(event)}>
         <h3 className="text-sm font-medium text-foreground">{t(`${NS}.byAddress`)}</h3>
         <p className="text-xs text-muted-foreground">{t(`${NS}.byAddressHint`)}</p>
         <div className="flex max-w-xl gap-2">

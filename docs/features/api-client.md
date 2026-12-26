@@ -14,7 +14,7 @@ Requests live in folders in the sidebar. Folders can be nested; the top-level fo
 - **New Request** / **New Folder** from the sidebar or a folder's context menu. Rename, duplicate (`<name> (Copy)`), move up/down, sort by name and delete from the same menu.
 - The filter box matches name, method or URL. Esc clears it.
 - Methods: GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS.
-- The editor has the sections **Params**, **Auth**, **Headers**, **Body**, **Variables**, **Tests** and **Settings**. Badges show what is filled in.
+- The editor has the sections **Params**, **Auth**, **Headers**, **Body**, **Variables**, **Tests** and **Settings**. Badges show what is filled in. In a narrow pane, open **More** to reach the other tabs.
 - **Params** are appended to any query already in the URL; the URL's own encoding is kept as typed. Only enabled rows with a key are sent.
 - Header and param rows can be toggled one by one, with bulk **Enable All**, **Disable All** and **Delete Disabled**.
 - Switch between a horizontal and a vertical layout; panels are resizable.
@@ -199,12 +199,14 @@ Choose the **GraphQL** body type to get a query editor, **Variables (JSON)** and
 
 Switch a request to **WebSocket** in the URL bar menu, then connect.
 
-![WebSocket session with sent and received messages](/screenshots/api-websocket.png)
+![Search in WebSocket messages](/screenshots/api-websocket.png)
 
 - Uses the same auth, variables, cookies, TLS setting and SSH route as HTTP requests. The timeout applies to the handshake.
 - Send **text** messages with ⌘↩ from the composer; **Format JSON** tidies the message. Received binary messages show as a placeholder with their size.
 - Messages up to 4 MB. The log keeps the last 1000 messages (or about 5 million characters).
 - No compression and no subprotocols.
+
+For WebSocket and server-sent events, search the received messages or scroll up to read without following the live stream. Click the new message count to return to the latest entry.
 
 ## Server-Sent Events
 
@@ -212,7 +214,7 @@ A response with `Content-Type: text/event-stream` is streamed live as a list of 
 
 ## Collection runner and tests
 
-**Run folder** runs every saved request in a folder one after another (sub-folders first, in sidebar order), up to 500 requests. Unsaved changes are not included and WebSocket requests are skipped. Enable **Stop on first failure** to stop early.
+**Run folder** runs every saved request in a folder one after another (sub-folders first, in sidebar order), up to 500 requests. Unsaved changes are not included and WebSocket requests are skipped. Enable **Stop on first failure** to stop early. If a check fails, choose **Go to check** to open its condition in the request editor.
 
 ### Assertions
 

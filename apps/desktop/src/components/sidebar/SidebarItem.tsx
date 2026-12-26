@@ -50,7 +50,7 @@ export const SidebarItem: React.FC<SidebarItemProps> = ({
           className={cn(
             'w-full flex items-center justify-center p-2 rounded-md transition-colors',
             isActive
-              ? 'bg-shell-panel-active/10 border border-shell-panel-active'
+              ? 'bg-shell-panel-active/10 text-shell-panel-foreground'
               : 'text-shell-panel-foreground hover:bg-shell-panel-hover'
           )}
         >
@@ -58,8 +58,8 @@ export const SidebarItem: React.FC<SidebarItemProps> = ({
             className={cn(
               'w-6 h-6 rounded flex items-center justify-center',
               isActive
-                ? 'bg-shell-control-active text-shell-control-active-foreground'
-                : 'bg-shell-control text-shell-control-foreground'
+                ? 'text-shell-panel-foreground dark:text-shell-rail-active'
+                : 'text-shell-control-foreground'
             )}
           >
             <span className={cn('w-3 h-3', isActive ? '' : iconColorClass)}>{icon}</span>
@@ -95,9 +95,9 @@ export const SidebarItem: React.FC<SidebarItemProps> = ({
       onContextMenu={actionContextMenu.handleContextMenu}
       onKeyDown={(e) => e.key === 'Enter' && onClick?.()}
       className={cn(
-        'w-full group flex items-center gap-2 p-2 rounded-md cursor-pointer transition-colors text-left',
+        'w-full group flex items-center gap-2 p-2 rounded-md cursor-pointer transition-colors text-left focus-visible:outline-2 focus-visible:outline-ring',
         isActive
-          ? 'bg-shell-panel-active/10 border border-shell-panel-active'
+          ? 'bg-shell-panel-active/10 text-shell-panel-foreground'
           : 'hover:bg-shell-panel-hover text-shell-panel-foreground'
       )}
     >
@@ -106,8 +106,8 @@ export const SidebarItem: React.FC<SidebarItemProps> = ({
         className={cn(
           'flex-shrink-0 w-7 h-7 rounded flex items-center justify-center',
           isActive
-            ? 'bg-shell-control-active text-shell-control-active-foreground'
-            : 'bg-shell-control text-shell-control-foreground'
+            ? 'text-shell-panel-foreground dark:text-shell-rail-active'
+            : 'text-shell-control-foreground'
         )}
       >
         <span className={cn('w-3.5 h-3.5', isActive ? '' : iconColorClass)}>{icon}</span>

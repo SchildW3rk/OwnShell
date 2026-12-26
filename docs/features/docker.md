@@ -2,7 +2,7 @@
 
 The **Docker** tab works on every SSH session and on local sessions (using the `docker` CLI on your Mac).
 
-![Docker containers with live usage and logs](/screenshots/docker.png)
+![Containers with image, state and actions](/screenshots/docker.png)
 
 ## Requirements
 
@@ -15,7 +15,7 @@ The **Docker** tab works on every SSH session and on local sessions (using the `
 - List containers and **start**, **stop**, **restart** or **remove** them (only stopped containers can be removed). Containers of one compose project can be controlled together.
 - Container details:
   - **Usage**: CPU and memory from `docker stats`, refreshed every 2 seconds.
-  - **Logs**: the last 100 lines (up to 1000). Live follow over SSH.
+  - **Logs** shows the last 500 lines by default. Live mode keeps up to 1,000 lines in memory. Search loaded lines, filter by level and use the arrows to move between matches. Scroll up to pause automatic scrolling. Click the new line count to return to the live output.
   - **Console**: a shell inside the container (`docker exec -it … /bin/sh`), over SSH.
   - **Ports** (over SSH) and **Networks**.
 

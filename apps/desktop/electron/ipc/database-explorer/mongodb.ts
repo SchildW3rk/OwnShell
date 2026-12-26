@@ -154,7 +154,8 @@ export function setupMongoDBHandlers() {
         });
         return { success: true, documents: documents.map(snapshotDocument) };
       } catch (error) {
-        logger.error('Failed to find MongoDB documents', params, error);
+        // Filters and driver messages can contain values entered in the query builder.
+        logger.error('Failed to find MongoDB documents', { type: error instanceof Error ? error.name : 'unknown' });
         return {
           success: false,
           error: error instanceof Error ? error.message : 'Failed to find documents',
@@ -328,7 +329,7 @@ export function setupMongoDBHandlers() {
           truncated: results.length > MAX_AGGREGATION_RESULTS,
         };
       } catch (error) {
-        logger.error('Failed to run MongoDB aggregation', params, error);
+        logger.error('Failed to run MongoDB aggregation', { type: error instanceof Error ? error.name : 'unknown' });
         return {
           success: false,
           error: error instanceof Error ? error.message : 'Failed to run aggregation',

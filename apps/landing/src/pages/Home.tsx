@@ -1,3 +1,4 @@
+import { LightTrail } from '../components/LightTrail';
 import { Header } from '../components/Header';
 import { Hero } from '../components/Hero';
 import { Features } from '../components/Features';
@@ -8,10 +9,11 @@ import { Footer } from '../components/Footer';
 
 export function Home() {
   return (
-    <div className="min-h-screen bg-[#0a0a0f]">
+    <div className="landing">
       <Header />
-      <main className="pt-16">
+      <main>
         <Hero />
+        <LightTrail />
         <Features />
         <Security />
         <OpenSource />

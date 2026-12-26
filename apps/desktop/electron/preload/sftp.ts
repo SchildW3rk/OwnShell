@@ -93,6 +93,10 @@ export function createSftpStandaloneApi(ipcRenderer: IpcRenderer) {
 export function createSftpTransferApi(ipcRenderer: IpcRenderer) {
   return {
     // Queue operations
+    canRetry: (transferId: string): Promise<{ success: boolean; allowed?: boolean }> =>
+      ipcRenderer.invoke('sftp:transfer:can-retry', { transferId }),
+    retry: (transferId: string): Promise<{ success: boolean }> =>
+      ipcRenderer.invoke('sftp:transfer:retry', { transferId }),
     add: (params: {
       hostId: string;
       type: 'upload' | 'download';

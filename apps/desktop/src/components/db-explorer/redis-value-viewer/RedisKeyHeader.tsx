@@ -55,7 +55,7 @@ export const RedisKeyHeader: React.FC<RedisKeyHeaderProps> = ({
   onSetTtl,
   onPersist,
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
 
   return (
     <div className="flex-shrink-0 px-4 py-3 border-b border-border bg-surface/50">
@@ -83,7 +83,9 @@ export const RedisKeyHeader: React.FC<RedisKeyHeaderProps> = ({
               </Button>
             </div>
           ) : (
-            <span className="font-mono text-sm truncate text-foreground">{keyName}</span>
+            <span title={keyName} className="font-mono text-sm truncate text-foreground">
+              {keyName}
+            </span>
           )}
         </div>
 
@@ -112,6 +114,7 @@ export const RedisKeyHeader: React.FC<RedisKeyHeaderProps> = ({
               onClick={onDelete}
               className="text-destructive hover:text-destructive hover:bg-destructive/20/20"
               title={t('db.redis.deleteKey')}
+              aria-label={t('db.redis.deleteKey')}
             >
               <Trash2 className="w-4 h-4" />
             </Button>
@@ -119,7 +122,7 @@ export const RedisKeyHeader: React.FC<RedisKeyHeaderProps> = ({
         </div>
       </div>
 
-      <div className="flex items-center gap-4 mt-2 text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 text-xs text-muted-foreground">
         <span className="flex items-center gap-1">
           {TYPE_ICONS[keyType]}
           {TYPE_LABELS[keyType]}
@@ -156,7 +159,7 @@ export const RedisKeyHeader: React.FC<RedisKeyHeaderProps> = ({
             </div>
           ) : (
             <>
-              <span>{formatTTL(ttl)}</span>
+              <span>{formatTTL(ttl, t, i18n.language)}</span>
               {!readOnly && (
                 <Button
                   variant="ghost"

@@ -1,3 +1,4 @@
+import { DBConnectionError } from '@ownshell/core';
 import { CommaAndColonSeparatedRecord, ConnectionString } from 'mongodb-connection-string-url';
 
 /** Connection string options that carry a secret (the driver's own redaction list). */
@@ -109,12 +110,26 @@ export function applyUriCredentials(uri: string, username?: string | null, passw
   return parsed.toString();
 }
 
-export class MongoUriOptionError extends Error {
+export class MongoUriOptionError extends DBConnectionError {
   constructor(
     message: string,
-    readonly i18nKey = 'db.mongoUriSecretOptions'
+    readonly i18nKey = 'db.mongoUriSecretOptions',
+    code?: string
   ) {
-    super(message);
+    super(message, code);
+  }
+}
+
+// Probes pin each seed with directConnection=true. Check the original option first.
+export function assertMongoDirectConnection(uri: ConnectionString): void {
+  let seen = false;
+  for (const [key, value] of uri.searchParams) {
+    if (key.toLowerCase() !== 'directconnection') continue;
+    if (seen || (value !== 'true' && value !== 'false')) {
+      const code = 'MONGO_DIRECT_CONNECTION_INVALID';
+      throw new MongoUriOptionError('Use directConnection once with either true or false.', `db.connectionErrors.${code}`, code);
+    }
+    seen = true;
   }
 }
 

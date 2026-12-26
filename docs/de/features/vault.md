@@ -3,9 +3,9 @@
 <!-- v-pre: {{…}} in this page is OwnShell variable syntax, not Vue interpolation -->
 :::: v-pre
 
-Der **Tresor** hat vier Tabs: **Anmeldedaten**, **Umgebungsvariablen**, **SSH-Schlüssel** (siehe [SSH-Schlüssel](/de/features/ssh#ssh-schlussel)) und **Verwaiste Notizen** (Notizen gelöschter Hosts und Projekte, siehe [Betriebsnotizen](/de/features/notes#geloschte-hosts-und-projekte)).
+Unter **Sicherheit** findest du links **Anmeldedaten**, **Umgebungsvariablen**, [SSH-Schlüssel](/de/features/ssh#ssh-schlussel), [Team-Server](/de/features/team-server), [Geräte-Sync](/de/features/device-sync) und [Verwaiste Notizen](/de/features/notes#geloschte-hosts-und-projekte). Bei eingeklappter Seitenleiste wechselst du den Bereich über die Auswahlliste oben.
 
-![Tresor mit Umgebungen und Variablen](/screenshots/vault.png)
+![Sicherheit mit den sechs Bereichen und einer Beispielumgebung](/screenshots/vault-de.png)
 
 ## Anmeldedaten
 

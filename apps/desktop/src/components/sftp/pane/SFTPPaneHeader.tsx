@@ -1,160 +1,177 @@
-import React from 'react';
 import {
   ChevronLeft,
   ChevronRight,
   FilePlus2,
+  FolderOpen,
   FolderPlus,
+  HardDrive,
   Home,
   RefreshCw,
+  Server,
   Upload,
 } from 'lucide-react';
-import { Button } from '@ownshell/ui';
+import { Button, cn } from '@ownshell/ui';
 import { useTranslation } from 'react-i18next';
 
-interface SFTPPaneHeaderProps {
+import { displayRemotePath } from './utils';
+
+interface Navigation {
   currentPath: string;
-  compact: boolean;
   isLoading: boolean;
-  isUploading: boolean;
   onNavigateToPath: (path: string) => void;
   onNavigateUp: () => void;
   onRefresh: () => void;
-  onUpload: () => void;
-  onOpenCreateFileDialog: () => void;
-  onOpenMkdirDialog: () => void;
 }
 
-export const SFTPPaneHeader: React.FC<SFTPPaneHeaderProps> = ({
-  currentPath,
-  compact,
-  isLoading,
-  isUploading,
-  onNavigateToPath,
-  onNavigateUp,
-  onRefresh,
-  onUpload,
-  onOpenCreateFileDialog,
-  onOpenMkdirDialog,
-}) => {
+type SFTPPaneHeaderProps = Navigation &
+  (
+    | { local: true; onChooseFolder: () => void }
+    | {
+        local?: false;
+        host: string;
+        onUpload?: () => void;
+        isUploading?: boolean;
+        onOpenCreateFileDialog: () => void;
+        onOpenMkdirDialog: () => void;
+      }
+  );
+
+export function SFTPPaneHeader(props: SFTPPaneHeaderProps) {
   const { t } = useTranslation();
-  const pathParts = currentPath.split('/').filter((part) => part && part !== '.');
-  const breadcrumbs = compact ? pathParts.slice(-2) : pathParts;
-
-  const actionButtonClass = `no-drag relative group ${compact ? 'p-1' : ''}`;
-  const tooltipClass =
-    'pointer-events-none absolute right-0 top-full z-50 mt-1 whitespace-nowrap rounded border border-border bg-popover px-2 py-1 text-xs text-foreground opacity-0 shadow-lg transition-opacity group-hover:opacity-100';
-
+  const { currentPath, isLoading, onNavigateToPath, onNavigateUp, onRefresh } = props;
+  const parts = currentPath.split('/').filter((part) => part && part !== '.');
+  const prefix = currentPath.startsWith('/') ? '/' : './';
+  const label = props.local ? t('files.localPane') : props.host;
+  const iconButton = 'no-drag size-7 shrink-0 p-0';
   return (
-    <div
-      className={`flex items-center justify-between ${compact ? 'px-2 py-1.5' : 'px-4 py-2'} bg-surface border-b border-border`}
-    >
-      <div className="flex items-center gap-1 flex-1 min-w-0">
-        {compact && (
-          <>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={onNavigateUp}
-              disabled={isLoading || currentPath === '/'}
-              className="no-drag p-1"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => onNavigateToPath('/')}
-              className="no-drag p-1"
-              disabled={isLoading}
-            >
-              <Home className="w-3.5 h-3.5" />
-            </Button>
-          </>
+    <div className="@container flex h-11 shrink-0 items-center gap-1 border-b border-border bg-surface px-2">
+      <div
+        className="flex min-w-0 flex-1 items-center gap-1"
+        title={label + ' · ' + (props.local ? currentPath : displayRemotePath(currentPath))}
+      >
+        {props.local ? (
+          <HardDrive className="size-4 shrink-0 text-primary" />
+        ) : (
+          <Server className="size-4 shrink-0 text-primary" />
         )}
-        {!compact && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => onNavigateToPath('/')}
-            className="no-drag"
-            disabled={isLoading}
-          >
-            <Home className="w-4 h-4" />
-          </Button>
+        <span className="sr-only">{label}</span>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={onNavigateUp}
+          disabled={isLoading || currentPath === '/' || currentPath === '.'}
+          className={iconButton}
+          title={t('files.up')}
+          aria-label={t('files.up')}
+        >
+          <ChevronLeft className="size-4" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => onNavigateToPath('/')}
+          disabled={isLoading}
+          className={iconButton}
+          title={t('files.root')}
+          aria-label={t('files.root')}
+        >
+          <Home className="size-3.5" />
+        </Button>
+        {!parts.length && (
+          <span className="truncate font-mono text-xs">{currentPath === '.' ? '~' : '/'}</span>
         )}
-
-        <div className="flex items-center gap-1 min-w-0 overflow-hidden">
-          {breadcrumbs.map((part, index) => (
-            <React.Fragment key={index}>
-              <ChevronRight className="w-3 h-3 text-muted-foreground flex-shrink-0" />
+        {parts.length > 2 && (
+          <span className="hidden text-xs text-muted-foreground @sm:inline">…</span>
+        )}
+        {parts.slice(-2).map((part, i) => {
+          const index = Math.max(0, parts.length - 2) + i;
+          const path = prefix + parts.slice(0, index + 1).join('/');
+          const last = index === parts.length - 1;
+          return (
+            <div
+              key={path}
+              className={cn(
+                'min-w-0 items-center gap-1',
+                last ? 'flex' : 'hidden max-w-[35%] @md:flex'
+              )}
+            >
+              <ChevronRight className="size-3 shrink-0 text-muted-foreground" />
               <button
-                onClick={() => {
-                  const targetPath = '/' + pathParts.slice(0, pathParts.indexOf(part) + 1).join('/');
-                  onNavigateToPath(targetPath);
-                }}
-                className={`${compact ? 'text-xs' : 'text-sm'} text-foreground hover:text-primary transition-colors truncate no-drag`}
+                type="button"
+                className="no-drag truncate text-xs hover:text-primary"
+                title={label + ' · ' + path}
+                onClick={() => onNavigateToPath(path)}
                 disabled={isLoading}
               >
                 {part}
               </button>
-            </React.Fragment>
-          ))}
-        </div>
+            </div>
+          );
+        })}
       </div>
-
-      <div className="flex items-center gap-1">
+      {props.local && (
         <Button
           variant="ghost"
           size="sm"
-          onClick={onRefresh}
-          className={actionButtonClass}
-          disabled={isLoading}
-          title={t('files.refresh')}
-          aria-label={t('files.refresh')}
+          onClick={props.onChooseFolder}
+          className="no-drag h-7 shrink-0 gap-1.5 whitespace-nowrap px-1.5 text-xs text-primary"
+          title={t('transfers.chooseLocalFolder')}
+          aria-label={t('transfers.chooseLocalFolder')}
         >
-          <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
-          {compact && <span className={tooltipClass}>{t('files.refresh')}</span>}
+          <FolderOpen className="size-4" />
+          <span className="hidden @xs:inline">{t('files.chooseFolder')}</span>
         </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={onUpload}
-          className={actionButtonClass}
-          disabled={isLoading || isUploading}
-          title={t('files.upload')}
-          aria-label={t('files.upload')}
-        >
-          <Upload className={`w-4 h-4 ${compact ? '' : 'mr-1'}`} />
-          {!compact && t('files.upload')}
-          {compact && <span className={tooltipClass}>{t('files.upload')}</span>}
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={onOpenCreateFileDialog}
-          className={actionButtonClass}
-          disabled={isLoading}
-          title={t('files.newFile')}
-          aria-label={t('files.newFile')}
-        >
-          <FilePlus2 className={`w-4 h-4 ${compact ? '' : 'mr-1'}`} />
-          {!compact && t('files.newFile')}
-          {compact && <span className={tooltipClass}>{t('files.newFile')}</span>}
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={onOpenMkdirDialog}
-          className={actionButtonClass}
-          disabled={isLoading}
-          title={t('files.newFolder')}
-          aria-label={t('files.newFolder')}
-        >
-          <FolderPlus className={`w-4 h-4 ${compact ? '' : 'mr-1'}`} />
-          {!compact && t('files.newFolder')}
-          {compact && <span className={tooltipClass}>{t('files.newFolder')}</span>}
-        </Button>
-      </div>
+      )}
+      <Button
+        variant="ghost"
+        size="sm"
+        className={iconButton}
+        disabled={isLoading}
+        onClick={onRefresh}
+        title={t('files.refresh')}
+        aria-label={t('files.refresh')}
+      >
+        <RefreshCw className={cn('size-4', isLoading && 'animate-spin')} />
+      </Button>
+      {!props.local && (
+        <>
+          {props.onUpload && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className={iconButton}
+              onClick={props.onUpload}
+              disabled={isLoading || props.isUploading}
+              title={t('files.upload')}
+              aria-label={t('files.upload')}
+            >
+              <Upload className="size-4" />
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            className={iconButton}
+            onClick={props.onOpenCreateFileDialog}
+            disabled={isLoading}
+            title={t('files.newFile')}
+            aria-label={t('files.newFile')}
+          >
+            <FilePlus2 className="size-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className={iconButton}
+            onClick={props.onOpenMkdirDialog}
+            disabled={isLoading}
+            title={t('files.newFolder')}
+            aria-label={t('files.newFolder')}
+          >
+            <FolderPlus className="size-4" />
+          </Button>
+        </>
+      )}
     </div>
   );
-};
+}

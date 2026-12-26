@@ -164,15 +164,18 @@ export const SetupScreen: React.FC = () => {
 
   // Main Setup Form
   return (
-    <div className="flex items-center justify-center min-h-screen bg-background">
-      <div className="w-full max-w-md p-8 bg-background-secondary rounded-lg border border-border">
-        <div className="flex flex-col items-center mb-8">
-          <img src={logoImage} alt="OwnShell" className="w-20 h-20 rounded-xl mb-4" />
+    <div className="flex h-screen items-center-safe justify-center overflow-y-auto bg-background py-4">
+      <div className="shell-dialog w-full max-w-md rounded-lg border border-border bg-card p-6">
+        <div className="mb-5 flex flex-col items-center text-center">
+          <img src={logoImage} alt="OwnShell" className="mb-3 size-14 rounded-lg" />
           <h1 className="text-2xl font-bold text-foreground">{t('setup.title')}</h1>
-          <p className="text-sm text-muted-foreground mt-2 text-center">{t('setup.description')}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{t('app.tagline')}</p>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-3">
+          <p className="border-t border-border pt-3 text-xs leading-relaxed">
+            {t('setup.description')}
+          </p>
           <Input
             label={t('setup.masterPassword')}
             type="password"
@@ -204,6 +207,7 @@ export const SetupScreen: React.FC = () => {
               <li>{t('setup.requirementLowercase')}</li>
               <li>{t('setup.requirementNumber')}</li>
             </ul>
+            <p className="border-t border-border pt-2 text-foreground">{t('setup.recoveryHint')}</p>
           </div>
 
           <Button type="submit" variant="primary" className="w-full" isLoading={isLoading}>

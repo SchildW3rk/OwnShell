@@ -27,7 +27,7 @@ export interface SidebarNavItem {
 
 interface SidebarNavProps {
   items: SidebarNavItem[];
-  activeSection: SidebarSectionId;
+  activeSection: SidebarSectionId | null;
   onSectionChange: (section: SidebarSectionId) => void;
 }
 
@@ -37,7 +37,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   onSectionChange,
 }) => {
   return (
-    <div className="flex w-12 flex-shrink-0 flex-col border-r border-shell-rail-border bg-shell-rail">
+    <div className="flex w-14 flex-shrink-0 flex-col gap-1 border-r p-1.5 border-shell-rail-border bg-shell-rail">
       {/* Navigation Items */}
       {items.map((item) => {
         const isActive = activeSection === item.id;
@@ -52,17 +52,18 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                 if (!isDisabled) onSectionChange(item.id);
               }}
               className={cn(
-                'relative flex h-12 w-full items-center justify-center transition-colors',
+                'relative flex h-11 w-full items-center justify-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-ring',
                 isActive
-                  ? 'bg-shell-rail-hover text-shell-rail-active'
+                  ? 'bg-shell-rail-active/10 text-shell-rail-foreground dark:text-shell-rail-active'
                   : 'text-shell-rail-muted hover:bg-shell-rail-hover hover:text-shell-rail-foreground',
                 isDisabled && 'cursor-default opacity-35 hover:bg-transparent hover:text-shell-rail-muted'
               )}
               aria-label={item.label}
+              aria-pressed={isActive}
             >
               {/* Active indicator (left border) */}
               {isActive && (
-                <div className="absolute left-0 top-1/2 h-7 w-1 -translate-y-1/2 rounded-r bg-shell-rail-active" />
+                <div className="absolute -left-1.5 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r bg-shell-rail-active shadow-[0_0_8px_hsl(var(--shell-rail-active)/0.42)]" />
               )}
 
               {/* Icon */}
@@ -70,14 +71,14 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
 
               {/* Count badge */}
               {item.count !== undefined && item.count > 0 && (
-                <span className="absolute right-1 top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full border border-shell-rail-border bg-shell-panel px-1 text-[10px] font-medium text-shell-rail-active shadow-sm">
+                <span className="absolute -right-0.5 top-0 flex h-4 min-w-4 items-center justify-center rounded border border-shell-rail-border bg-shell-panel px-0.5 font-mono text-[0.625rem] text-shell-rail-foreground">
                   {item.count > 99 ? '99+' : item.count}
                 </span>
               )}
             </button>
 
             {/* Tooltip */}
-            <div className="absolute left-full top-1/2 -translate-y-1/2 ml-2 px-2 py-1 bg-shell-panel border border-shell-panel-border rounded text-xs text-shell-panel-foreground whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-50 shadow-lg">
+            <div className="absolute left-full top-1/2 -translate-y-1/2 ml-3 px-2 py-1 bg-shell-panel border border-shell-panel-border rounded text-xs text-shell-panel-foreground whitespace-nowrap opacity-0 group-hover:opacity-100 group-has-focus-visible:opacity-100 transition-opacity pointer-events-none z-50 shadow-lg">
               {item.label}
               {item.count !== undefined && (
                 <span className="ml-1 text-shell-panel-muted">({item.count})</span>

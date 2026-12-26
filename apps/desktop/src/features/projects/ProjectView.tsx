@@ -208,15 +208,21 @@ export const ProjectView: React.FC<ProjectViewProps> = ({ projectId }) => {
       <header className="flex shrink-0 items-center gap-3 border-b border-border bg-surface px-4 py-2">
         <FolderGit2 aria-hidden className="h-5 w-5 shrink-0 text-primary" />
         <div className="flex min-w-0 flex-1 items-baseline gap-3">
-          <h1 className="shrink-0 truncate text-sm font-semibold text-foreground">{project.name}</h1>
+          <h1 className="max-w-[35%] truncate text-sm font-semibold text-foreground" title={project.name}>{project.name}</h1>
           <p className="min-w-0 truncate text-xs text-muted-foreground" title={context} translate="no">
-            {context}
+            {host?.label || t('projects.noHost')}
           </p>
+          {gitStatus && (
+            <span className="flex min-w-0 items-center gap-1.5 font-mono text-xs" title={gitStatus.branch} translate="no">
+              <GitBranch aria-hidden className="size-3.5 shrink-0 self-center text-primary" />
+              <span className="truncate">{gitStatus.branch}</span>
+            </span>
+          )}
         </div>
         {gitStatus && (
           <span
             className={cn(
-              'flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium',
+              'flex shrink-0 items-center gap-1.5 rounded px-2 py-0.5 text-xs font-medium tabular-nums',
               gitStatus.bare
                 ? 'bg-primary/15 text-primary'
                 : gitStatus.clean

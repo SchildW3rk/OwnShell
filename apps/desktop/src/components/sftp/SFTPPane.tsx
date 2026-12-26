@@ -22,19 +22,10 @@ import { Loader2 } from 'lucide-react';
 import { PermissionsModal } from './PermissionsModal';
 import { FileEditor } from './FileEditor';
 import { SFTPPaneContextMenu } from './pane/SFTPPaneContextMenu';
-import {
-  CreateFileDialog,
-  DeleteDialog,
-  MkdirDialog,
-  RenameDialog,
-} from './pane/SFTPPaneDialogs';
+import { CreateFileDialog, DeleteDialog, MkdirDialog, RenameDialog } from './pane/SFTPPaneDialogs';
 import { SFTPPaneFileTable } from './pane/SFTPPaneFileTable';
 import { SFTPPaneHeader } from './pane/SFTPPaneHeader';
-import type {
-  SFTPContextMenuState,
-  SFTPPaneProps,
-  SFTPRenameDialogState,
-} from './pane/types';
+import type { SFTPContextMenuState, SFTPPaneProps, SFTPRenameDialogState } from './pane/types';
 import { isTextFile, joinRemotePath } from './pane/utils';
 import toast from 'react-hot-toast';
 
@@ -44,7 +35,9 @@ export const SFTPPane: React.FC<SFTPPaneProps> = ({
   sshSessionId,
   paneId,
   compact = false,
-  sessionLabel: _sessionLabel,
+  sessionLabel,
+  selectedFiles,
+  onSelectionChange,
   onFileDragStart,
   onFileDrop,
   isDropTarget = false,
@@ -69,9 +62,9 @@ export const SFTPPane: React.FC<SFTPPaneProps> = ({
   const [contextMenu, setContextMenu] = useState<SFTPContextMenuState | null>(null);
   const [renameDialog, setRenameDialog] = useState<SFTPRenameDialogState | null>(null);
   const [showMkdirDialog, setShowMkdirDialog] = useState(false);
-  const [mkdirName, setMkdirName] = useState('New Folder');
+  const [mkdirName, setMkdirName] = useState(t('files.newFolder'));
   const [showCreateFileDialog, setShowCreateFileDialog] = useState(false);
-  const [newFileName, setNewFileName] = useState('new-file.txt');
+  const [newFileName, setNewFileName] = useState(t('files.newFileName'));
   const [deleteConfirm, setDeleteConfirm] = useState<SFTPFileEntry | null>(null);
   const [permissionsFile, setPermissionsFile] = useState<SFTPFileEntry | null>(null);
   const [editorFile, setEditorFile] = useState<SFTPFileEntry | null>(null);
@@ -93,9 +86,12 @@ export const SFTPPane: React.FC<SFTPPaneProps> = ({
     [onPathChange]
   );
 
-  const navigateToPath = useCallback((path: string) => {
-    updateCurrentPath(path);
-  }, [updateCurrentPath]);
+  const navigateToPath = useCallback(
+    (path: string) => {
+      updateCurrentPath(path);
+    },
+    [updateCurrentPath]
+  );
 
   const navigateUp = useCallback(() => {
     if (currentPath === '/' || currentPath === '.') return;
@@ -213,7 +209,11 @@ export const SFTPPane: React.FC<SFTPPaneProps> = ({
           if (!result.success) throw new Error(result.error?.message);
           for (const file of result.files ?? []) {
             const name = file.path.split(/[/\\]/).pop() || '';
-            onFileDrop({ ...file, name, type: file.isDirectory ? 'directory' : 'file' }, '', currentPath);
+            onFileDrop(
+              { ...file, name, type: file.isDirectory ? 'directory' : 'file' },
+              '',
+              currentPath
+            );
           }
           return;
         }
@@ -230,7 +230,7 @@ export const SFTPPane: React.FC<SFTPPaneProps> = ({
 
   const closeMkdirDialog = () => {
     setShowMkdirDialog(false);
-    setMkdirName('New Folder');
+    setMkdirName(t('files.newFolder'));
   };
 
   const createDirectory = () => {
@@ -241,7 +241,7 @@ export const SFTPPane: React.FC<SFTPPaneProps> = ({
 
   const closeCreateFileDialog = () => {
     setShowCreateFileDialog(false);
-    setNewFileName('new-file.txt');
+    setNewFileName(t('files.newFileName'));
   };
 
   const createFile = () => {
@@ -261,11 +261,13 @@ export const SFTPPane: React.FC<SFTPPaneProps> = ({
 
   const renameFile = () => {
     if (renameDialog?.newName.trim()) {
-      renameMutation.mutate({
-        file: renameDialog.file,
-        newName: renameDialog.newName.trim(),
-      });
-      setRenameDialog(null);
+      renameMutation.mutate(
+        {
+          file: renameDialog.file,
+          newName: renameDialog.newName.trim(),
+        },
+        { onSuccess: () => setRenameDialog(null) }
+      );
     }
   };
 
@@ -300,7 +302,7 @@ export const SFTPPane: React.FC<SFTPPaneProps> = ({
     >
       <SFTPPaneHeader
         currentPath={currentPath}
-        compact={compact}
+        host={sessionLabel ?? t('dualPane.server')}
         isLoading={isLoading}
         isUploading={uploadMutation.isPending}
         onNavigateToPath={navigateToPath}
@@ -308,11 +310,11 @@ export const SFTPPane: React.FC<SFTPPaneProps> = ({
         onRefresh={() => filesQuery.refetch()}
         onUpload={() => uploadMutation.mutate()}
         onOpenCreateFileDialog={() => {
-          setNewFileName('new-file.txt');
+          setNewFileName(t('files.newFileName'));
           setShowCreateFileDialog(true);
         }}
         onOpenMkdirDialog={() => {
-          setMkdirName('New Folder');
+          setMkdirName(t('files.newFolder'));
           setShowMkdirDialog(true);
         }}
       />
@@ -331,6 +333,8 @@ export const SFTPPane: React.FC<SFTPPaneProps> = ({
           onFileDoubleClick={handleFileDoubleClick}
           onContextMenu={handleContextMenu}
           onDragStart={handleDragStart}
+          selectedFiles={selectedFiles}
+          onSelectionChange={onSelectionChange}
         />
       </div>
 
@@ -370,9 +374,7 @@ export const SFTPPane: React.FC<SFTPPaneProps> = ({
         renameDialog={renameDialog}
         isPending={renameMutation.isPending}
         onClose={() => setRenameDialog(null)}
-        onNameChange={(newName) =>
-          renameDialog && setRenameDialog({ ...renameDialog, newName })
-        }
+        onNameChange={(newName) => renameDialog && setRenameDialog({ ...renameDialog, newName })}
         onSave={renameFile}
       />
 
@@ -395,13 +397,13 @@ export const SFTPPane: React.FC<SFTPPaneProps> = ({
       />
 
       <DeleteDialog
+        host={sessionLabel ?? t('dualPane.server')}
         file={deleteConfirm}
         isPending={deleteMutation.isPending}
         onClose={() => setDeleteConfirm(null)}
         onDelete={() => {
           if (deleteConfirm) {
-            deleteMutation.mutate(deleteConfirm);
-            setDeleteConfirm(null);
+            deleteMutation.mutate(deleteConfirm, { onSuccess: () => setDeleteConfirm(null) });
           }
         }}
       />
@@ -423,6 +425,7 @@ export const SFTPPane: React.FC<SFTPPaneProps> = ({
 
       {editorFile && (
         <FileEditor
+          host={sessionLabel ?? t('dualPane.server')}
           file={editorFile}
           isOpen={!!editorFile}
           onClose={closeEditor}

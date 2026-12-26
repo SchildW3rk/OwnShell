@@ -11,7 +11,7 @@ import { sshSessionManager } from '../../ssh/session-manager';
 import { createNetworkAdapter, type NetworkAdapterConfig } from './adapter-factory';
 import { describeConnectionError } from './errors';
 import { buildTlsOptions } from './tls-options';
-import { applyUriCredentials } from './uri-credentials';
+import { applyUriCredentials, MongoUriOptionError } from './uri-credentials';
 import { setupDatabaseTunnel, stopDatabaseTunnel } from './tunnel';
 import {
   assertSafeMongoOptions, isBlockedMongoHost, mongoAuthority, mongoTarget, parseMongoSeed,
@@ -34,7 +34,10 @@ export async function testDatabaseConnection(
   if (config.type === 'mongodb') {
     try {
       return await testMongoConnection(config, confirm);
-    } catch {
+    } catch (error) {
+      if (error instanceof MongoUriOptionError && error.code) {
+        return { success: false, code: error.code };
+      }
       logger.warn('MongoDB connection test failed');
       return { success: false };
     }
