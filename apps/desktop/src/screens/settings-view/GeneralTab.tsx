@@ -12,6 +12,7 @@ interface GeneralTabProps {
   autoLockTimeout: string;
   onAutoLockTimeoutChange: (value: string) => void;
   changed: boolean;
+  saved: boolean;
   onSave: () => void;
 }
 
@@ -19,6 +20,7 @@ export function GeneralTab({
   autoLockTimeout,
   onAutoLockTimeoutChange,
   changed,
+  saved,
   onSave,
 }: GeneralTabProps) {
   const { t } = useTranslation();
@@ -71,11 +73,14 @@ export function GeneralTab({
             </span>
             <Button
               type="submit"
+              className="min-w-24"
               size="sm"
               disabled={!changed}
               variant={changed ? 'primary' : 'secondary'}
             >
-              {t('common.save')}
+              <span aria-live="polite">
+                {t(saved && !changed ? 'settings.lockSaved' : 'common.save')}
+              </span>
             </Button>
           </div>
         </form>

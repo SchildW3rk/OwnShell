@@ -1,3 +1,4 @@
+import { useConfirmation } from '../../hooks/useConfirmation';
 /**
  * Docker View Pro (v1.11.0)
  *
@@ -19,7 +20,15 @@ import {
   useStopContainer,
 } from '../../hooks/docker';
 import type { DockerContainerExtended } from '@ownshell/core';
-import { AlertTriangle, Container, FileCode, Loader2, Network, Package, RefreshCw } from 'lucide-react';
+import {
+  AlertTriangle,
+  Container,
+  FileCode,
+  Loader2,
+  Network,
+  Package,
+  RefreshCw,
+} from 'lucide-react';
 import { Button, EmptyState, LoadingState, Tabs } from '@ownshell/ui';
 import { LOCAL_DOCKER_TARGET_ID } from '../../lib/docker-target';
 import { ContainersTab } from './view-pro/ContainersTab';
@@ -48,24 +57,28 @@ const DockerTabLoading: React.FC = () => (
 );
 
 export const DockerViewPro: React.FC<DockerViewProProps> = ({ sessionId, isVisible }) => {
+  const { ask, confirmation } = useConfirmation();
   const { t } = useTranslation();
   const sessions = useTerminalStore(useShallow((state) => state.sessions));
   const terminalSession = sessions.find((session) => session.id === sessionId);
   const isLocal = terminalSession?.kind === 'local';
-  const dockerTargetId = isLocal ? LOCAL_DOCKER_TARGET_ID : terminalSession?.sessionId ?? null;
+  const dockerTargetId = isLocal ? LOCAL_DOCKER_TARGET_ID : (terminalSession?.sessionId ?? null);
 
   const [mainTab, setMainTab] = useState<MainTab>('containers');
   const [filter, setFilter] = useState<ContainerFilter>('all');
   const [expandedProjects, setExpandedProjects] = useState<Set<string>>(new Set());
-  const [selectedContainer, setSelectedContainer] = useState<DockerContainerExtended | null>(null);
+  const [openedContainer, setSelectedContainer] = useState<DockerContainerExtended | null>(null);
   const [viewMode, setViewMode] = useState<'list' | 'compose'>('list');
   const [editingComposeProject, setEditingComposeProject] = useState<string | null>(null);
 
   const dockerCheck = useDockerCheck(dockerTargetId);
   const containersQuery = useDockerContainersExtended(dockerTargetId, {
-    showAll: filter !== 'running',
+    showAll: true,
     enabled: dockerCheck.data?.installed && !dockerCheck.data?.permissionDenied,
   });
+  const selectedContainer =
+    containersQuery.data?.containers?.find((item) => item.id === openedContainer?.id) ??
+    openedContainer;
   const startMutation = useStartContainer(dockerTargetId);
   const stopMutation = useStopContainer(dockerTargetId);
   const restartMutation = useRestartContainer(dockerTargetId);
@@ -97,8 +110,8 @@ export const DockerViewPro: React.FC<DockerViewProProps> = ({ sessionId, isVisib
     setExpandedProjects(newExpanded);
   };
 
-  const handleRemove = (containerId: string, containerName: string) => {
-    if (confirm(t('docker.removeConfirm', { name: containerName }))) {
+  const handleRemove = async (containerId: string, containerName: string) => {
+    if (await ask(t('docker.removeConfirm', { name: containerName }))) {
       removeMutation.mutate(containerId);
     }
   };
@@ -107,7 +120,12 @@ export const DockerViewPro: React.FC<DockerViewProProps> = ({ sessionId, isVisib
     const allContainers = containersQuery.data?.containers || [];
     return {
       containers: filterContainers(allContainers),
-      projects: containersQuery.data?.projects || [],
+      projects: (containersQuery.data?.projects ?? [])
+        .map((project) => ({
+          ...project,
+          containers: filterContainers(project.containers),
+        }))
+        .filter((project) => project.containers.length > 0),
       runningCount: allContainers.filter((container) => container.state === 'running').length,
       totalCount: allContainers.length,
     };
@@ -162,7 +180,9 @@ export const DockerViewPro: React.FC<DockerViewProProps> = ({ sessionId, isVisib
               <p className="text-xs text-muted-foreground mb-1">
                 {t('docker.permissionDeniedCommand')}
               </p>
-              <code className="text-xs text-foreground font-mono">sudo usermod -aG docker $USER</code>
+              <code className="text-xs text-foreground font-mono">
+                sudo usermod -aG docker $USER
+              </code>
             </div>
           )}
           <Button
@@ -241,7 +261,11 @@ export const DockerViewPro: React.FC<DockerViewProProps> = ({ sessionId, isVisib
       icon: <Container className="w-4 h-4" />,
       count: totalCount,
     },
-    { id: 'images' as const, label: t('docker.images', 'Images'), icon: <Package className="w-4 h-4" /> },
+    {
+      id: 'images' as const,
+      label: t('docker.images', 'Images'),
+      icon: <Package className="w-4 h-4" />,
+    },
     {
       id: 'networks' as const,
       label: t('docker.networks', 'Networks'),
@@ -256,29 +280,26 @@ export const DockerViewPro: React.FC<DockerViewProProps> = ({ sessionId, isVisib
 
   return (
     <div className="flex flex-col h-full bg-background">
-      <div className="flex items-center justify-between px-4 py-2 bg-surface border-b border-border">
-        <div className="flex items-center gap-2">
-          <Container className="w-5 h-5 text-primary" />
-          <span className="text-sm font-semibold text-foreground">Docker</span>
+      {confirmation}
+      <div className="@container flex shrink-0 items-center gap-2 border-b border-border bg-surface px-2">
+        <Tabs
+          tabs={mainTabs}
+          activeTab={mainTab}
+          onChange={(id) => {
+            if (id === 'containers' || id === 'images' || id === 'networks' || id === 'projects')
+              setMainTab(id);
+          }}
+          variant="pills"
+          className="min-w-0 overflow-x-auto whitespace-nowrap py-1.5 [&>button]:shrink-0"
+        />
+        <div className="ml-auto flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+          {isMutating && <Loader2 className="size-4 animate-spin text-primary" />}
+          {isLocal && <span>{t('docker.local')}</span>}
           {dockerCheck.data?.version && (
-            <span className="text-xs text-muted-foreground">v{dockerCheck.data.version}</span>
+            <span className="hidden @2xl:inline">Docker v{dockerCheck.data.version}</span>
           )}
-          {isLocal && (
-            <span className="rounded border border-border bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-              {t('docker.local')}
-            </span>
-          )}
-          {isMutating && <Loader2 className="w-4 h-4 animate-spin text-primary ml-2" />}
         </div>
       </div>
-
-      <Tabs
-        tabs={mainTabs}
-        activeTab={mainTab}
-        onChange={(id) => setMainTab(id as MainTab)}
-        variant="pills"
-        className="px-4 py-2 bg-surface border-b border-border"
-      />
 
       {mainTab === 'containers' && (
         <ContainersTab
@@ -311,7 +332,10 @@ export const DockerViewPro: React.FC<DockerViewProProps> = ({ sessionId, isVisib
       )}
       {mainTab === 'images' && dockerTargetId && (
         <React.Suspense fallback={<DockerTabLoading />}>
-          <DockerImagesView sessionId={dockerTargetId} />
+          <DockerImagesView
+            sessionId={dockerTargetId}
+            containers={containersQuery.data?.containers ?? []}
+          />
         </React.Suspense>
       )}
       {mainTab === 'networks' && dockerTargetId && (
@@ -321,7 +345,11 @@ export const DockerViewPro: React.FC<DockerViewProProps> = ({ sessionId, isVisib
       )}
       {mainTab === 'projects' && dockerTargetId && !isLocal && (
         <React.Suspense fallback={<DockerTabLoading />}>
-          <ComposeProjectsTab sessionId={dockerTargetId} />
+          <ComposeProjectsTab
+            sessionId={dockerTargetId}
+            groups={containersQuery.data?.projects ?? []}
+            onOpenContainer={setSelectedContainer}
+          />
         </React.Suspense>
       )}
 

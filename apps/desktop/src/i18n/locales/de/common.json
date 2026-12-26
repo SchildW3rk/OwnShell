@@ -8,9 +8,11 @@
   },
   "app": {
     "name": "OwnShell",
-    "tagline": "Datenschutz-orientierter SSH & S3 Client"
+    "byZeile30": "OwnShell by Zeile30 – Website öffnen",
+    "tagline": "Lokaler Arbeitsbereich für Server, Dateien, Datenbanken und APIs"
   },
   "sidebar": {
+    "tools": "Werkzeuge",
     "projects": "Projekte",
     "servers": "Server",
     "databases": "Datenbanken",
@@ -58,6 +60,7 @@
     }
   },
   "projects": {
+    "branchActions": "Aktionen für {{name}}",
     "repositoryCode": "Code",
     "repositoryAccess": "Repository-Zugriff",
     "repositoryAccessDescription": "Die Befehle zum Klonen und Hinzufügen eines Remotes verwenden den konfigurierten SSH-Host.",
@@ -262,14 +265,18 @@
     "composeRunningTruncated": "{{running}} der ersten {{total}} Container laufen (Liste gekürzt)"
   },
   "welcome": {
-    "title": "Willkommen bei OwnShell!",
-    "description": "Dein datenschutzorientierter SSH & S3 Client. Alle Daten werden lokal verschlüsselt gespeichert.",
-    "addHost": "SSH-Host hinzufügen",
-    "addStorage": "S3-Speicher hinzufügen"
+    "terminalShort": "Terminal",
+    "hostShort": "SSH-Host",
+    "databaseShort": "Datenbank",
+    "terminal": "Lokales Terminal",
+    "addHost": "Neuer SSH-Host",
+    "addDatabase": "Neue DB-Verbindung",
+    "addStorage": "Neuer S3-Speicher"
   },
   "setup": {
+    "recoveryHint": "Im nächsten Schritt erhältst du deinen Wiederherstellungsschlüssel. Bewahre ihn getrennt vom Passwort auf.",
     "title": "Willkommen bei OwnShell",
-    "description": "Erstelle ein Master-Passwort, um deine SSH-Zugangsdaten zu schützen",
+    "description": "Dein Master-Passwort schützt lokal gespeicherte Zugangsdaten, SSH-Schlüssel und Datenbankverbindungen.",
     "masterPassword": "Master-Passwort",
     "masterPasswordPlaceholder": "Master-Passwort eingeben",
     "confirmPassword": "Passwort bestätigen",
@@ -324,6 +331,11 @@
     "dataCleared": "Deine verschlüsselten Daten (Passwörter, SSH-Schlüssel, S3-Zugangsdaten, Betriebsnotizen) wurden gelöscht. Du musst sie neu eingeben."
   },
   "settings": {
+    "lockSaved": "Gespeichert",
+    "neverChecked": "Noch nicht geprüft",
+    "lastChecked": "Zuletzt erfolgreich geprüft am {{time}}",
+    "retryCheck": "Erneut prüfen",
+    "themeOptions": "Theme verwalten",
     "title": "Einstellungen",
     "subtitle": "Konfiguriere deine OwnShell-Einstellungen",
     "theme": "Design",
@@ -593,6 +605,12 @@
     "backupIncludesNotes": "Notizen"
   },
   "common": {
+    "confirmAction": "Aktion bestätigen",
+    "discardChanges": "Änderungen verwerfen",
+    "chooseFile": "Datei auswählen",
+    "stopContainers": "Container stoppen",
+    "keepVolumes": "Ohne Volumes löschen",
+    "deleteVolumes": "Mit Volumes löschen",
     "cancel": "Abbrechen",
     "delete": "Löschen",
     "edit": "Bearbeiten",
@@ -652,7 +670,9 @@
     "loadFailed": "Datei konnte nicht geladen werden",
     "fileTooLarge": "Datei ist zu groß zum Bearbeiten (max 10MB)",
     "unsavedChanges": "Du hast ungespeicherte Änderungen. Trotzdem schließen?",
-    "modified": "Geändert"
+    "modified": "Geändert",
+    "saveTo": "Auf {{host}} speichern",
+    "plainText": "Text"
   },
   "dualPane": {
     "noSession": "Keine Session",
@@ -717,6 +737,9 @@
     "persistentSessionHelp": "Programme laufen weiter, wenn die Verbindung abbricht oder der Mac schläft. Mit Enter neu verbinden und dort weitermachen, wo du warst. Benötigt tmux auf dem Server."
   },
   "s3": {
+    "confirmCors": "CORS-Regeln für Bucket „{{bucket}}“ speichern?",
+    "created": "Erstellt",
+    "download": "Herunterladen",
     "retry": "Erneut versuchen",
     "objectCount_one": "{{count}} Objekt",
     "objectCount_other": "{{count}} Objekte",
@@ -802,6 +825,8 @@
     "database": "Datenbank"
   },
   "files": {
+    "newFileName": "neue-datei.txt",
+    "deletePath": "„{{name}}“ auf {{host}} löschen?\n\n{{path}}",
     "upload": "Hochladen",
     "refresh": "Aktualisieren",
     "newFile": "Neue Datei",
@@ -831,9 +856,40 @@
     "deleteSelected": "Ausgewählte löschen",
     "filesDeleted": "{{count}} Datei(en) gelöscht",
     "confirmDelete": "Löschen",
-    "files": "Datei(en)"
+    "files": "Datei(en)",
+    "chooseFolder": "Ordner wählen",
+    "up": "Übergeordneter Ordner",
+    "root": "Stammverzeichnis",
+    "localPane": "Lokal",
+    "selectAll": "Alle angezeigten Einträge auswählen",
+    "toTarget_one": "1 Eintrag nach {{target}}",
+    "toTarget_other": "{{count}} Einträge nach {{target}}",
+    "limit": "Bitte höchstens 500 Dateien auf einmal auswählen.",
+    "emptyFolder": "Keine Dateien im Ordner {{name}}",
+    "selectEntry": "{{name}} auswählen"
   },
   "docker": {
+    "listView": "Liste",
+    "composeView": "Nach Compose-Projekt gruppieren",
+    "imageUse": "Container mit diesem Image-Namen",
+    "imageUnknown": "Keine eindeutige Zuordnung",
+    "removeImage": "Image entfernen",
+    "removeContainer": "Container entfernen",
+    "logLines_one": "{{count}} Zeile",
+    "logLines_other": "{{count}} Zeilen",
+    "searchLog": "Logs durchsuchen",
+    "followLog": "Zum Ende",
+    "newLogs_one": "{{count}} neue Zeile",
+    "newLogs_other": "{{count}} neue Zeilen",
+    "wrapLog": "Zeilen umbrechen",
+    "copyLog": "Zeile kopieren",
+    "logCopied": "Zeile kopiert",
+    "logCopyFailed": "Kopieren fehlgeschlagen",
+    "prevHit": "Vorheriger Treffer",
+    "nextHit": "Nächster Treffer",
+    "noHit": "Keine passenden Zeilen",
+    "logError": "Live-Logs konnten nicht gestartet werden.",
+    "logLevel": "Logstufe",
     "name": "Name",
     "actions": "Aktionen",
     "start": "Starten",
@@ -904,7 +960,7 @@
       "internal": "Intern (externen Zugriff einschränken)",
       "delete": "Netzwerk löschen",
       "deleteConfirm": "Netzwerk \"{{name}}\" löschen?",
-      "deleteWithContainers": "Dieses Netzwerk hat {{count}} verbundene Container. Trotzdem löschen?",
+      "deleteWithContainers": "„{{name}}“ hat {{count}} verbundene Container. Trotzdem löschen?",
       "cannotDeleteSystem": "System-Netzwerk kann nicht gelöscht werden",
       "cannotDisconnectBridge": "Trennen vom Bridge-Netzwerk nicht möglich",
       "connected": "Mit {{network}} verbunden",
@@ -1063,6 +1119,7 @@
     "tmuxMissing": "OwnShell: tmux ist auf diesem Server nicht installiert, diese Sitzung übersteht daher keine Verbindungsabbrüche."
   },
   "tunnels": {
+    "activeNumber": "{{count}} aktiv",
     "title": "Port-Forwarding",
     "add": "Tunnel hinzufügen",
     "active": "Aktive Tunnel",
@@ -1190,6 +1247,14 @@
     "remoteFileReadOnlyHint": "Die Datei wird per SFTP heruntergeladen und schreibgeschützt geöffnet. Änderungen werden nicht auf den Server zurückgeschrieben."
   },
   "transfers": {
+    "localDevice": "Lokal",
+    "elapsed": "Dauer",
+    "copyReason": "Fehler kopieren",
+    "copyFailed": "Kopieren fehlgeschlagen",
+    "reasonCopied": "Fehler kopiert",
+    "retryUnavailable": "Verbindung, Pfade und lokale Freigabe prüfen.",
+    "retryPrompt": "Übertragung mit „{{host}}“ wiederholen? Eine bestehende Zieldatei wird überschrieben.\n\n{{target}}",
+    "retryFile": "Erneut versuchen",
     "title": "Übertragungen",
     "active": "aktiv",
     "pending": "ausstehend",
@@ -1238,6 +1303,24 @@
     "time": "Zeitpunkt"
   },
   "db": {
+    "documentDeletePrompt": "Dokument „{{id}}“ aus „{{collection}}“ unwiderruflich löschen?",
+    "dropCollectionPrompt": "Collection „{{name}}“ mit allen Dokumenten unwiderruflich löschen?",
+    "redisKeys": "Schlüssel",
+    "redisFilterType": "Typ",
+    "redisNoExpiry": "Kein Ablauf",
+    "redisExpired": "Abgelaufen",
+    "redisExpires": "Läuft in {{time}} ab",
+    "redisRemoveField": "Feld „{{field}}“ entfernen",
+    "redisFieldConfirm": "Feld „{{field}}“ aus „{{key}}“ entfernen? Ist es das letzte Feld, löscht Redis auch den Schlüssel.",
+    "searchQueries": "Abfragen suchen",
+    "noQueriesFound": "Keine passende Abfrage",
+    "copyMongoId": "Dokument-ID kopieren",
+    "mongoIdCopied": "Dokument-ID kopiert",
+    "mongoIdCopyError": "Dokument-ID konnte nicht kopiert werden",
+    "emptyGrid": "Keine Daten gefunden",
+    "readOnlyKey": "Primärschlüssel (schreibgeschützt)",
+    "editOnDoubleClick": "Zum Bearbeiten doppelklicken",
+    "resizeResults": "Größe der Ergebnisse ändern",
     "connectionCreated": "Datenbankverbindung erstellt",
     "connectionUpdated": "Verbindung aktualisiert",
     "connectionDeleted": "Verbindung gelöscht",
@@ -1737,9 +1820,12 @@
     "tooManyItems": "Backup hat zu viele Einträge (Limit: {{maxListItems}} pro Liste, {{maxTotalItems}} insgesamt)",
     "importWarning":"ACHTUNG: Dies ersetzt ALLE deine aktuellen Daten!\n\nFortfahren?",
     "importSuccess": "Importiert wurden {{hosts}} Hosts, {{keys}} Schlüssel, {{tunnels}} Tunnel, {{snippets}} Snippets, {{s3Connections}} S3-Verbindungen, {{vaultCredentials}} Zugangsdaten, {{vaultEnvironments}} Umgebungen, {{dbConnections}} Datenbankverbindungen, {{mongoQueries}} MongoDB-Abfragen, {{projects}} Projekte, {{apiCollections}} API-Collections und {{apiRequests}} API-Anfragen.",
-    "importWarning": "Sobald du eine gültige Datei auswählst, werden deine aktuellen OwnShell-Daten überschrieben. Das lässt sich nicht rückgängig machen."
+    "importWarning": "Nach der Dateiauswahl ersetzt ein gültiges Backup lokale Daten wie Hosts, Schlüssel und Zugangsdaten. Enthaltene MongoDB-Abfragen ersetzen deine gespeicherten Abfragen. Dein Master-Passwort bleibt gleich. Die Wiederherstellung lässt sich nicht rückgängig machen."
   },
   "vault": {
+    "passwordCopied": "Passwort kopiert",
+    "passwordCopyFailed": "Passwort konnte nicht kopiert werden",
+    "deployHost": "Zielhost",
     "credentials": "Anmeldedaten",
     "environments": "Umgebungsvariablen",
     "credentialSingular": "Anmeldedatum",
@@ -1817,6 +1903,18 @@
     }
   },
   "api": {
+    "moreTabs": "Mehr",
+    "bodyFormat": "Body-Format",
+    "inheritedFrom": "Anmeldung aus „{{name}}“",
+    "noInheritedAuth": "Keine Anmeldung im übergeordneten Ordner festgelegt.",
+    "missingRoute": "SSH-Ziel fehlt",
+    "hideConfig": "Konfiguration ausblenden",
+    "showConfig": "Konfiguration zeigen",
+    "jumpToCheck": "Zur Bedingung",
+    "checksPassed": "{{passed}} von {{count}} bestanden",
+    "searchMessages": "Nachrichten durchsuchen",
+    "followMessages": "Zum Ende",
+    "noMessage": "Keine Treffer",
     "confirmSecretVariables": {
       "message": "Darf dieser Request gespeicherte geheime Variablen an das unten angezeigte Ziel senden?",
       "direct": "Direkte Verbindung",
@@ -2271,19 +2369,28 @@
   "update": {
     "available": "Update verfügbar",
     "downloading": "Wird heruntergeladen...",
-    "ready": "Update bereit!",
+    "ready": "Update bereit",
     "error": "Update fehlgeschlagen",
     "whatsNew": "Was ist neu?",
     "installNow": "Jetzt installieren",
     "download": "Herunterladen"
   },
   "workspace": {
+    "title": "Arbeitsbereich",
+    "panes_one": "{{count}} Ansicht",
+    "panes_other": "{{count}} Ansichten",
+    "sideBySide": "Nebeneinander",
+    "stacked": "Untereinander",
     "closePane": "Bereich schließen",
     "empty": "Keine Bereiche im Workspace. Wähle einen Host oder eine Ressource in der Seitenleiste.",
     "featureSessionPreparing": "SSH-Sitzung wird vorbereitet…",
     "featureSessionFailed": "SSH-Sitzung fehlgeschlagen"
   },
   "commandPalette": {
+    "openTerminal": "Terminal öffnen",
+    "openFiles": "Dateien öffnen",
+    "openNote": "Notiz öffnen",
+    "search": "Verbindungen und Befehle suchen",
     "title": "Befehlspalette",
     "placeholder": "Hosts, Datenbanken, Projekte, Requests, Snippets oder Aktionen suchen …",
     "empty": "Keine Treffer",
@@ -2317,6 +2424,7 @@
     }
   },
   "notes": {
+    "closeFirst": "Schließe zuerst die offene Notiz zu „{{name}}“.",
     "open": "Betriebsnotiz",
     "short": "Notizen",
     "dialogTitle": "Betriebsnotiz: {{name}}",
@@ -2421,6 +2529,10 @@
     "skipped_other": "{{count}} Hosts werden nicht exportiert ({{names}}): Hostname oder Benutzer enthält Zeichen, die andere SSH-Apps falsch lesen könnten."
   },
   "teamVaults": {
+    "firstMac": "Erster Mac",
+    "nextMac": "Weiterer Mac",
+    "setupFolder": "Ordner einrichten",
+    "connectFolder": "Vorhandenen Ordner verbinden",
     "tab": "Geräte-Sync",
     "description": "Halte Hosts, SSH-Schlüssel, Snippets und Zugangsdaten auf all deinen Macs gleich, über einen Ordner, den du schon synchronisierst: iCloud Drive, Dropbox, Syncthing, ein Netzlaufwerk oder ein Git-Repository. Alles im Ordner ist mit einem Sync-Passwort verschlüsselt. Für ein Team mit eigenen Rechten pro Person nimm stattdessen einen Team-Server.",
     "empty": "Noch kein Sync-Ordner. Richte ihn auf deinem ersten Mac ein und verbinde dann deine anderen Macs damit.",
@@ -2505,7 +2617,7 @@
     "noOthers": "In diesem Netzwerk wurde kein weiterer Team-Server gefunden.",
     "noneFound": "In diesem Netzwerk wurde kein Team-Server gefunden. Starte einen mit Docker (siehe Dokumentation) oder verbinde dich über die Adresse.",
     "notSetUp": "noch nicht eingerichtet",
-    "byAddress": "Über Adresse oder Einladungslink verbinden",
+    "byAddress": "Mit Einladung oder Serveradresse verbinden",
     "byAddressHint": "Für einen Server hinter einem VPN oder in einem anderen Netzwerk: Gib seine Adresse ein oder füge den Einladungslink von deinem Admin ein.",
     "address": "Adresse oder Einladungslink",
     "connect": "Verbinden",

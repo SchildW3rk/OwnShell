@@ -1,4 +1,4 @@
-import { AlertCircle, CheckCircle, Download, Loader2, RefreshCw, Sparkles } from 'lucide-react';
+import { AlertCircle, CheckCircle, Download, Loader2, RefreshCw } from 'lucide-react';
 import { Button, cn } from '@ownshell/ui';
 import { useTranslation } from 'react-i18next';
 import { SettingSwitch } from './SettingSwitch';
@@ -6,6 +6,7 @@ import type { UpdateStatus } from './types';
 
 interface UpdateProps {
   appVersion: string;
+  lastChecked: number | null;
   autoUpdateEnabled: boolean;
   updateStatus: UpdateStatus;
   availableVersion: string | null;
@@ -20,6 +21,7 @@ interface UpdateProps {
 
 export function UpdatesTab({
   appVersion,
+  lastChecked,
   autoUpdateEnabled,
   updateStatus,
   availableVersion,
@@ -31,7 +33,7 @@ export function UpdatesTab({
   onInstallUpdate,
   onShowUpdateDetails,
 }: UpdateProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const hasKnownUpdate =
     Boolean(availableVersion) &&
     (updateStatus === 'available' || updateStatus === 'downloading' || updateStatus === 'ready');
@@ -47,7 +49,7 @@ export function UpdatesTab({
             ? t('settings.readyToInstall')
             : updateStatus === 'error'
               ? t('settings.updateError')
-              : t('settings.upToDate');
+              : t(lastChecked ? 'settings.upToDate' : 'settings.neverChecked');
 
   return (
     <section className="space-y-4">
@@ -69,7 +71,7 @@ export function UpdatesTab({
             {t('settings.availableVersion')}
           </p>
           <p className="mt-1 font-mono text-sm font-medium text-foreground">
-            {availableVersion ?? t('settings.noUpdateAvailable')}
+            {availableVersion ?? (lastChecked ? t('settings.noUpdateAvailable') : '—')}
           </p>
         </div>
         <div className="min-w-0">
@@ -95,6 +97,17 @@ export function UpdatesTab({
           </div>
         </div>
       </div>
+
+      {lastChecked && (
+        <p className="text-xs tabular-nums text-muted-foreground">
+          {t('settings.lastChecked', {
+            time: new Date(lastChecked).toLocaleString(i18n.language, {
+              dateStyle: 'medium',
+              timeStyle: 'short',
+            }),
+          })}
+        </p>
+      )}
 
       {updateStatus === 'downloading' && (
         <div className="space-y-2 border-t border-border pt-4">
@@ -134,7 +147,7 @@ export function UpdatesTab({
             ) : (
               <>
                 <RefreshCw className="mr-2 h-4 w-4" />
-                {t('settings.checkForUpdates')}
+                {t(updateStatus === 'error' ? 'settings.retryCheck' : 'settings.checkForUpdates')}
               </>
             )}
           </Button>
@@ -150,7 +163,6 @@ export function UpdatesTab({
               onClick={onShowUpdateDetails}
               className="no-drag w-full @lg:w-auto"
             >
-              <Sparkles className="mr-2 h-4 w-4" />
               {t('update.whatsNew')}
             </Button>
           )}

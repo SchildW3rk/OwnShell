@@ -1,6 +1,6 @@
 import { useRef, useState, type ChangeEvent } from 'react';
-import { Button, ConfirmDialog, Select, cn } from '@ownshell/ui';
-import { Check, Copy, Download, Pencil, Trash2, Upload } from 'lucide-react';
+import { DropdownMenu, type DropdownMenuItem, ConfirmDialog, Select, cn } from '@ownshell/ui';
+import { Check, ChevronDown, Copy, Download, Pencil, Trash2, Upload } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
 import {
@@ -75,6 +75,42 @@ export function AppearanceSettings() {
     }
   }
 
+  const themeActions: DropdownMenuItem[] = [
+    {
+      id: 'duplicate',
+      label: t('settings.themeEditor.duplicate'),
+      icon: <Copy className="size-4" />,
+      onClick: () => setEditing('new'),
+    },
+    {
+      id: 'export',
+      label: t('settings.themeEditor.export'),
+      icon: <Download className="size-4" />,
+      onClick: exportTheme,
+    },
+    {
+      id: 'import',
+      label: t('settings.themeEditor.import'),
+      icon: <Upload className="size-4" />,
+      onClick: () => importInput.current?.click(),
+    },
+  ];
+  if (selectedCustom) {
+    themeActions.unshift({
+      id: 'edit',
+      label: t('settings.themeEditor.edit'),
+      icon: <Pencil className="size-4" />,
+      onClick: () => setEditing('existing'),
+    });
+    themeActions.push({
+      id: 'delete',
+      label: t('settings.themeEditor.delete'),
+      icon: <Trash2 className="size-4" />,
+      variant: 'danger',
+      onClick: () => setConfirmDelete(true),
+    });
+  }
+
   function renderCards(items: readonly Theme[]) {
     return (
       <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,7.25rem),1fr))] gap-2">
@@ -120,40 +156,25 @@ export function AppearanceSettings() {
           </div>
         )}
 
-        <div className="space-y-2">
-          <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" size="sm" onClick={() => setEditing('new')}>
-              <Copy className="mr-1.5 size-4" aria-hidden />
-              {t('settings.themeEditor.duplicate')}
-            </Button>
-            {selectedCustom && (
+        <div className="flex items-center justify-between gap-3">
+          <span className="truncate text-sm font-medium">{selected.name}</span>
+          <DropdownMenu
+            items={themeActions}
+            triggerClassName="flex shrink-0 items-center gap-2 rounded border border-border px-3 h-8 text-sm hover:bg-secondary"
+            trigger={
               <>
-                <Button variant="secondary" size="sm" onClick={() => setEditing('existing')}>
-                  <Pencil className="mr-1.5 size-4" aria-hidden />
-                  {t('settings.themeEditor.edit')}
-                </Button>
-                <Button variant="secondary" size="sm" onClick={() => setConfirmDelete(true)}>
-                  <Trash2 className="mr-1.5 size-4" aria-hidden />
-                  {t('settings.themeEditor.delete')}
-                </Button>
+                {t('settings.themeOptions')}
+                <ChevronDown className="size-4" aria-hidden />
               </>
-            )}
-            <Button variant="secondary" size="sm" onClick={exportTheme}>
-              <Download className="mr-1.5 size-4" aria-hidden />
-              {t('settings.themeEditor.export')}
-            </Button>
-            <Button variant="secondary" size="sm" onClick={() => importInput.current?.click()}>
-              <Upload className="mr-1.5 size-4" aria-hidden />
-              {t('settings.themeEditor.import')}
-            </Button>
-            <input
-              ref={importInput}
-              type="file"
-              accept=".json,application/json"
-              hidden
-              onChange={importTheme}
-            />
-          </div>
+            }
+          />
+          <input
+            ref={importInput}
+            type="file"
+            accept=".json,application/json"
+            hidden
+            onChange={importTheme}
+          />
         </div>
 
         <div className="grid gap-3 border-t border-border pt-4 @lg:grid-cols-2">

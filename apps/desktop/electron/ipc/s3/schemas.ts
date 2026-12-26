@@ -51,6 +51,7 @@ export const s3DeleteObjectsSchema = s3BucketSchema.extend({
 
 export const s3PresignedUrlSchema = s3BucketSchema.extend({
   key: z.string().min(1).max(4096),
+  download: z.boolean().optional(),
   expiresIn: z.number().finite().int().positive().max(604800).optional(),
 });
 

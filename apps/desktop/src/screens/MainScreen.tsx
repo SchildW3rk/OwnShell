@@ -197,7 +197,7 @@ export const MainScreen: React.FC = () => {
     addPane({
       type: 'terminal',
       contentId: termSessionId,
-      title: 'Local Terminal',
+      title: t('welcome.terminal'),
     });
   };
 
@@ -430,15 +430,14 @@ export const MainScreen: React.FC = () => {
   const sshImportOpen = useSshImportStore((state) => state.isOpen);
   const broadcastOpen = useBroadcastStore((state) => state.isOpen);
   const mobileExportOpen = useMobileExportStore((state) => state.hostIds !== null);
-  useCommandPaletteShortcut(
+  const canOpenPalette =
     !hasOpenDialog &&
-      !isPaletteOpen &&
-      !noteOpen &&
-      !sshImportOpen &&
-      !broadcastOpen &&
-      !mobileExportOpen,
-    openPalette
-  );
+    !isPaletteOpen &&
+    !noteOpen &&
+    !sshImportOpen &&
+    !broadcastOpen &&
+    !mobileExportOpen;
+  useCommandPaletteShortcut(canOpenPalette, openPalette);
 
   // Global shortcut (⌥Space) and menu bar: main shows the window, we open what was asked for.
   const quickAccessRef = useRef({
@@ -447,7 +446,7 @@ export const MainScreen: React.FC = () => {
   });
   quickAccessRef.current = {
     openPalette: () => {
-      if (!hasOpenDialog) openPalette();
+      if (canOpenPalette) openPalette();
     },
     openItem: (favorite) => {
       if (favorite.kind === 'ssh') handleHostSelect(favorite.id);
@@ -601,8 +600,13 @@ export const MainScreen: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col h-screen bg-background">
-      <AppHeader onOpenSettings={openSettings} />
+    <div className="desktop-shell flex flex-col h-screen bg-background">
+      <AppHeader
+        onOpenSettings={openSettings}
+        settingsOpen={overlay?.kind === 'settings'}
+        showSearch={panes.length > 0 || !!overlay}
+        onOpenPalette={canOpenPalette ? openPalette : undefined}
+      />
 
       <div className="flex flex-1 min-h-0">
         <MainSidebar
@@ -656,11 +660,14 @@ export const MainScreen: React.FC = () => {
           onPageChange={setOverlay}
           panes={panes}
           transferPanel={transferPanel}
+          onOpenPalette={canOpenPalette ? openPalette : undefined}
           onOpenLocalTerminal={handleLocalTerminalOpen}
           onAddHost={() => handleAddHost('ssh')}
+          onAddDatabase={() => setIsDBModalOpen(true)}
           onAddStorage={() => setIsS3ModalOpen(true)}
           onTransferPanelChange={setTransferPanel}
         />
+        <NoteDialogHost />
       </div>
 
       {hasOpenDialog && (
@@ -736,7 +743,6 @@ export const MainScreen: React.FC = () => {
         />
       )}
 
-      <NoteDialogHost />
       <SshConfigImportDialogHost />
       <BroadcastDialogHost />
       <MobileExportDialogHost />

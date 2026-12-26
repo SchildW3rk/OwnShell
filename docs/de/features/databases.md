@@ -2,7 +2,7 @@
 
 Der Tab **Datenbank** verbindet sich mit **PostgreSQL**, **MySQL**, **SQLite**, **Redis** und **MongoDB**.
 
-![Datenbank-Explorer mit Tabellenansicht und Abfragekonsole](/screenshots/database.png)
+![SQL-Editor, Verlauf und Ergebnisse](/screenshots/database.png)
 
 ## Verbindungen
 
@@ -40,7 +40,7 @@ Der Read-only-Modus schützt vor Versehen. Den stärksten Schutz bietet ein Date
 ## Tabellen und Abfragen
 
 - Durchsuche Tabellen in einer seitenweisen Ansicht. Doppelklicke auf eine Zelle, um sie zu bearbeiten. Zeilen lassen sich löschen, wenn die Tabelle einen Primärschlüssel hat.
-- Die Abfragekonsole hat Syntax-Highlighting und Vervollständigung von Tabellennamen. **⌘↩** führt den gesamten Editorinhalt aus.
+- Die Abfragekonsole hat Syntax-Highlighting und Vervollständigung von Tabellennamen. **⌘↩** führt den gesamten Editorinhalt aus. Verschiebe die Trennlinie, um die Höhe von Editor und Ergebnissen anzupassen. Beim Öffnen des Verlaufs bleiben die Ergebnisse an ihrem Platz.
 - Der **Abfrageverlauf** wird pro Verbindung gespeichert (bis zu 100 Einträge), inklusive fehlgeschlagener Abfragen, mit Zeit und Zeilenanzahl. Passwörter, Tokens, Schlüssel und Zugangsdaten in Verbindungs-URIs werden vor dem Speichern geschwärzt. Du kannst ihn pro Verbindung leeren.
 
 ## Schema-Werkzeuge
@@ -110,9 +110,13 @@ Wie hoch ist der Durchschnittspreis je aktiver Kategorie? Behalte den Filter `ra
 
 Bei solchen Schritten wechselt die Vorschau von `find()` zu `aggregate()`. Du kannst Bedingungen in **Gruppen** verschachteln, mit **Zusammenführen** (`$unionWith`) Dokumente einer weiteren Collection ergänzen oder einen eigenen Schritt als JSON eingeben.
 
+Klicke in der Codevorschau auf einen Schritt, um ihn links im Builder aufzuklappen. Die Abfrage wird dabei nicht ausgeführt.
+
 **Abfragen speichern und bearbeiten**
 
 Wähle **Speichern** oder **⌘S** und vergib einen Namen. Über **Öffnen** findest du die Abfrage in derselben Verbindung, Datenbank und Collection wieder. Der bisherige Name aktualisiert die Abfrage. Mit einem neuen Namen speicherst du eine Kopie. OwnShell verschlüsselt die Entwürfe lokal und nimmt sie in dein [Backup](/de/advanced/backup-restore) auf.
+
+Du kannst gespeicherte Abfragen nach Namen durchsuchen. Die verschlüsselte Liste zeigt die Schrittzahl für Abfragen, die du ab OwnShell 2.5.0 speicherst oder wiederherstellst.
 
 ### Dokumente und JSON-Abfragen
 

@@ -1,3 +1,4 @@
+import { useConfirmation } from '../../hooks/useConfirmation';
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
@@ -23,7 +24,9 @@ export const NoteDialogHost: React.FC = () => {
 };
 
 const NoteDialog: React.FC<{ target: NoteTarget; onClose: () => void }> = ({ target, onClose }) => {
+  const { ask, confirmation } = useConfirmation();
   const { t } = useTranslation();
+  const panel = useRef<HTMLDivElement>(null);
   const editorRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const savedRef = useRef('');
@@ -72,8 +75,8 @@ const NoteDialog: React.FC<{ target: NoteTarget; onClose: () => void }> = ({ tar
   const saveRef = useRef(save);
   saveRef.current = save;
 
-  const requestClose = () => {
-    if (dirty && !window.confirm(t('notes.discardChanges'))) return;
+  const requestClose = async () => {
+    if (dirty && !(await ask(t('notes.discardChanges'), t('common.discardChanges')))) return;
     onClose();
   };
   const requestCloseRef = useRef(requestClose);
@@ -133,6 +136,11 @@ const NoteDialog: React.FC<{ target: NoteTarget; onClose: () => void }> = ({ tar
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        target.docked &&
+        (!(event.target instanceof Node) || !panel.current?.contains(event.target))
+      )
+        return;
       if (event.key === 'Escape') {
         event.preventDefault();
         requestCloseRef.current();
@@ -140,16 +148,30 @@ const NoteDialog: React.FC<{ target: NoteTarget; onClose: () => void }> = ({ tar
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [target.docked]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-6">
-      <div className="absolute inset-0 bg-black/60" onMouseDown={requestClose} />
+    <div
+      className={
+        target.docked
+          ? 'w-[clamp(18rem,32vw,32rem)] shrink-0 border-l border-border'
+          : 'fixed inset-0 z-50 flex items-center justify-center p-6'
+      }
+    >
+      {confirmation}
+      {!target.docked && (
+        <div className="absolute inset-0 bg-black/60" onMouseDown={requestClose} />
+      )}
       <div
-        role="dialog"
-        aria-modal="true"
+        ref={panel}
+        role={target.docked ? 'complementary' : 'dialog'}
+        aria-modal={target.docked ? undefined : true}
         aria-label={t('notes.dialogTitle', { name: target.name })}
-        className="relative flex h-[80vh] w-full max-w-4xl flex-col overflow-hidden rounded-lg border border-border bg-card shadow-2xl"
+        className={
+          target.docked
+            ? 'flex h-full flex-col overflow-hidden bg-surface'
+            : 'shell-dialog relative flex h-[80vh] w-full max-w-4xl flex-col overflow-hidden bg-card'
+        }
       >
         <header className="flex items-center gap-3 border-b border-border px-4 py-3">
           <NotebookPen aria-hidden className="h-5 w-5 text-primary" />
@@ -170,9 +192,9 @@ const NoteDialog: React.FC<{ target: NoteTarget; onClose: () => void }> = ({ tar
             <div ref={editorRef} className="h-full" />
           )}
         </div>
-        <footer className="flex items-center justify-between gap-2 border-t border-border px-4 py-3">
+        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3">
           <span className="text-xs text-muted-foreground">{t('notes.markdownHint')}</span>
-          <div className="flex gap-2">
+          <div className="ml-auto flex gap-2">
             <Button variant="ghost" size="sm" onClick={requestClose}>
               {t('common.close')}
             </Button>

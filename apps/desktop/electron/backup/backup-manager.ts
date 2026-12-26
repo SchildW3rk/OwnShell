@@ -685,7 +685,7 @@ export class BackupManager {
         await trx.deleteFrom('app_settings').where('key', 'like', MONGO_QUERY_PREFIX + '%').execute();
         for (const { scope, queries } of vaultData.mongoQueries) {
           const key = MONGO_QUERY_PREFIX + scope;
-          const index = queries.map(({ draft: _draft, ...entry }) => entry);
+          const index = queries.map(({ draft, ...entry }) => ({ ...entry, stepCount: draft.stages.length }));
           await trx
             .insertInto('app_settings')
             .values({ key, value: encrypt(JSON.stringify(index)), updated_at: index[0].updatedAt })

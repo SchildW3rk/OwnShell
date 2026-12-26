@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppCheckbox, Button, FormInput, Select, Textarea, cn } from '@ownshell/ui';
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Plus, Trash2, X } from 'lucide-react';
@@ -322,6 +322,56 @@ function StageInputs({ collections, fields, item: s, update }: StageProps) {
   }
 }
 
+const comparisons: Record<string, string> = {
+  $eq: '=',
+  $ne: '≠',
+  $gt: '>',
+  $gte: '≥',
+  $lt: '<',
+  $lte: '≤',
+};
+function summary(s: Stage) {
+  switch (s.kind) {
+    case 'match': {
+      const [first, ...rest] = s.filter.children;
+      if (!first) return '{}';
+      if (first.kind === 'json') return first.text;
+      if (first.kind === 'group') return first.field || first.join;
+      const op = comparisons[first.op] ?? first.op;
+      const value = first.format === 'null' ? 'null' : first.value;
+      return [
+        first.negate ? '$not' : '',
+        first.field,
+        op,
+        value,
+        rest.length ? '+' + rest.length : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+    }
+    case 'lookup':
+      return [s.from, s.local && s.local + ' → ' + s.foreign].filter(Boolean).join(' · ');
+    case 'unionWith':
+      return s.from;
+    case 'sort':
+      return s.fields.map((item) => item.field + (item.direction === 1 ? ' ↑' : ' ↓')).join(', ');
+    case 'project':
+      return (s.exclude ? '− ' : '') + s.fields;
+    case 'limit':
+      return 'Top ' + s.amount;
+    case 'skip':
+      return s.amount;
+    case 'unwind':
+      return s.field;
+    case 'group':
+      return [s.field, ...s.metrics.map((item) => item.name)].filter(Boolean).join(', ');
+    case 'count':
+      return s.name;
+    case 'raw':
+      return s.text;
+  }
+}
+
 interface ListProps {
   collections: string[];
   fields?: string;
@@ -329,6 +379,7 @@ interface ListProps {
   onChange: (items: Stage[]) => void;
   nested?: boolean;
   active?: string;
+  reveal?: { id: string };
   errors?: Map<string, string>;
   onSelect?: (id: string, help: string, field?: string) => void;
 }
@@ -340,11 +391,20 @@ export function MongoStages({
   onChange,
   nested = false,
   active,
+  reveal,
   errors,
   onSelect,
 }: ListProps) {
   const { t } = useTranslation('common', { keyPrefix: 'db.mongoBuilder' });
   const [collapsed, setCollapsed] = useState<string[]>([]);
+  useLayoutEffect(() => {
+    if (!reveal) return;
+    setCollapsed((current) => current.filter((id) => id !== reveal.id));
+    const frame = requestAnimationFrame(() =>
+      document.getElementById(reveal.id)?.scrollIntoView({ block: 'nearest' })
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [reveal]);
   function add(value: string) {
     const kind = kinds.find((key) => key === value);
     if (!kind) return;
@@ -460,6 +520,15 @@ export function MongoStages({
                 </Button>
               </div>
             </div>
+            {closed && (
+              <button
+                type="button"
+                className="block w-full truncate pl-8 text-left font-mono text-xs text-muted-foreground hover:text-primary cursor-pointer"
+                onClick={() => setCollapsed(collapsed.filter((id) => id !== s.id))}
+              >
+                {summary(s)}
+              </button>
+            )}
             {!closed && s.enabled && (
               <div className="space-y-2">
                 <StageInputs item={s} fields={fields} collections={collections} update={update} />

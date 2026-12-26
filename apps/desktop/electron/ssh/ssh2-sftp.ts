@@ -12,6 +12,7 @@ import type { Readable, Writable } from 'stream';
  */
 export class SSH2SFTP implements ISSHSFTP {
   private sftpEnded = false;
+  private startDirectory?: string;
 
   constructor(private sftp: SFTPWrapper) {
     const ended = () => { this.sftpEnded = true; };
@@ -67,6 +68,20 @@ export class SSH2SFTP implements ISSHSFTP {
   }
 
   async list(dirPath: string): Promise<SFTPFileEntry[]> {
+    // Relative SSH paths start at the SFTP session's working directory, which can differ from /.
+    if (!path.posix.isAbsolute(dirPath)) {
+      this.startDirectory ??= await new Promise<string>((resolve) => {
+        this.sftp.realpath('.', (error, directory) => {
+          if (error || !directory || !path.posix.isAbsolute(directory)) {
+            logger.warn('SFTP server did not resolve its starting directory, using relative paths');
+            resolve('.');
+            return;
+          }
+          resolve(directory);
+        });
+      });
+      dirPath = path.posix.join(this.startDirectory, dirPath);
+    }
     return new Promise((resolve, reject) => {
       logger.info('Listing directory', { path: dirPath });
 

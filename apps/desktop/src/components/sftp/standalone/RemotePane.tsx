@@ -2,18 +2,10 @@ import React, { useState, useCallback, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SFTPFileEntry } from '@ownshell/core';
 import { useSFTPStandaloneFiles, useSFTPStandaloneMutations } from '../../../hooks/sftp';
-import {
-  AlertCircle,
-  ChevronLeft,
-  ChevronRight,
-  FilePlus2,
-  FolderPlus,
-  Home,
-  Loader2,
-  RefreshCw,
-  Server,
-} from 'lucide-react';
-import { Button, cn } from '@ownshell/ui';
+import { AlertCircle, Loader2, Server } from 'lucide-react';
+import { cn } from '@ownshell/ui';
+import { SFTPPaneHeader } from '../pane/SFTPPaneHeader';
+import type { SelectionProps } from '../pane/types';
 import toast from 'react-hot-toast';
 import { RemotePaneOverlays } from './RemotePaneOverlays';
 import { isTextFile, joinRemotePath } from './utils';
@@ -22,22 +14,21 @@ import { SFTPPaneFileTable } from '../pane/SFTPPaneFileTable';
 /**
  * Remote SFTP Pane
  */
-export const RemotePane: React.FC<{
-  connectionId: string | null;
-  isConnecting: boolean;
-  connectionError: string | null;
-  onFileDragStart: (file: SFTPFileEntry, path: string) => void;
-  onDirectoryDragStart: (path: string, file: SFTPFileEntry) => void;
-  isDropTarget: boolean;
-  onDrop: (localPath: string, isDirectory: boolean) => void;
-  currentPath: string;
-  onPathChange: (path: string) => void;
-  // Multi-select props (v1.16.0)
-  selectedFiles: Set<string>;
-  onToggleSelect: (path: string) => void;
-  onSelectAll: (paths: string[]) => void;
-  onClearSelection: () => void;
-}> = ({
+export const RemotePane: React.FC<
+  {
+    connectionId: string | null;
+    isConnecting: boolean;
+    connectionError: string | null;
+    onFileDragStart: (file: SFTPFileEntry, path: string) => void;
+    onDirectoryDragStart: (path: string, file: SFTPFileEntry) => void;
+    isDropTarget: boolean;
+    onDrop: (localPath: string, isDirectory: boolean) => void;
+    currentPath: string;
+    onPathChange: (path: string) => void;
+    host: string;
+  } & SelectionProps
+> = ({
+  host,
   connectionId,
   isConnecting,
   connectionError,
@@ -48,9 +39,7 @@ export const RemotePane: React.FC<{
   currentPath,
   onPathChange,
   selectedFiles,
-  onToggleSelect,
-  onSelectAll,
-  onClearSelection,
+  onSelectionChange,
 }) => {
   const { t } = useTranslation();
   const filesQuery = useSFTPStandaloneFiles(connectionId, currentPath);
@@ -65,9 +54,9 @@ export const RemotePane: React.FC<{
     null
   );
   const [showMkdirDialog, setShowMkdirDialog] = useState(false);
-  const [mkdirName, setMkdirName] = useState('New Folder');
+  const [mkdirName, setMkdirName] = useState(t('files.newFolder'));
   const [showCreateFileDialog, setShowCreateFileDialog] = useState(false);
-  const [newFileName, setNewFileName] = useState('new-file.txt');
+  const [newFileName, setNewFileName] = useState(t('files.newFileName'));
   const [deleteConfirm, setDeleteConfirm] = useState<SFTPFileEntry | null>(null);
   const [permissionsFile, setPermissionsFile] = useState<SFTPFileEntry | null>(null);
   const [editorFile, setEditorFile] = useState<SFTPFileEntry | null>(null);
@@ -231,17 +220,11 @@ export const RemotePane: React.FC<{
       {
         onSuccess: () => {
           setShowCreateFileDialog(false);
-          setNewFileName('new-file.txt');
+          setNewFileName(t('files.newFileName'));
         },
       }
     );
   }, [currentPath, files, mutations.writeFile, newFileName, t]);
-
-  const pathParts = currentPath.split('/').filter((p) => p && p !== '.');
-  const breadcrumbs = pathParts.slice(-2);
-  const actionButtonClass = 'no-drag relative group p-1';
-  const tooltipClass =
-    'pointer-events-none absolute right-0 top-full z-50 mt-1 whitespace-nowrap rounded border border-border bg-popover px-2 py-1 text-xs text-foreground opacity-0 shadow-lg transition-opacity group-hover:opacity-100';
 
   // Connecting state
   if (isConnecting) {
@@ -290,87 +273,28 @@ export const RemotePane: React.FC<{
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
-      {/* Header */}
-      <div className="flex items-center justify-between px-2 py-1.5 bg-surface border-b border-border">
-        <div className="flex items-center gap-1 flex-1 min-w-0">
-          <Server className="w-4 h-4 text-primary flex-shrink-0" />
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={navigateUp}
-            disabled={isLoading || currentPath === '/'}
-            className="no-drag p-1"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => onPathChange('/')}
-            className="no-drag p-1"
-            disabled={isLoading}
-          >
-            <Home className="w-3.5 h-3.5" />
-          </Button>
-          <div className="flex items-center gap-1 min-w-0 overflow-hidden">
-            {breadcrumbs.map((part) => (
-              <React.Fragment key={`remote-${part}`}>
-                <ChevronRight className="w-3 h-3 text-muted-foreground flex-shrink-0" />
-                <span className="text-xs text-foreground truncate">{part}</span>
-              </React.Fragment>
-            ))}
-          </div>
-        </div>
-        <div className="flex items-center gap-1">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => filesQuery.refetch()}
-            className={actionButtonClass}
-            disabled={isLoading}
-            title={t('files.refresh')}
-            aria-label={t('files.refresh')}
-          >
-            <RefreshCw className={cn('w-4 h-4', isLoading && 'animate-spin')} />
-            <span className={tooltipClass}>{t('files.refresh')}</span>
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setNewFileName('new-file.txt');
-              setShowCreateFileDialog(true);
-            }}
-            className={actionButtonClass}
-            disabled={isLoading}
-            title={t('files.newFile')}
-            aria-label={t('files.newFile')}
-          >
-            <FilePlus2 className="w-4 h-4" />
-            <span className={tooltipClass}>{t('files.newFile')}</span>
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setShowMkdirDialog(true)}
-            className={actionButtonClass}
-            disabled={isLoading}
-            title={t('files.newFolder')}
-            aria-label={t('files.newFolder')}
-          >
-            <FolderPlus className="w-4 h-4" />
-            <span className={tooltipClass}>{t('files.newFolder')}</span>
-          </Button>
-        </div>
-      </div>
-
+      <SFTPPaneHeader
+        currentPath={currentPath}
+        host={host}
+        isLoading={isLoading}
+        onNavigateUp={navigateUp}
+        onNavigateToPath={onPathChange}
+        onRefresh={() => filesQuery.refetch()}
+        onOpenCreateFileDialog={() => {
+          setNewFileName(t('files.newFileName'));
+          setShowCreateFileDialog(true);
+        }}
+        onOpenMkdirDialog={() => {
+          setMkdirName(t('files.newFolder'));
+          setShowMkdirDialog(true);
+        }}
+      />
       <div className="flex-1 min-h-0 overflow-auto">
         <SFTPPaneFileTable
           files={files}
           currentPath={currentPath}
           compact
           dualPaneMode
-          defaultOrder="server"
           isLoading={isLoading}
           isInitialized={filesQuery.isSuccess || filesQuery.isError}
           error={error}
@@ -380,13 +304,12 @@ export const RemotePane: React.FC<{
           onContextMenu={handleContextMenu}
           onDragStart={handleDragStart}
           selectedFiles={selectedFiles}
-          onToggleSelect={onToggleSelect}
-          onSelectAll={onSelectAll}
-          onClearSelection={onClearSelection}
+          onSelectionChange={onSelectionChange}
         />
       </div>
 
       <RemotePaneOverlays
+        host={host}
         contextMenu={contextMenu}
         setContextMenu={setContextMenu}
         openFileEditor={openFileEditor}

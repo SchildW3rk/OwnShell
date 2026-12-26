@@ -26,6 +26,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ activeTab }) => {
   const [autoLockTimeout, setAutoLockTimeout] = useState('5');
   const [savedTimeout, setSavedTimeout] = useState('5');
 
+  const [lockSaved, setLockSaved] = useState(false);
   const [backupMode, setBackupMode] = useState<BackupMode>('none');
   const [backupPassword, setBackupPassword] = useState('');
   const [backupPasswordConfirm, setBackupPasswordConfirm] = useState('');
@@ -37,6 +38,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ activeTab }) => {
   const [appVersion, setAppVersion] = useState<string>('...');
   const {
     status: updateStatus,
+    lastChecked,
     setStatus: setUpdateStatus,
     updateInfo,
     progress,
@@ -82,7 +84,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ activeTab }) => {
       const result = await window.electronAPI.crypto.setAutoLockTimeout(minutes);
       if (result.success) {
         setSavedTimeout(autoLockTimeout);
-        toast.success(t('settings.saved'));
+        setLockSaved(true);
       } else {
         toast.error(result.error || t('settings.autoLockSaveFailed'));
       }
@@ -109,7 +111,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ activeTab }) => {
     setUpdateStatus('checking');
     setUpdateError(null);
     try {
-      await window.electronAPI.updater.checkForUpdates();
+      const result: unknown = await window.electronAPI.updater.checkForUpdates();
+      if (result && typeof result === 'object' && 'success' in result && result.success === false) {
+        setUpdateStatus('error');
+        setUpdateError(
+          'error' in result && typeof result.error === 'string' ? result.error : t('update.error')
+        );
+      }
     } catch (error) {
       setUpdateStatus('error');
       setUpdateError(error instanceof Error ? error.message : t('update.error'));
@@ -230,7 +238,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ activeTab }) => {
           {activeTab === 'general' && (
             <GeneralTab
               autoLockTimeout={autoLockTimeout}
-              onAutoLockTimeoutChange={setAutoLockTimeout}
+              saved={lockSaved}
+              onAutoLockTimeoutChange={(value) => {
+                setLockSaved(false);
+                setAutoLockTimeout(value);
+              }}
               changed={autoLockTimeout !== savedTimeout}
               onSave={handleSaveAutoLock}
             />
@@ -241,6 +253,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ activeTab }) => {
               appVersion={appVersion}
               autoUpdateEnabled={autoUpdateEnabled}
               updateStatus={updateStatus}
+              lastChecked={lastChecked}
               availableVersion={availableVersion}
               downloadProgress={downloadProgress}
               updateError={updateError}

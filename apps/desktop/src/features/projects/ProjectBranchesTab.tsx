@@ -1,7 +1,7 @@
 import React from 'react';
 import type { GitBranchInfo, GitRepositoryStatus } from '@ownshell/core';
-import { ArrowDown, ArrowUp, Cloud, GitBranch, Loader2, Plus, Trash2 } from 'lucide-react';
-import { Button, FormInput, cn } from '@ownshell/ui';
+import { ArrowDown, ArrowUp, Cloud, GitBranch, Loader2, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
+import { Button, DropdownMenu, FormInput, cn } from '@ownshell/ui';
 import { useTranslation } from 'react-i18next';
 import { isValidGitBranchName } from '../../../electron/projects/git-ref-name';
 import { useProjectGitBranchActions, useProjectGitBranches } from './useProjectQueries';
@@ -36,7 +36,9 @@ export const RepositoryBranches: React.FC<RepositoryBranchesProps> = ({
   const trimmedBranch = newBranch.trim();
   const branchNameInvalid = trimmedBranch.length > 0 && !isValidGitBranchName(trimmedBranch);
   const branches = query.data?.branches ?? [];
-  const localBranches = branches.filter((branch) => !branch.remote);
+  const localBranches = branches
+    .filter((branch) => !branch.remote)
+    .sort((a, b) => Number(b.current) - Number(a.current));
   const remoteBranches = branches.filter((branch) => branch.remote);
   const localNames = new Set(localBranches.map((branch) => branch.name));
 
@@ -191,16 +193,18 @@ export const RepositoryBranches: React.FC<RepositoryBranchesProps> = ({
                       {t('projects.switchBranch')}
                     </Button>
                   )}
-                  <button
-                    type="button"
-                    className="rounded p-1.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive disabled:opacity-50"
-                    aria-label={t('projects.deleteBranch', { name: branch.name })}
-                    title={t('projects.deleteBranch', { name: branch.name })}
-                    disabled={branchActionPending}
-                    onClick={() => onDeleteBranch(branch)}
-                  >
-                    <Trash2 aria-hidden className="h-4 w-4" />
-                  </button>
+                  <DropdownMenu
+                    trigger={<><MoreHorizontal aria-hidden className="size-4" /><span className="sr-only">{t('projects.branchActions', { name: branch.name })}</span></>}
+                    items={[{
+                      id: 'delete',
+                      label: t('projects.deleteBranchTitle'),
+                      title: t('projects.deleteBranch', { name: branch.name }),
+                      variant: 'danger',
+                      icon: <Trash2 aria-hidden className="size-4" />,
+                      disabled: branchActionPending,
+                      onClick: () => onDeleteBranch(branch),
+                    }]}
+                  />
                 </>
               )}
             </div>

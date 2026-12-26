@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import toast from 'react-hot-toast';
+import { useConfirmation } from '../../hooks/useConfirmation';
 import { cn, formatBytes } from '@ownshell/ui';
 import { useHostStore } from '../../stores/useHostStore';
 import {
+  Copy,
   ChevronDown,
   ChevronUp,
   History,
@@ -37,6 +40,7 @@ interface TransferQueuePanelProps {
 type TransferRow = Pick<
   TransferItem,
   | 'id'
+  | 'host_id'
   | 'type'
   | 'status'
   | 'file_name'
@@ -57,8 +61,46 @@ export const TransferQueuePanel: React.FC<TransferQueuePanelProps> = ({
   const showHistory = mode === 'history';
   const hosts = useHostStore((state) => state.hosts);
   const queue = useTransferQueue();
+  const { ask, confirmation } = useConfirmation();
+  const { pauseTransfer, resumeTransfer, cancelTransfer, retryTransfer } = useTransferMutations();
+  const [checked, setChecked] = useState<string>();
+  const [expanded, setExpanded] = useState<string>();
+  useEffect(() => {
+    setChecked(undefined);
+    if (!expanded) return;
+    let active = true;
+    window.electronAPI.sftpTransfer
+      .canRetry(expanded)
+      .then((result) => {
+        if (active && result.success && result.allowed) setChecked(expanded);
+      })
+      .catch(() => {
+        if (active) toast.error(t('transfers.retryUnavailable'));
+      });
+    return () => {
+      active = false;
+    };
+  }, [expanded, t]);
+  async function retry(item: TransferRow | TransferHistoryItem, host: string) {
+    const target = item.type === 'upload' ? item.remote_path : item.local_path;
+    if (!(await ask(t('transfers.retryPrompt', { host, target }), t('transfers.retryFile'))))
+      return;
+    setChecked(undefined);
+    try {
+      const result = await retryTransfer.mutateAsync(item.id);
+      if (!result.success) {
+        toast.error(t('transfers.retryUnavailable'));
+        return;
+      }
+      setFailures((items) => items.filter((row) => row.id !== item.id));
+      setExpanded(undefined);
+      onModeChange('queue');
+    } catch {
+      toast.error(t('transfers.retryUnavailable'));
+    }
+  }
+
   const history = useTransferHistory(100, showHistory && !hidden);
-  const { pauseTransfer, resumeTransfer, cancelTransfer } = useTransferMutations();
 
   // Failed jobs leave the queue immediately. Dismiss only their local notices.
   const [failures, setFailures] = useState<TransferRow[]>([]);
@@ -67,6 +109,7 @@ export const TransferQueuePanel: React.FC<TransferQueuePanelProps> = ({
       if (event.status !== 'failed') return;
       const failure: TransferRow = {
         id: event.transferId,
+        host_id: event.hostId,
         type: event.type,
         status: 'failed',
         file_name: event.fileName,
@@ -98,9 +141,10 @@ export const TransferQueuePanel: React.FC<TransferQueuePanelProps> = ({
   const pending = transfers.filter(({ status }) => status === 'pending').length;
   const dismissLabel = t('transfers.dismissFailures');
 
-  function historyHost(transfer: TransferHistoryItem) {
+  function historyHost(transfer: TransferRow | TransferHistoryItem) {
     // Transfers started outside a standalone SFTP pane may lack a cached label.
-    if (transfer.host_label && transfer.host_label !== 'Unknown Host') return transfer.host_label;
+    if ('host_label' in transfer && transfer.host_label && transfer.host_label !== 'Unknown Host')
+      return transfer.host_label;
     const host = hosts.find((item) => item.id === transfer.host_id);
     return host?.label || host?.hostname || t('transfers.unknownHost');
   }
@@ -234,155 +278,218 @@ export const TransferQueuePanel: React.FC<TransferQueuePanelProps> = ({
               {t(showHistory ? 'transfers.noHistory' : 'transfers.noTransfers')}
             </div>
           ) : (
-            <table className="w-full text-sm">
-              <thead className="bg-secondary sticky top-0">
-                <tr className="text-left text-muted-foreground">
-                  <th className="px-3 py-2 w-8"></th>
-                  <th className="px-3 py-2">{t('common.file')}</th>
-                  <th className="px-3 py-2 w-24">{t('common.size')}</th>
-                  <th className="px-3 py-2 w-28">
-                    {t(showHistory ? 'transfers.host' : 'common.progress')}
-                  </th>
-                  <th className="px-3 py-2 w-48">{t('common.status')}</th>
-                  <th className="px-3 py-2 w-24">
-                    {t(showHistory ? 'transfers.time' : 'common.actions')}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((transfer) => {
-                  const hostLabel = 'host_label' in transfer ? historyHost(transfer) : null;
-                  const percentage =
-                    transfer.file_size && transfer.file_size > 0
-                      ? Math.round((transfer.transferred / transfer.file_size) * 100)
-                      : 0;
+            <>
+              {confirmation}
+              <table className="w-full text-sm">
+                <thead className="bg-secondary sticky top-0">
+                  <tr className="text-left text-muted-foreground">
+                    <th className="px-3 py-2 w-8"></th>
+                    <th className="px-3 py-2">{t('common.file')}</th>
+                    <th className="px-3 py-2 w-24">{t('common.size')}</th>
+                    <th className="px-3 py-2 w-28">
+                      {t(showHistory ? 'transfers.elapsed' : 'common.progress')}
+                    </th>
+                    <th className="px-3 py-2 w-48">{t('common.status')}</th>
+                    <th className="px-3 py-2 w-24">
+                      {t(showHistory ? 'transfers.time' : 'common.actions')}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((transfer) => {
+                    const host = historyHost(transfer);
+                    const uploading = transfer.type === 'upload';
+                    const source = uploading ? transfer.local_path : transfer.remote_path;
+                    const target = uploading ? transfer.remote_path : transfer.local_path;
+                    const local = t('transfers.localDevice');
+                    const route = uploading ? local + ' → ' + host : host + ' → ' + local;
+                    const percentage =
+                      transfer.file_size && transfer.file_size > 0
+                        ? Math.round((transfer.transferred / transfer.file_size) * 100)
+                        : 0;
 
-                  return (
-                    <tr
-                      key={`${transfer.id}-${transfer.status}`}
-                      className="border-t border-border hover:bg-secondary/50"
-                    >
-                      {/* Type Icon */}
-                      <td className="px-3 py-2">
-                        {transfer.type === 'upload' ? (
-                          <Upload className="w-4 h-4 text-primary" />
-                        ) : (
-                          <Download className="w-4 h-4 text-primary" />
-                        )}
-                      </td>
+                    return (
+                      <tr
+                        key={`${transfer.id}-${transfer.status}`}
+                        className="border-t border-border hover:bg-secondary/50"
+                      >
+                        {/* Type Icon */}
+                        <td className="px-3 py-2">
+                          {transfer.type === 'upload' ? (
+                            <Upload className="w-4 h-4 text-primary" />
+                          ) : (
+                            <Download className="w-4 h-4 text-primary" />
+                          )}
+                        </td>
 
-                      {/* File Name */}
-                      <td className="px-3 py-2">
-                        <div className="truncate max-w-56" title={transfer.file_name}>
-                          {transfer.file_name}
-                        </div>
-                        <div
-                          className="text-xs text-muted-foreground truncate max-w-56"
-                          title={
-                            transfer.type === 'upload' ? transfer.remote_path : transfer.local_path
-                          }
-                        >
-                          {transfer.type === 'upload' ? transfer.remote_path : transfer.local_path}
-                        </div>
-                      </td>
-
-                      {/* Size */}
-                      <td className="px-3 py-2 text-muted-foreground">
-                        {transfer.file_size !== null ? formatBytes(transfer.file_size) : '–'}
-                      </td>
-
-                      {/* Progress Bar */}
-                      <td className="px-3 py-2">
-                        {hostLabel !== null ? (
-                          <span className="block max-w-40 truncate" title={hostLabel}>
-                            {hostLabel}
-                          </span>
-                        ) : transfer.status === 'active' || transfer.status === 'paused' ? (
-                          <div className="flex items-center gap-2">
-                            <div className="flex-1 h-2 bg-secondary rounded-full overflow-hidden">
-                              <div
-                                className={cn(
-                                  'h-full transition-all duration-300',
-                                  transfer.status === 'paused' ? 'bg-warning' : 'bg-primary'
-                                )}
-                                style={{ width: `${percentage}%` }}
-                              />
+                        {/* File Name */}
+                        <td className="px-3 py-2">
+                          <details
+                            name={transfer.status === 'failed' ? 'failed-transfers' : undefined}
+                            className="max-w-80 text-xs"
+                            onToggle={(event) => {
+                              const opened = event.currentTarget.open;
+                              if (transfer.status === 'failed')
+                                setExpanded((current) =>
+                                  opened
+                                    ? transfer.id
+                                    : current === transfer.id
+                                      ? undefined
+                                      : current
+                                );
+                            }}
+                          >
+                            <summary
+                              className="cursor-pointer truncate"
+                              title={source + ' → ' + target}
+                            >
+                              <span className="font-medium text-sm">{transfer.file_name}</span>
+                              <span className="block truncate text-muted-foreground">{route}</span>
+                            </summary>
+                            <div className="my-2 space-y-1 break-all font-mono">
+                              <p>{source}</p>
+                              <p>→ {target}</p>
                             </div>
-                            <span className="text-xs text-muted-foreground w-10 text-right">
-                              {percentage}%
+                            {transfer.status === 'failed' &&
+                              expanded === transfer.id &&
+                              (checked === transfer.id ? (
+                                <button
+                                  type="button"
+                                  className="rounded border border-border px-2 py-1 text-primary hover:bg-secondary"
+                                  disabled={retryTransfer.isPending}
+                                  onClick={() => retry(transfer, host)}
+                                >
+                                  {t('transfers.retryFile')}
+                                </button>
+                              ) : (
+                                <p className="text-muted-foreground">
+                                  {t('transfers.retryUnavailable')}
+                                </p>
+                              ))}
+                          </details>
+                        </td>
+
+                        {/* Size */}
+                        <td className="px-3 py-2 text-muted-foreground">
+                          {transfer.file_size !== null ? formatBytes(transfer.file_size) : '–'}
+                        </td>
+
+                        {/* Progress Bar */}
+                        <td className="px-3 py-2">
+                          {'host_label' in transfer ? (
+                            <span className="text-xs tabular-nums text-muted-foreground">
+                              {transfer.started_at && transfer.completed_at >= transfer.started_at
+                                ? (
+                                    (transfer.completed_at - transfer.started_at) /
+                                    1000
+                                  ).toLocaleString(i18n.language, { maximumFractionDigits: 2 }) +
+                                  ' s'
+                                : '–'}
+                            </span>
+                          ) : transfer.status === 'active' || transfer.status === 'paused' ? (
+                            <div className="flex items-center gap-2">
+                              <div className="flex-1 h-2 bg-secondary rounded-full overflow-hidden">
+                                <div
+                                  className={cn(
+                                    'h-full transition-all duration-300',
+                                    transfer.status === 'paused' ? 'bg-warning' : 'bg-primary'
+                                  )}
+                                  style={{ width: `${percentage}%` }}
+                                />
+                              </div>
+                              <span className="text-xs text-muted-foreground w-10 text-right">
+                                {percentage}%
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-muted-foreground">-</span>
+                          )}
+                        </td>
+
+                        {/* Status */}
+                        <td className="px-3 py-2">
+                          <div className="flex items-center gap-1">
+                            {getStatusIcon(transfer.status)}
+                            <span className="whitespace-nowrap text-xs">
+                              {t(`transfers.status.${transfer.status}`)}
                             </span>
                           </div>
-                        ) : (
-                          <span className="text-muted-foreground">-</span>
-                        )}
-                      </td>
+                          {transfer.error && (
+                            <div
+                              className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]"
+                              title={transfer.error}
+                            >
+                              {transfer.error}
+                              <button
+                                type="button"
+                                className="ml-1 inline-flex align-middle text-foreground hover:text-primary"
+                                aria-label={t('transfers.copyReason')}
+                                title={t('transfers.copyReason')}
+                                onClick={async () => {
+                                  if (!transfer.error) return;
+                                  try {
+                                    await navigator.clipboard.writeText(transfer.error);
+                                    toast.success(t('transfers.reasonCopied'));
+                                  } catch {
+                                    toast.error(t('transfers.copyFailed'));
+                                  }
+                                }}
+                              >
+                                <Copy className="size-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </td>
 
-                      {/* Status */}
-                      <td className="px-3 py-2">
-                        <div className="flex items-center gap-1">
-                          {getStatusIcon(transfer.status)}
-                          <span className="whitespace-nowrap text-xs">
-                            {t(`transfers.status.${transfer.status}`)}
-                          </span>
-                        </div>
-                        {transfer.error && (
-                          <div
-                            className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]"
-                            title={transfer.error}
-                          >
-                            {transfer.error}
-                          </div>
-                        )}
-                      </td>
-
-                      {/* Actions */}
-                      <td className="px-3 py-2">
-                        {showHistory && transfer.completed_at !== null ? (
-                          <span className="whitespace-nowrap text-xs text-muted-foreground">
-                            {new Date(transfer.completed_at).toLocaleString(i18n.language)}
-                          </span>
-                        ) : (
-                          <div className="flex items-center gap-1">
-                            {transfer.status === 'active' && (
-                              <button
-                                type="button"
-                                onClick={() => pauseTransfer.mutate(transfer.id)}
-                                className="p-1 hover:bg-secondary rounded"
-                                title={t('transfers.pause')}
-                              >
-                                <Pause className="w-4 h-4" />
-                              </button>
-                            )}
-                            {transfer.status === 'paused' && (
-                              <button
-                                type="button"
-                                onClick={() => resumeTransfer.mutate(transfer.id)}
-                                className="p-1 hover:bg-secondary rounded"
-                                title={t('transfers.resume')}
-                              >
-                                <Play className="w-4 h-4" />
-                              </button>
-                            )}
-                            {(transfer.status === 'active' ||
-                              transfer.status === 'pending' ||
-                              transfer.status === 'paused') && (
-                              <button
-                                type="button"
-                                onClick={() => cancelTransfer.mutate(transfer.id)}
-                                className="p-1 hover:bg-secondary rounded text-destructive"
-                                title={t('transfers.cancel')}
-                              >
-                                <X className="w-4 h-4" />
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                        {/* Actions */}
+                        <td className="px-3 py-2">
+                          {showHistory && transfer.completed_at !== null ? (
+                            <span className="whitespace-nowrap text-xs text-muted-foreground">
+                              {new Date(transfer.completed_at).toLocaleString(i18n.language)}
+                            </span>
+                          ) : (
+                            <div className="flex items-center gap-1">
+                              {transfer.status === 'active' && (
+                                <button
+                                  type="button"
+                                  onClick={() => pauseTransfer.mutate(transfer.id)}
+                                  className="p-1 hover:bg-secondary rounded"
+                                  title={t('transfers.pause')}
+                                >
+                                  <Pause className="w-4 h-4" />
+                                </button>
+                              )}
+                              {transfer.status === 'paused' && (
+                                <button
+                                  type="button"
+                                  onClick={() => resumeTransfer.mutate(transfer.id)}
+                                  className="p-1 hover:bg-secondary rounded"
+                                  title={t('transfers.resume')}
+                                >
+                                  <Play className="w-4 h-4" />
+                                </button>
+                              )}
+                              {(transfer.status === 'active' ||
+                                transfer.status === 'pending' ||
+                                transfer.status === 'paused') && (
+                                <button
+                                  type="button"
+                                  onClick={() => cancelTransfer.mutate(transfer.id)}
+                                  className="p-1 hover:bg-secondary rounded text-destructive"
+                                  title={t('transfers.cancel')}
+                                >
+                                  <X className="w-4 h-4" />
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </>
           )}
         </div>
       )}

@@ -2,7 +2,7 @@
 
 The **Database** tab connects to **PostgreSQL**, **MySQL**, **SQLite**, **Redis** and **MongoDB**.
 
-![Database explorer with a table grid and query console](/screenshots/database.png)
+![SQL editor, history and results](/screenshots/database.png)
 
 ## Connections
 
@@ -40,7 +40,7 @@ Read-only mode protects against mistakes. The strongest protection is a database
 ## Tables and queries
 
 - Browse tables in a paginated grid. Double-click a cell to edit it. Rows can be deleted when the table has a primary key.
-- The query console has syntax highlighting and table name completion. **⌘↩** runs the whole editor content.
+- The query console has syntax highlighting and table name completion. **⌘↩** runs the whole editor content. Drag the divider to resize the editor and results. Opening history keeps the results in place.
 - **Query history** is saved per connection (up to 100 entries), including failed queries, with time and row count. Passwords, tokens, keys and credentials in connection URIs are redacted before saving. Clear it per connection.
 
 ## Schema tools
@@ -110,9 +110,13 @@ What is the average price in each active category? Keep the `rating ≥ 4` filte
 
 The preview switches from `find()` to `aggregate()` for these stages. You can also nest filter groups, append documents from another collection with **Union** (`$unionWith`) or enter a custom stage as JSON.
 
+Click a stage in the code preview to expand the matching step in the builder. This does not run the query.
+
 **Save and edit queries**
 
 Click **Save** or press **⌘S** and give your query a name. Use **Open** on the same connection, database and collection to edit it later. Keep the name to update the original or enter a new name to save a copy. OwnShell encrypts drafts locally and includes them in your [backup](/advanced/backup-restore).
+
+Search saved queries by name. The encrypted list shows the number of steps for queries saved or restored with OwnShell 2.5.0 or later.
 
 ### Documents and JSON queries
 

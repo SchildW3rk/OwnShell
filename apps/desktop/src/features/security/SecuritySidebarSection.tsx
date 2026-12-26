@@ -12,13 +12,21 @@ export function SecuritySidebarSection({ active, onOpenVault }: SecuritySidebarS
   return (
     <SidebarSection title={t('sidebar.security')}>
       {vaultPages.map((page) => (
-        <SidebarItem
+        <div
           key={page.id}
-          label={t(page.label)}
-          icon={<page.icon className="size-4" />}
-          isActive={active?.id === page.id}
-          onClick={() => onOpenVault(page)}
-        />
+          className={
+            page.id === 'team-server' || page.id === 'orphan-notes'
+              ? 'mt-3 border-t border-border pt-3'
+              : undefined
+          }
+        >
+          <SidebarItem
+            label={t(page.label)}
+            icon={<page.icon className="size-4" />}
+            isActive={active?.id === page.id}
+            onClick={() => onOpenVault(page)}
+          />
+        </div>
       ))}
     </SidebarSection>
   );

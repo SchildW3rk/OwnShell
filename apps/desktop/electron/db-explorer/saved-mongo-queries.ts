@@ -6,6 +6,7 @@ export const MAX_DRAFT_BYTES = 1024 * 1024;
 export const mongoQueryEntrySchema = z.object({
   id: z.uuid(),
   name: z.string().trim().min(1).max(100),
+  stepCount: z.int().nonnegative().optional(),
   updatedAt: z.int().positive().max(8_640_000_000_000_000),
 });
 

@@ -4,6 +4,7 @@
  * Displays table data with pagination and inline editing.
  */
 
+import { numericColumns } from './numericColumns';
 import React, { useState, useMemo } from 'react';
 import {
   ChevronLeft,
@@ -190,6 +191,7 @@ export const DBDataGrid: React.FC<DBDataGridProps> = ({
 
   const columns = data?.columns || [];
   const rows = data?.rows || [];
+  const numeric = numericColumns(columns, rows, primaryKeyColumns);
 
   return (
     <div className="flex flex-col h-full">
@@ -201,7 +203,7 @@ export const DBDataGrid: React.FC<DBDataGridProps> = ({
           </div>
         ) : rows.length === 0 ? (
           <div className="flex items-center justify-center h-full text-muted-foreground">
-            No data found
+            {t('db.emptyGrid')}
           </div>
         ) : (
           <table className="w-full text-sm">
@@ -216,7 +218,8 @@ export const DBDataGrid: React.FC<DBDataGridProps> = ({
                   return (
                     <th
                       key={col}
-                      className="px-3 py-2 text-left text-xs font-medium text-muted-foreground border-b border-border whitespace-nowrap"
+                      data-numeric={numeric.has(col)}
+                      className="px-3 py-2 text-left data-[numeric=true]:text-right text-xs font-medium text-muted-foreground border-b border-border whitespace-nowrap"
                     >
                       {isPK && <span className="text-accent mr-1">*</span>}
                       {col}
@@ -294,7 +297,8 @@ export const DBDataGrid: React.FC<DBDataGridProps> = ({
                           </div>
                         ) : (
                           <div
-                            className={`flex items-center gap-1 group ${
+                            data-numeric={numeric.has(col)}
+                            className={`flex items-center gap-1 group tabular-nums data-[numeric=true]:flex-row-reverse ${
                               !readOnly && !isPK ? 'cursor-pointer' : ''
                             }`}
                             onDoubleClick={() => {
@@ -302,10 +306,13 @@ export const DBDataGrid: React.FC<DBDataGridProps> = ({
                             }}
                             title={
                               readOnly
-                                ? t('db.readOnlyBlocked', 'Read-only connection blocks write actions')
+                                ? t(
+                                    'db.readOnlyBlocked',
+                                    'Read-only connection blocks write actions'
+                                  )
                                 : isPK
-                                  ? 'Primary key (read-only)'
-                                  : 'Double-click to edit'
+                                  ? t('db.readOnlyKey')
+                                  : t('db.editOnDoubleClick')
                             }
                           >
                             <span className="truncate">{formatCellValue(value)}</span>

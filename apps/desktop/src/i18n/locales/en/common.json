@@ -8,9 +8,11 @@
   },
   "app": {
     "name": "OwnShell",
-    "tagline": "Privacy-First SSH & S3 Client"
+    "byZeile30": "OwnShell by Zeile30 – Visit website",
+    "tagline": "Local workspace for servers, files, databases and APIs"
   },
   "sidebar": {
+    "tools": "Tools",
     "projects": "Projects",
     "servers": "Servers",
     "databases": "Databases",
@@ -58,6 +60,7 @@
     }
   },
   "projects": {
+    "branchActions": "Actions for {{name}}",
     "repositoryCode": "Code",
     "repositoryAccess": "Repository access",
     "repositoryAccessDescription": "Clone and add-remote commands use the configured SSH host.",
@@ -262,14 +265,18 @@
     "composeRunningTruncated": "{{running}} of the first {{total}} containers running (list cut off)"
   },
   "welcome": {
-    "title": "Welcome to OwnShell!",
-    "description": "Your privacy-first SSH & S3 client. All data is encrypted and stored locally.",
-    "addHost": "Add SSH Host",
-    "addStorage": "Add S3 Storage"
+    "terminalShort": "Terminal",
+    "hostShort": "SSH host",
+    "databaseShort": "Database",
+    "terminal": "Local terminal",
+    "addHost": "New SSH host",
+    "addDatabase": "New DB connection",
+    "addStorage": "New S3 storage"
   },
   "setup": {
+    "recoveryHint": "Save the recovery key shown in the next step separately from your password.",
     "title": "Welcome to OwnShell",
-    "description": "Create a master password to secure your SSH credentials",
+    "description": "Your master password protects credentials, SSH keys and database connections stored on this Mac.",
     "masterPassword": "Master Password",
     "masterPasswordPlaceholder": "Enter master password",
     "confirmPassword": "Confirm Password",
@@ -324,6 +331,11 @@
     "dataCleared": "Your encrypted data (passwords, SSH keys, S3 credentials, operational notes) has been cleared. You'll need to re-enter them."
   },
   "settings": {
+    "lockSaved": "Saved",
+    "neverChecked": "Not checked yet",
+    "lastChecked": "Last successful check on {{time}}",
+    "retryCheck": "Check again",
+    "themeOptions": "Manage theme",
     "title": "Settings",
     "subtitle": "Configure your OwnShell preferences",
     "theme": "Theme",
@@ -593,6 +605,12 @@
     "backupIncludesNotes": "Notes"
   },
   "common": {
+    "confirmAction": "Confirm action",
+    "discardChanges": "Discard changes",
+    "chooseFile": "Select file",
+    "stopContainers": "Stop containers",
+    "keepVolumes": "Delete project only",
+    "deleteVolumes": "Delete including volumes",
     "cancel": "Cancel",
     "delete": "Delete",
     "edit": "Edit",
@@ -652,7 +670,9 @@
     "loadFailed": "Failed to load file",
     "fileTooLarge": "File is too large to edit (max 10MB)",
     "unsavedChanges": "You have unsaved changes. Close anyway?",
-    "modified": "Modified"
+    "modified": "Modified",
+    "saveTo": "Save to {{host}}",
+    "plainText": "Plain text"
   },
   "dualPane": {
     "noSession": "No session",
@@ -717,6 +737,9 @@
     "persistentSessionHelp": "Programs keep running when the connection drops or the Mac sleeps. Press Enter to reconnect and continue where you left off. Needs tmux on the server."
   },
   "s3": {
+    "confirmCors": "Save CORS rules for bucket “{{bucket}}”?",
+    "created": "Created",
+    "download": "Download",
     "retry": "Retry",
     "objectCount_one": "{{count}} object",
     "objectCount_other": "{{count}} objects",
@@ -802,6 +825,8 @@
     "database": "Database"
   },
   "files": {
+    "newFileName": "new-file.txt",
+    "deletePath": "Delete “{{name}}” on {{host}}?\n\n{{path}}",
     "upload": "Upload",
     "refresh": "Refresh",
     "newFile": "New File",
@@ -831,9 +856,40 @@
     "deleteSelected": "Delete Selected",
     "filesDeleted": "{{count}} file(s) deleted",
     "confirmDelete": "Delete",
-    "files": "file(s)"
+    "files": "file(s)",
+    "chooseFolder": "Choose folder",
+    "up": "Parent folder",
+    "root": "Root directory",
+    "localPane": "Local",
+    "selectAll": "Select all visible entries",
+    "toTarget_one": "1 item to {{target}}",
+    "toTarget_other": "{{count}} items to {{target}}",
+    "limit": "Select up to 500 files at a time.",
+    "emptyFolder": "No files in {{name}}",
+    "selectEntry": "Select {{name}}"
   },
   "docker": {
+    "listView": "List view",
+    "composeView": "Group by Compose project",
+    "imageUse": "Containers with this image name",
+    "imageUnknown": "No matching image reference",
+    "removeImage": "Remove image",
+    "removeContainer": "Remove container",
+    "logLines_one": "{{count}} line",
+    "logLines_other": "{{count}} lines",
+    "searchLog": "Search logs",
+    "followLog": "Jump to end",
+    "newLogs_one": "{{count}} new line",
+    "newLogs_other": "{{count}} new lines",
+    "wrapLog": "Wrap lines",
+    "copyLog": "Copy line",
+    "logCopied": "Line copied",
+    "logCopyFailed": "Copy failed",
+    "prevHit": "Previous match",
+    "nextHit": "Next match",
+    "noHit": "No matching lines",
+    "logError": "Unable to start live logs.",
+    "logLevel": "Log level",
     "name": "Name",
     "actions": "Actions",
     "start": "Start",
@@ -904,7 +960,7 @@
       "internal": "Internal (restrict external access)",
       "delete": "Delete network",
       "deleteConfirm": "Delete network \"{{name}}\"?",
-      "deleteWithContainers": "This network has {{count}} connected containers. Delete anyway?",
+      "deleteWithContainers": "“{{name}}” has {{count}} connected containers. Delete anyway?",
       "cannotDeleteSystem": "Cannot delete system network",
       "cannotDisconnectBridge": "Cannot disconnect from bridge network",
       "connected": "Connected to {{network}}",
@@ -1063,6 +1119,7 @@
     "tmuxMissing": "OwnShell: tmux is not installed on this server, so this session will not survive disconnects."
   },
   "tunnels": {
+    "activeNumber": "{{count}} active",
     "title": "Port Forwarding",
     "add": "Add Tunnel",
     "active": "Active Tunnels",
@@ -1190,6 +1247,14 @@
     "remoteFileReadOnlyHint": "The file is downloaded over SFTP and opened read-only. Changes are not written back to the server."
   },
   "transfers": {
+    "localDevice": "Local",
+    "elapsed": "Duration",
+    "copyReason": "Copy error",
+    "copyFailed": "Copy failed",
+    "reasonCopied": "Error copied",
+    "retryUnavailable": "Check the connection, paths and local file permission.",
+    "retryPrompt": "Retry transfer with “{{host}}”? An existing destination file will be overwritten.\n\n{{target}}",
+    "retryFile": "Retry transfer",
     "title": "Transfers",
     "active": "active",
     "pending": "pending",
@@ -1238,6 +1303,24 @@
     "time": "Time"
   },
   "db": {
+    "documentDeletePrompt": "Permanently delete document “{{id}}” from “{{collection}}”?",
+    "dropCollectionPrompt": "Permanently delete “{{name}}” and all its documents?",
+    "redisKeys": "keys",
+    "redisFilterType": "Type",
+    "redisNoExpiry": "No expiry",
+    "redisExpired": "Expired",
+    "redisExpires": "Expires in {{time}}",
+    "redisRemoveField": "Remove field “{{field}}”",
+    "redisFieldConfirm": "Remove field “{{field}}” from “{{key}}”? Redis also deletes the key if this is its last field.",
+    "searchQueries": "Search queries",
+    "noQueriesFound": "No matching queries",
+    "copyMongoId": "Copy document ID",
+    "mongoIdCopied": "Document ID copied",
+    "mongoIdCopyError": "Could not copy document ID",
+    "emptyGrid": "No data found",
+    "readOnlyKey": "Primary key (read-only)",
+    "editOnDoubleClick": "Double-click to edit",
+    "resizeResults": "Resize results",
     "connectionCreated": "Database connection created",
     "connectionUpdated": "Connection updated",
     "connectionDeleted": "Connection deleted",
@@ -1737,9 +1820,12 @@
     "tooManyItems": "Backup has too many entries (limit: {{maxListItems}} per list, {{maxTotalItems}} in total)",
     "importWarning":"WARNING: This will replace ALL your current data!\n\nContinue?",
     "importSuccess": "Imported {{hosts}} hosts, {{keys}} keys, {{tunnels}} tunnels, {{snippets}} snippets, {{s3Connections}} S3 connections, {{vaultCredentials}} credentials, {{vaultEnvironments}} environments, {{dbConnections}} database connections, {{mongoQueries}} MongoDB queries, {{projects}} projects, {{apiCollections}} API collections and {{apiRequests}} API requests.",
-    "importWarning": "Choosing a valid backup file overwrites your current OwnShell data. This cannot be undone."
+    "importWarning": "After you select a valid backup, it replaces local data such as hosts, keys and credentials. If it contains a MongoDB query library, that library replaces your saved queries. Your master password stays the same. You cannot undo the restore."
   },
   "vault": {
+    "passwordCopied": "Password copied",
+    "passwordCopyFailed": "Could not copy password",
+    "deployHost": "Destination host",
     "credentials": "Credentials",
     "environments": "Environments",
     "credentialSingular": "credential",
@@ -1817,6 +1903,18 @@
     }
   },
   "api": {
+    "moreTabs": "More",
+    "bodyFormat": "Body format",
+    "inheritedFrom": "Authentication from “{{name}}”",
+    "noInheritedAuth": "No authentication configured in parent folders.",
+    "missingRoute": "SSH host missing",
+    "hideConfig": "Hide configuration",
+    "showConfig": "Show configuration",
+    "jumpToCheck": "Go to check",
+    "checksPassed": "{{passed}} of {{count}} passed",
+    "searchMessages": "Search messages",
+    "followMessages": "Jump to latest",
+    "noMessage": "No matches",
     "confirmSecretVariables": {
       "message": "Allow this request to send saved secret variables to the destination shown below?",
       "direct": "Direct connection",
@@ -2271,19 +2369,28 @@
   "update": {
     "available": "Update available",
     "downloading": "Downloading...",
-    "ready": "Update ready!",
+    "ready": "Update ready",
     "error": "Update failed",
     "whatsNew": "What's new?",
     "installNow": "Install now",
     "download": "Download"
   },
   "workspace": {
+    "title": "Workspace",
+    "panes_one": "{{count}} pane",
+    "panes_other": "{{count}} panes",
+    "sideBySide": "Side by side",
+    "stacked": "Stacked",
     "closePane": "Close pane",
     "empty": "No panes in workspace. Select a host or resource from the sidebar.",
     "featureSessionPreparing": "Preparing SSH session…",
     "featureSessionFailed": "SSH session failed"
   },
   "commandPalette": {
+    "openTerminal": "Open terminal",
+    "openFiles": "Open files",
+    "openNote": "Open note",
+    "search": "Search connections and commands",
     "title": "Command palette",
     "placeholder": "Search hosts, databases, projects, requests, snippets or actions …",
     "empty": "No matches",
@@ -2317,6 +2424,7 @@
     }
   },
   "notes": {
+    "closeFirst": "Close the open note for “{{name}}” first.",
     "open": "Operational note",
     "short": "Notes",
     "dialogTitle": "Operational note: {{name}}",
@@ -2421,6 +2529,10 @@
     "skipped_other": "{{count}} hosts are not exported ({{names}}): their hostname or user contains characters other SSH apps could misread."
   },
   "teamVaults": {
+    "firstMac": "First Mac",
+    "nextMac": "Another Mac",
+    "setupFolder": "Set up folder",
+    "connectFolder": "Connect existing folder",
     "tab": "Device sync",
     "description": "Keep hosts, SSH keys, snippets and logins the same on all your Macs through a folder you already sync: iCloud Drive, Dropbox, Syncthing, a network share or a Git repository. Everything in the folder is encrypted with a sync password. For a team with its own rights per person, use a team server instead.",
     "empty": "No sync folder yet. Set one up on your first Mac, then connect your other Macs to it.",
@@ -2505,7 +2617,7 @@
     "noOthers": "No other team server found in this network.",
     "noneFound": "No team server found in this network. Start one with Docker (see the documentation) or connect by address.",
     "notSetUp": "not set up yet",
-    "byAddress": "Connect by address or invite link",
+    "byAddress": "Connect with an invitation or server address",
     "byAddressHint": "For a server behind a VPN or in another network: enter its address or paste the invite link from your admin.",
     "address": "Address or invite link",
     "connect": "Connect",

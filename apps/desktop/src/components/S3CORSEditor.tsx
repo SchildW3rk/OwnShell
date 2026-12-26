@@ -1,3 +1,4 @@
+import { useConfirmation } from '../hooks/useConfirmation';
 /**
  * S3 CORS Editor (TanStack Query)
  *
@@ -205,15 +206,14 @@ const CORSRuleEditor: React.FC<CORSRuleEditorProps> = ({ rule, ruleId, onChange,
           placeholder="3600"
           min={0}
         />
-        <p className="text-xs text-muted-foreground/70 mt-1">
-          {t('s3.cors.maxAgeHint')}
-        </p>
+        <p className="text-xs text-muted-foreground/70 mt-1">{t('s3.cors.maxAgeHint')}</p>
       </div>
     </div>
   );
 };
 
 export const S3CORSEditor: React.FC<S3CORSEditorProps> = ({ connectionId, bucket }) => {
+  const { ask, confirmation } = useConfirmation();
   const { t } = useTranslation();
   // TanStack Query hooks
   const corsQuery = useS3CORS(connectionId, bucket);
@@ -256,6 +256,7 @@ export const S3CORSEditor: React.FC<S3CORSEditorProps> = ({ connectionId, bucket
   };
 
   const handleSave = async () => {
+    if (!bucket || !(await ask(t('s3.confirmCors', { bucket }), t('common.save')))) return;
     // Remove _id before saving
     const rulesToSave = localRules.map(({ _id, ...rule }) => rule);
     await saveMutation.mutateAsync(rulesToSave);
@@ -263,7 +264,7 @@ export const S3CORSEditor: React.FC<S3CORSEditorProps> = ({ connectionId, bucket
   };
 
   const handleDeleteAll = async () => {
-    if (confirm(t('s3.cors.deleteAllConfirm'))) {
+    if (await ask(bucket + '\n' + t('s3.cors.deleteAllConfirm'))) {
       await deleteMutation.mutateAsync();
     }
   };
@@ -281,11 +282,14 @@ export const S3CORSEditor: React.FC<S3CORSEditorProps> = ({ connectionId, bucket
 
   return (
     <div className="p-4 space-y-4">
+      {confirmation}
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Shield className="w-5 h-5 text-primary" />
-          <h3 className="text-sm font-semibold text-foreground">{t('s3.cors.title')}</h3>
+          <h3 className="text-sm font-semibold text-foreground">
+            {t('s3.cors.title')} · {bucket}
+          </h3>
         </div>
         <div className="flex items-center gap-2">
           {localRules.length > 0 && (
@@ -316,9 +320,7 @@ export const S3CORSEditor: React.FC<S3CORSEditorProps> = ({ connectionId, bucket
       {/* Info */}
       <div className="flex items-start gap-2 p-3 bg-primary/10 border border-primary/20 rounded-lg text-sm text-primary">
         <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
-        <p>
-          {t('s3.cors.info')}
-        </p>
+        <p>{t('s3.cors.info')}</p>
       </div>
 
       {/* Rules */}

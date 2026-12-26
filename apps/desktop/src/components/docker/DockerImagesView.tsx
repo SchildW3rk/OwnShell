@@ -1,3 +1,4 @@
+import { useConfirmation } from '../../hooks/useConfirmation';
 /**
  * Docker Images View
  *
@@ -8,14 +9,16 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Package, Trash2, RefreshCw, Loader2, AlertCircle, Sparkles } from 'lucide-react';
 import { Button, LoadingState, EmptyState } from '@ownshell/ui';
-import { DockerImage } from '@ownshell/core';
+import type { DockerImage, DockerContainerExtended } from '@ownshell/core';
 import { useDockerImages, useRemoveImage, usePruneImages } from '../../hooks/docker';
 
 interface DockerImagesViewProps {
   sessionId: string;
+  containers: DockerContainerExtended[];
 }
 
-export const DockerImagesView: React.FC<DockerImagesViewProps> = ({ sessionId }) => {
+export const DockerImagesView: React.FC<DockerImagesViewProps> = ({ sessionId, containers }) => {
+  const { ask, confirmation } = useConfirmation();
   const { t } = useTranslation();
 
   const imagesQuery = useDockerImages(sessionId);
@@ -24,16 +27,26 @@ export const DockerImagesView: React.FC<DockerImagesViewProps> = ({ sessionId })
 
   const images = imagesQuery.data?.images || [];
   const isLoading = imagesQuery.isLoading;
+  // docker image ls does not report usage. Show positive reference matches only.
+  const uses = new Map<string, number>();
+  for (const { image } of containers) uses.set(image, (uses.get(image) ?? 0) + 1);
+  function usage(image: DockerImage) {
+    if (image.repository === '<none>' || image.tag === '<none>') return 0;
+    return (
+      (uses.get(image.repository + ':' + image.tag) ?? 0) +
+      (image.tag === 'latest' ? (uses.get(image.repository) ?? 0) : 0)
+    );
+  }
   const isMutating = removeImageMutation.isPending || pruneImagesMutation.isPending;
 
-  const handleRemoveImage = (imageId: string, imageName: string) => {
-    if (confirm(t('docker.removeImageConfirm', { name: imageName }))) {
+  const handleRemoveImage = async (imageId: string, imageName: string) => {
+    if (await ask(t('docker.removeImageConfirm', { name: imageName }))) {
       removeImageMutation.mutate({ imageId });
     }
   };
 
-  const handlePruneImages = () => {
-    if (confirm(t('docker.pruneImagesConfirm', 'Remove all unused images?'))) {
+  const handlePruneImages = async () => {
+    if (await ask(t('docker.pruneImagesConfirm', 'Remove all unused images?'))) {
       pruneImagesMutation.mutate({ all: false });
     }
   };
@@ -44,6 +57,7 @@ export const DockerImagesView: React.FC<DockerImagesViewProps> = ({ sessionId })
 
   return (
     <div className="flex flex-col h-full">
+      {confirmation}
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 bg-surface border-b border-border">
         <div className="flex items-center gap-2">
@@ -90,10 +104,7 @@ export const DockerImagesView: React.FC<DockerImagesViewProps> = ({ sessionId })
         {isLoading && images.length === 0 ? (
           <LoadingState />
         ) : images.length === 0 ? (
-          <EmptyState
-            icon={Package}
-            title={t('docker.noImages', 'No images found')}
-          />
+          <EmptyState icon={Package} title={t('docker.noImages', 'No images found')} />
         ) : (
           <table className="w-full">
             <thead className="sticky top-0 bg-surface text-xs text-muted-foreground uppercase tracking-wider">
@@ -102,9 +113,8 @@ export const DockerImagesView: React.FC<DockerImagesViewProps> = ({ sessionId })
                   {t('docker.repository', 'Repository')}
                 </th>
                 <th className="text-left px-4 py-2 font-medium">{t('docker.tag', 'Tag')}</th>
-                <th className="text-left px-4 py-2 font-medium">
-                  {t('docker.imageId', 'Image ID')}
-                </th>
+                <th className="text-left px-4 py-2 font-medium">{t('docker.containers')}</th>
+                <th className="text-left px-4 py-2 font-medium">{t('docker.imageId')}</th>
                 <th className="text-left px-4 py-2 font-medium">
                   {t('docker.created', 'Created')}
                 </th>
@@ -119,7 +129,15 @@ export const DockerImagesView: React.FC<DockerImagesViewProps> = ({ sessionId })
                 <ImageRow
                   key={`${image.repository}:${image.tag}:${image.id}`}
                   image={image}
-                  onRemove={() => handleRemoveImage(image.id, `${image.repository}:${image.tag}`)}
+                  uses={usage(image)}
+                  onRemove={() =>
+                    handleRemoveImage(
+                      image.id,
+                      image.repository === '<none>' || image.tag === '<none>'
+                        ? image.id
+                        : `${image.repository}:${image.tag}`
+                    )
+                  }
                   isRemoving={removeImageMutation.isPending}
                 />
               ))}
@@ -133,11 +151,18 @@ export const DockerImagesView: React.FC<DockerImagesViewProps> = ({ sessionId })
 
 interface ImageRowProps {
   image: DockerImage;
+  uses: number;
   onRemove: () => void;
   isRemoving: boolean;
 }
 
-const ImageRow = React.memo<ImageRowProps>(function ImageRow({ image, onRemove, isRemoving }) {
+const ImageRow = React.memo<ImageRowProps>(function ImageRow({
+  image,
+  uses,
+  onRemove,
+  isRemoving,
+}) {
+  const { t } = useTranslation();
   const isUntagged = image.repository === '<none>' || image.tag === '<none>';
 
   return (
@@ -152,6 +177,14 @@ const ImageRow = React.memo<ImageRowProps>(function ImageRow({ image, onRemove, 
       <td className="px-4 py-3">
         <span className={`text-sm ${isUntagged ? 'text-muted-foreground italic' : 'text-accent'}`}>
           {image.tag}
+        </span>
+      </td>
+      <td className="px-4 py-3">
+        <span
+          className="text-xs tabular-nums"
+          title={t(uses ? 'docker.imageUse' : 'docker.imageUnknown')}
+        >
+          {uses || '—'}
         </span>
       </td>
       <td className="px-4 py-3">
@@ -170,7 +203,11 @@ const ImageRow = React.memo<ImageRowProps>(function ImageRow({ image, onRemove, 
           size="sm"
           onClick={onRemove}
           disabled={isRemoving}
-          title={isUntagged ? 'Remove dangling image' : 'Remove image'}
+          title={
+            t('docker.removeImage') +
+            ' · ' +
+            (isUntagged ? image.id : image.repository + ':' + image.tag)
+          }
           className="text-destructive hover:bg-destructive/10"
         >
           <Trash2 className="w-4 h-4" />

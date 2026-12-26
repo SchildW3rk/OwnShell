@@ -35,7 +35,7 @@ export interface TransferItem {
  */
 export interface TransferHistoryItem {
   id: string;
-  host_id: string;
+  host_id: string | null;
   host_label: string;
   type: 'upload' | 'download';
   status: 'completed' | 'failed' | 'cancelled';
@@ -150,6 +150,11 @@ export function useTransferMutations() {
     queryClient.invalidateQueries({ queryKey: queryKeys.transferQueue.history.all() });
   };
 
+  const retryTransfer = useMutation({
+    mutationFn: window.electronAPI.sftpTransfer.retry,
+    onSuccess: invalidateQueries,
+  });
+
   const pauseTransfer = useMutation({
     mutationFn: async (transferId: string) => {
       const result = await window.electronAPI.sftpTransfer.pause(transferId);
@@ -210,6 +215,7 @@ export function useTransferMutations() {
   });
 
   return {
+    retryTransfer,
     pauseTransfer,
     resumeTransfer,
     cancelTransfer,

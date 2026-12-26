@@ -98,7 +98,7 @@ export function setupMongoQueryHandlers(db: Kysely<Database>) {
           }
           if (existing && !previous) return { success: false, error: 'duplicate' };
           const updatedAt = Math.max(Date.now(), (existing?.updatedAt ?? 0) + 1);
-          const entry = { id: existing?.id ?? randomUUID(), name, updatedAt };
+          const entry = { id: existing?.id ?? randomUUID(), name, updatedAt, stepCount: draft.stages.length };
           const index = [entry, ...entries.filter((item) => item !== existing)];
           await store.set({
             key: key + '.' + entry.id,

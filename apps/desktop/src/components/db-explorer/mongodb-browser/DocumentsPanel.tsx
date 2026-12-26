@@ -13,6 +13,7 @@ import {
   RefreshCw,
   Workflow,
 } from 'lucide-react';
+import { MongoDocumentId } from './MongoDocumentId';
 import type { MongoDocumentSnapshot } from '../../../../electron/db-explorer/adapters/mongodb-adapter-types';
 import { MongoPanelHeader } from './MongoPanelHeader';
 
@@ -142,7 +143,7 @@ export const DocumentsPanel: React.FC<DocumentsPanelProps> = ({
                 >
                   <div className="flex h-5 items-center gap-2">
                     <FileJson className="w-4 h-4 text-success flex-shrink-0" />
-                    <span className="font-mono text-xs text-primary truncate">{document._id}</span>
+                    <MongoDocumentId id={document._id} />
                     <ChevronRight className="w-4 h-4 text-muted-foreground ml-auto flex-shrink-0" />
                   </div>
                   <div className="text-xs text-muted-foreground mt-1 truncate">

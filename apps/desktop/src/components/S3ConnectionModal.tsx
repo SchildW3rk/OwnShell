@@ -76,19 +76,21 @@ export const S3ConnectionModal: React.FC<S3ConnectionModalProps> = ({
     setTestResult(null);
   };
 
-  const useSaved = editConnection && formData.endpoint === editConnection.endpoint &&
-      formData.region === editConnection.region && !formData.accessKeyId && !formData.secretAccessKey;
+  const useSaved =
+    editConnection &&
+    formData.endpoint === editConnection.endpoint &&
+    formData.region === editConnection.region &&
+    !formData.accessKeyId &&
+    !formData.secretAccessKey;
   const handleTestConnection = async () => {
     if (!useSaved && /^http:/i.test(formData.endpoint.trim())) {
       setTestResult({ success: false, message: t('s3.saveHttpBeforeTesting') });
       return;
     }
-    if (!useSaved && (
-      !formData.endpoint ||
-      !formData.region ||
-      !formData.accessKeyId ||
-      !formData.secretAccessKey
-    )) {
+    if (
+      !useSaved &&
+      (!formData.endpoint || !formData.region || !formData.accessKeyId || !formData.secretAccessKey)
+    ) {
       setTestResult({
         success: false,
         message: t('s3.fillRequired'),
@@ -100,12 +102,16 @@ export const S3ConnectionModal: React.FC<S3ConnectionModalProps> = ({
     setTestResult(null);
 
     try {
-      const result = await window.electronAPI.s3.testConnection(useSaved ? { connectionId: editConnection.id } : {
-        endpoint: formData.endpoint,
-        region: formData.region,
-        accessKeyId: formData.accessKeyId,
-        secretAccessKey: formData.secretAccessKey,
-      });
+      const result = await window.electronAPI.s3.testConnection(
+        useSaved
+          ? { connectionId: editConnection.id }
+          : {
+              endpoint: formData.endpoint,
+              region: formData.region,
+              accessKeyId: formData.accessKeyId,
+              secretAccessKey: formData.secretAccessKey,
+            }
+      );
 
       if (result.success) {
         setTestResult({
@@ -171,7 +177,11 @@ export const S3ConnectionModal: React.FC<S3ConnectionModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
-      <div className="w-[min(520px,calc(100vw-2rem))] max-h-[90vh] overflow-y-auto rounded-lg border border-border bg-card text-card-foreground shadow-2xl">
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="shell-dialog w-[min(520px,calc(100vw-2rem))] max-h-[90vh] overflow-y-auto rounded-lg border border-border bg-card text-card-foreground shadow-2xl"
+      >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <div className="flex items-center gap-2">
@@ -309,7 +319,9 @@ export const S3ConnectionModal: React.FC<S3ConnectionModalProps> = ({
               variant="secondary"
               size="sm"
               onClick={handleTestConnection}
-              disabled={isTesting || (!useSaved && (!formData.accessKeyId || !formData.secretAccessKey))}
+              disabled={
+                isTesting || (!useSaved && (!formData.accessKeyId || !formData.secretAccessKey))
+              }
               className="w-full no-drag"
             >
               {isTesting ? (

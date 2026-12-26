@@ -1,3 +1,4 @@
+import { useConfirmation } from '../../hooks/useConfirmation';
 /**
  * MongoDB Browser Component
  *
@@ -17,6 +18,7 @@ import type { CollectionInfo, MongoServerStats } from './mongodb-browser/types';
 import type { MongoDocumentSnapshot } from '../../../electron/db-explorer/adapters/mongodb-adapter-types';
 
 interface MongoDBBrowserProps {
+  database?: string | null;
   connectionId: string;
   readOnly: boolean;
   initialSelectedCollection?: string | null;
@@ -34,6 +36,7 @@ interface MongoDBBrowserProps {
 const PAGE_SIZE = 50;
 
 export const MongoDBBrowser: React.FC<MongoDBBrowserProps> = ({
+  database,
   connectionId,
   readOnly,
   initialSelectedCollection = null,
@@ -42,6 +45,7 @@ export const MongoDBBrowser: React.FC<MongoDBBrowserProps> = ({
   initialSkip = 0,
   onViewStateChange,
 }) => {
+  const { ask, confirmation } = useConfirmation();
   const { t } = useTranslation();
   const [collections, setCollections] = useState<CollectionInfo[]>([]);
   const [selectedCollection, setSelectedCollection] = useState<string | null>(
@@ -218,7 +222,9 @@ export const MongoDBBrowser: React.FC<MongoDBBrowserProps> = ({
   const handleDeleteDocument = async (id: string) => {
     if (!selectedCollection || readOnly) return;
 
-    const confirmed = window.confirm('Delete this document? This cannot be undone.');
+    const confirmed = await ask(
+      t('db.documentDeletePrompt', { id, collection: selectedCollection })
+    );
     if (!confirmed) return;
 
     try {
@@ -243,9 +249,7 @@ export const MongoDBBrowser: React.FC<MongoDBBrowserProps> = ({
   const handleDropCollection = async (name: string) => {
     if (readOnly) return;
 
-    const confirmed = window.confirm(
-      `Drop collection "${name}"? This will delete ALL documents and cannot be undone.`
-    );
+    const confirmed = await ask(t('db.dropCollectionPrompt', { name }));
     if (!confirmed) return;
 
     try {
@@ -317,6 +321,7 @@ export const MongoDBBrowser: React.FC<MongoDBBrowserProps> = ({
   // Keep the document editor mounted so opening the builder preserves unsaved edits.
   const browser = (
     <div className={showBuilder ? 'hidden' : 'flex h-full'}>
+      {confirmation}
       <CollectionsPanel
         collections={collections}
         selectedCollection={selectedCollection}
@@ -418,6 +423,7 @@ export const MongoDBBrowser: React.FC<MongoDBBrowserProps> = ({
     <>
       {showBuilder && (
         <MongoQueryBuilder
+          database={database}
           key={draftKey}
           connectionId={connectionId}
           collection={selectedCollection}

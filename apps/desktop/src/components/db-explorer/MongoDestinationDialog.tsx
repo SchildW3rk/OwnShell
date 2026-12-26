@@ -27,7 +27,7 @@ export function MongoDestinationDialog({ destination, language, prompt }: Props)
       aria-modal="true"
       aria-labelledby="mongo-title"
       aria-describedby="mongo-question mongo-target"
-      className="bg-card text-card-foreground border border-border rounded-lg"
+      className="shell-dialog overflow-y-auto bg-card text-card-foreground border border-border rounded-lg"
     >
       <header className="flex items-center gap-3 px-5 py-4 border-b border-border">
         <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/15 text-primary">

@@ -8,15 +8,22 @@
  * - Body
  */
 
-import React from 'react';
-import { cn } from '@ownshell/ui';
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import { cn, Select } from '@ownshell/ui';
 import { useTranslation } from 'react-i18next';
 
 // ============================================
 // Types
 // ============================================
 
-export type RequestTab = 'params' | 'auth' | 'headers' | 'body' | 'variables' | 'tests' | 'settings';
+export type RequestTab =
+  | 'params'
+  | 'auth'
+  | 'headers'
+  | 'body'
+  | 'variables'
+  | 'tests'
+  | 'settings';
 
 interface RequestTabsProps {
   activeTab: RequestTab;
@@ -51,6 +58,14 @@ export const RequestTabs: React.FC<RequestTabsProps> = ({
 }) => {
   const { t } = useTranslation();
 
+  const bar = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    if (!bar.current) return;
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    observer.observe(bar.current);
+    return () => observer.disconnect();
+  }, []);
   const tabs: Array<{
     id: RequestTab;
     label: string;
@@ -94,22 +109,42 @@ export const RequestTabs: React.FC<RequestTabsProps> = ({
       warning: settingsWarning,
     },
   ];
-  const visibleTabs = kind === 'http' ? tabs : tabs.filter((tab) => tab.id !== 'body' && tab.id !== 'tests');
+  const available =
+    kind === 'http' ? tabs : tabs.filter((tab) => tab.id !== 'body' && tab.id !== 'tests');
 
+  const slots =
+    width >= 760
+      ? 7
+      : width >= 530
+        ? 5
+        : width >= 424
+          ? 4
+          : width >= 344
+            ? 3
+            : width >= 268
+              ? 2
+              : 1;
+  const visibleTabs = available.slice(0, slots);
+  const active = available.find((tab) => tab.id === activeTab);
+  if (active && !visibleTabs.includes(active)) visibleTabs[visibleTabs.length - 1] = active;
+  const others = available.filter((tab) => !visibleTabs.includes(tab));
   return (
-    <div className="flex items-center h-10 border-b border-border bg-background">
+    <div
+      ref={bar}
+      className="flex shrink-0 items-center h-10 px-1 border-b border-border bg-background"
+    >
       {visibleTabs.map((tab) => (
         <button
           key={tab.id}
           type="button"
           onClick={() => onTabChange(tab.id)}
           className={cn(
-            'relative px-4 h-full text-sm font-medium transition-colors',
+            'relative min-w-0 px-2 h-full text-xs whitespace-nowrap font-medium transition-colors',
             activeTab === tab.id ? 'text-primary' : 'text-muted-foreground hover:text-foreground'
           )}
         >
           <span className="flex items-center gap-1.5">
-            {tab.label}
+            <span className="truncate">{tab.label}</span>
 
             {/* Count Badge */}
             {tab.count !== undefined && tab.count > 0 && (
@@ -129,6 +164,29 @@ export const RequestTabs: React.FC<RequestTabsProps> = ({
           )}
         </button>
       ))}
+      {others.length > 0 && (
+        <div className="relative ml-auto shrink-0">
+          <Select
+            value=""
+            aria-label={t('api.moreTabs')}
+            className="h-7 w-[76px]! px-2! pr-5! py-0! text-xs! bg-transparent!"
+            options={[
+              { value: '', label: t('api.moreTabs') },
+              ...others.map((tab) => ({
+                value: tab.id,
+                label: tab.label + (tab.count ? ' (' + tab.count + ')' : ''),
+              })),
+            ]}
+            onChange={(event) => {
+              const next = others.find((item) => item.id === event.target.value);
+              if (next) onTabChange(next.id);
+            }}
+          />
+          {others.some((tab) => tab.warning) && (
+            <span className="absolute right-0 top-0 size-1.5 rounded-full bg-amber-500" />
+          )}
+        </div>
+      )}
     </div>
   );
 };

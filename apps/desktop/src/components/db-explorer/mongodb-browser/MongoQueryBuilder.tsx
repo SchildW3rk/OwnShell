@@ -33,6 +33,7 @@ export interface BuilderDraft {
   dirty: boolean;
 }
 interface Props {
+  database?: string | null;
   connectionId: string;
   collection: string;
   collections: CollectionInfo[];
@@ -43,6 +44,7 @@ interface Props {
 }
 
 export function MongoQueryBuilder({
+  database,
   connectionId,
   collection,
   collections,
@@ -63,6 +65,20 @@ export function MongoQueryBuilder({
     id: query.stages[0]?.id,
     help: query.stages[0]?.kind ?? 'match',
   });
+  const [reveal, setReveal] = useState<{ id: string }>();
+  function revealStep(offset: number) {
+    for (const part of plan.parts) {
+      if (offset <= part.text.length) {
+        const step = stages.find((item) => item.id === part.id);
+        if (step) {
+          setSelection({ id: step.id, help: step.kind });
+          setReveal({ id: step.id });
+        }
+        return;
+      }
+      offset -= part.text.length + 1;
+    }
+  }
   const [running, setRunning] = useState(false);
   const [response, setResponse] = useState<{
     query: QueryDraft;
@@ -162,6 +178,7 @@ export function MongoQueryBuilder({
       {dialog &&
         createPortal(
           <MongoQueryDialog
+            database={database}
             mode={dialog}
             connectionId={connectionId}
             collection={collection}
@@ -270,6 +287,7 @@ export function MongoQueryBuilder({
                   fields={list}
                   collections={names}
                   active={selection.id}
+                  reveal={reveal}
                   errors={plan.errors}
                   onSelect={(id, help, field) => setSelection({ id, help, field })}
                   onChange={(next) => edit({ ...query, stages: next })}
@@ -315,7 +333,13 @@ export function MongoQueryBuilder({
                   <Copy className="size-4" />
                 </Button>
               </div>
-              <MongoQueryCode key={editorKey} code={code} from={from} to={to} />
+              <MongoQueryCode
+                onReveal={revealStep}
+                key={editorKey}
+                code={code}
+                from={from}
+                to={to}
+              />
               <div
                 aria-live="polite"
                 className="shrink-0 max-h-[36%] overflow-auto flex items-start gap-2 border-t border-border bg-surface/50 p-3 text-sm"

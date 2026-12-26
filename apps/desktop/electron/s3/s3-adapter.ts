@@ -225,13 +225,15 @@ export class S3Adapter {
   async getPresignedUrl(
     bucket: string,
     key: string,
-    expiresIn: number = 3600 // 1 hour default
+    expiresIn: number = 3600,
+    download = false
   ): Promise<{ url: string; expiresAt: Date }> {
     logger.debug('S3: Generating presigned URL', { bucket, key, expiresIn });
 
     const command = new GetObjectCommand({
       Bucket: bucket,
       Key: key,
+      ResponseContentDisposition: download ? 'attachment' : undefined,
     });
 
     const url = await getSignedUrl(this.client, command, { expiresIn });

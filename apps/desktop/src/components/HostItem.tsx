@@ -28,6 +28,7 @@ export interface HostItemProps {
   onOpenNote?: () => void;
   onShare?: () => void;
   isFavorite?: boolean;
+  favoriteFolder?: string;
   onToggleFavorite?: () => void;
   folderMenuItems?: DropdownMenuItem[];
   /** Slim mode: show icon-only with tooltip */
@@ -44,6 +45,7 @@ export const HostItem: React.FC<HostItemProps> = ({
   onOpenNote,
   onShare,
   isFavorite,
+  favoriteFolder,
   onToggleFavorite,
   folderMenuItems,
   isSlim,
@@ -142,9 +144,13 @@ export const HostItem: React.FC<HostItemProps> = ({
         <IconComponent className="w-3.5 h-3.5" />
       </div>
 
-      {/* Name only */}
       <div className="flex-1 min-w-0">
         <div className="font-medium text-sm text-shell-panel-foreground truncate">{host.label}</div>
+        {favoriteFolder && (
+          <div className="truncate text-xs text-shell-panel-muted" title={favoriteFolder}>
+            {favoriteFolder}
+          </div>
+        )}
       </div>
 
       {hasActions && (

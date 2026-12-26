@@ -1,7 +1,13 @@
 import type { SFTPFileEntry } from '@ownshell/core';
 import type { LocalFileEntry } from '../standalone/utils';
 
-export interface SFTPPaneProps {
+export type FileSelection = Map<string, SFTPFileEntry['type']>;
+export interface SelectionProps {
+  selectedFiles: FileSelection;
+  onSelectionChange: (selection: FileSelection) => void;
+}
+
+export interface SFTPPaneProps extends SelectionProps {
   sshSessionId: string | null;
   paneId?: 'left' | 'right';
   compact?: boolean;

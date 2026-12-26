@@ -17,6 +17,7 @@ window.electronAPI?.appearance?.onReset(useThemeStore.getState().resetAppearance
 
 function syncMenuLanguage() {
   const language = i18n.resolvedLanguage === 'de' ? 'de' : 'en';
+  document.documentElement.lang = language;
   void window.electronAPI?.appearance?.setMenuLanguage(language).catch(console.warn);
 }
 

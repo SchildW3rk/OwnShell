@@ -8,6 +8,7 @@ import { initialQuery, type QueryDraft } from './mongo-query';
 
 interface Props {
   mode: 'save' | 'open';
+  database?: string | null;
   connectionId: string;
   collection: string;
   session: BuilderDraft;
@@ -18,6 +19,7 @@ interface Props {
 
 export function MongoQueryDialog({
   mode,
+  database,
   connectionId,
   collection,
   session,
@@ -29,7 +31,11 @@ export function MongoQueryDialog({
   const formId = useId();
   const { entry, query, dirty } = session;
   const [name, setName] = useState(entry?.name ?? '');
+  const [search, setSearch] = useState('');
   const [entries, setEntries] = useState<SavedQuery[]>();
+  const filtered = entries?.filter((item) =>
+    item.name.toLowerCase().includes(search.trim().toLowerCase())
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [pending, setPending] = useState<SavedQuery | 'new'>();
@@ -182,17 +188,34 @@ export function MongoQueryDialog({
           <p className="text-xs text-muted-foreground break-words">
             {entry
               ? t('db.mongoBuilder.library.copyHint', { name: entry.name })
-              : t('db.mongoBuilder.library.location', { collection })}
+              : t('db.mongoBuilder.library.location', {
+                  collection: [database, collection].filter(Boolean).join(' / '),
+                })}
           </p>
         </form>
       ) : (
         <>
           <p className="text-xs text-muted-foreground break-words mb-3">
-            {t('db.mongoBuilder.library.location', { collection })}
+            {t('db.mongoBuilder.library.location', {
+              collection: [database, collection].filter(Boolean).join(' / '),
+            })}
           </p>
           {!entries && !error && <p className="text-sm">{t('common.loading')}</p>}
           {entries?.length === 0 && <p className="text-sm">{t('db.mongoBuilder.library.empty')}</p>}
-          {entries?.map((item) => (
+          {!!entries?.length && (
+            <FormInput
+              type="search"
+              aria-label={t('db.searchQueries')}
+              placeholder={t('db.searchQueries')}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              className="mb-2"
+            />
+          )}
+          {!!entries?.length && filtered?.length === 0 && (
+            <p className="p-3 text-sm text-muted-foreground">{t('db.noQueriesFound')}</p>
+          )}
+          {filtered?.map((item) => (
             <button
               type="button"
               className="flex items-center gap-3 text-left w-full rounded px-2 py-2 hover:bg-secondary focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
@@ -206,6 +229,9 @@ export function MongoQueryDialog({
                   {item.name}
                 </span>
                 <span className="block text-xs text-muted-foreground">
+                  {item.stepCount !== undefined && (
+                    <>{t('db.mongoBuilder.steps', { count: item.stepCount })} · </>
+                  )}
                   {dates.format(item.updatedAt)}
                 </span>
               </span>

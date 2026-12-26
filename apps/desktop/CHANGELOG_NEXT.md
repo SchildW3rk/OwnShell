@@ -1,3 +1,20 @@
+## OwnShell 2.5.0
+
+### A redesigned workspace
+- The new OwnShell by Zeile30 start screen puts search and quick actions up front. The command palette shows what each result opens. Terminals distinguish local and SSH sessions, and you can keep a host note open next to your work.
+- Projects keep the host, active branch and changes together. File paths show enough of the parent folder to tell apart files with the same name.
+- Dialogs, settings and update notices share a more consistent layout. The updater shows when it last checked successfully and keeps the buttons in place during a download.
+
+### Files and transfers
+- SSH Files and File Transfer now share the same two-pane browser. Filter each side independently, select files or folders and check the destination before starting a transfer.
+- Expand a failed transfer to copy the error or retry. OwnShell checks the connection, original target and local file permission again. If access has expired, select the file or folder again.
+- The remote editor shows the host and file path. Renaming a file in the starting directory now keeps it in that directory. S3 has separate actions to open a file in the browser or download it.
+
+### Docker, databases and APIs
+- Docker keeps the tabs in place when metrics arrive. Search logs, jump between matches, wrap long lines and copy the original text. Scrolling up pauses automatic scrolling while new lines are counted.
+- Resize the SQL editor and results independently of history. In MongoDB, click the code preview to jump to a pipeline step and search saved queries by name. The encrypted query index includes the step count when you save or restore a query. Existing queries and backups remain readable.
+- Redis distinguishes deleting a field from deleting the whole key. The API client keeps the active tab and request destination in view, links failed checks to their conditions and adds search to WebSocket and event streams.
+
 ## OwnShell 2.4.0
 
 ### MongoDB Query Builder

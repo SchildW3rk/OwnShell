@@ -1,3 +1,6 @@
+import { useConfirmation } from '../../hooks/useConfirmation';
+import toast from 'react-hot-toast';
+import { MongoDocumentId } from './mongodb-browser/MongoDocumentId';
 /**
  * MongoDB Document Editor Component
  *
@@ -44,6 +47,7 @@ export const MongoDBDocumentEditor: React.FC<MongoDBDocumentEditorProps> = ({
   onDeleted,
   onClose,
 }) => {
+  const { ask, confirmation } = useConfirmation();
   const { t } = useTranslation();
   const tRef = useRef(t);
   tRef.current = t;
@@ -80,19 +84,26 @@ export const MongoDBDocumentEditor: React.FC<MongoDBDocumentEditorProps> = ({
       setIsLoadingDocument(false);
     } else if (document) {
       setIsLoadingDocument(true);
-      void editor.loadValue(document.json).then(() => {
-        if (request === requestVersion.current) setIsLoadingDocument(false);
-      }).catch((cause) => {
-        if (request !== requestVersion.current) return;
-        setError(cause instanceof Error ? cause.message : tRef.current('database.documentLoadFailed'));
-        setDocumentLoadFailed(true);
-        setIsLoadingDocument(false);
-      });
+      void editor
+        .loadValue(document.json)
+        .then(() => {
+          if (request === requestVersion.current) setIsLoadingDocument(false);
+        })
+        .catch((cause) => {
+          if (request !== requestVersion.current) return;
+          setError(
+            cause instanceof Error ? cause.message : tRef.current('database.documentLoadFailed')
+          );
+          setDocumentLoadFailed(true);
+          setIsLoadingDocument(false);
+        });
     } else {
       editor.setValue('{\n  \n}', true);
       setIsLoadingDocument(false);
     }
-    return () => { requestVersion.current++; };
+    return () => {
+      requestVersion.current++;
+    };
   }, [connectionId, collection, document]);
 
   /**
@@ -180,7 +191,7 @@ export const MongoDBDocumentEditor: React.FC<MongoDBDocumentEditorProps> = ({
   const handleDelete = async () => {
     if (isNewDocument || readOnly) return;
 
-    const confirmed = window.confirm('Delete this document? This cannot be undone.');
+    const confirmed = await ask(t('db.documentDeletePrompt', { id: document._id, collection }));
     if (!confirmed) return;
 
     const request = ++requestVersion.current;
@@ -281,8 +292,15 @@ export const MongoDBDocumentEditor: React.FC<MongoDBDocumentEditorProps> = ({
 
   return (
     <div className="flex flex-col h-full">
+      {confirmation}
       {/* Header */}
-      <MongoPanelHeader details={<span className="truncate" title={collection}>{collection}</span>}>
+      <MongoPanelHeader
+        details={
+          <span className="truncate" title={collection}>
+            {collection}
+          </span>
+        }
+      >
         <div className="flex min-w-0 items-center gap-2">
           {isNewDocument ? (
             <>
@@ -292,9 +310,23 @@ export const MongoDBDocumentEditor: React.FC<MongoDBDocumentEditorProps> = ({
           ) : (
             <>
               <FileJson className="w-4 h-4 text-success" />
-              <span className="font-mono text-xs text-primary truncate max-w-xs" title={document._id}>
-                {document._id}
-              </span>
+              <button
+                type="button"
+                className="group flex items-center min-w-0 gap-1 max-w-xs cursor-pointer"
+                title={t('db.copyMongoId')}
+                aria-label={t('db.copyMongoId')}
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(document._id);
+                    toast.success(t('db.mongoIdCopied'));
+                  } catch {
+                    toast.error(t('db.mongoIdCopyError'));
+                  }
+                }}
+              >
+                <MongoDocumentId id={document._id} />
+                <Copy className="size-3 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" />
+              </button>
             </>
           )}
           {hasChanges && (
@@ -323,12 +355,8 @@ export const MongoDBDocumentEditor: React.FC<MongoDBDocumentEditorProps> = ({
             icon={
               copied ? <Check className="w-4 h-4 text-success" /> : <Copy className="w-4 h-4" />
             }
-            tooltip={
-              copied ? t('db.copiedJson', 'Copied JSON') : t('db.copyJson', 'Copy JSON')
-            }
-            aria-label={
-              copied ? t('db.copiedJson', 'Copied JSON') : t('db.copyJson', 'Copy JSON')
-            }
+            tooltip={copied ? t('db.copiedJson', 'Copied JSON') : t('db.copyJson', 'Copy JSON')}
+            aria-label={copied ? t('db.copiedJson', 'Copied JSON') : t('db.copyJson', 'Copy JSON')}
             onClick={handleCopy}
             disabled={documentUnavailable}
             className={iconButtonClassName}
@@ -381,7 +409,10 @@ export const MongoDBDocumentEditor: React.FC<MongoDBDocumentEditorProps> = ({
           />
         </div>
         {isLoadingDocument && (
-          <div role="status" className="absolute inset-0 flex items-center justify-center gap-2 text-muted-foreground">
+          <div
+            role="status"
+            className="absolute inset-0 flex items-center justify-center gap-2 text-muted-foreground"
+          >
             <Loader2 className="h-4 w-4 animate-spin" />
             <span>{t('common.loading', 'Loading...')}</span>
           </div>
@@ -413,7 +444,13 @@ export const MongoDBDocumentEditor: React.FC<MongoDBDocumentEditorProps> = ({
             variant="primary"
             size="sm"
             onClick={handleSave}
-            disabled={readOnly || isSaving || documentUnavailable || !!parseError || (!isNewDocument && !hasChanges)}
+            disabled={
+              readOnly ||
+              isSaving ||
+              documentUnavailable ||
+              !!parseError ||
+              (!isNewDocument && !hasChanges)
+            }
           >
             {isSaving ? (
               <Loader2 className="w-4 h-4 animate-spin mr-1" />

@@ -76,6 +76,11 @@ export function isTextFile(filename: string): boolean {
   );
 }
 
+export function displayRemotePath(path: string): string {
+  if (path === '.') return '~';
+  return path.startsWith('/') ? path : '~/' + path.replace(/^\.\//, '');
+}
+
 export function joinRemotePath(currentPath: string, name: string): string {
   if (currentPath === '/' || currentPath === '') {
     return `/${name}`;

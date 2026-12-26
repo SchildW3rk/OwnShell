@@ -37,6 +37,7 @@ test('named MongoDB drafts survive reconnects without exposing or overwriting ot
   assert.equal(result.success, true);
   const previous = result.data;
   assert.equal(previous.name, 'My pipeline');
+  assert.equal(previous.stepCount, draft.stages.length);
   const rows = () => db.selectFrom('app_settings').selectAll().where('key', 'like', 'mongoQueries.v1.%').execute();
   assert.doesNotMatch(JSON.stringify(await rows()), /My pipeline|sampleValue|drinks/);
   target.connectionId = 'session2';
@@ -105,6 +106,8 @@ test('vault restores editable queries under a new master key and preserves them 
   ]) {
     assert.throws(() => parseVaultJson(JSON.stringify({ ...legacy, mongoQueries: invalid })), /Invalid vault/);
   }
+  // Restore pre-count backups too. Rebuild the summary from the validated draft.
+  for (const group of mongoQueries) for (const query of group.queries) delete query.stepCount;
   await manager.restoreVault(vault);
   cryptoManager.lock();
   assert.ok(await cryptoManager.unlock(newPassword));

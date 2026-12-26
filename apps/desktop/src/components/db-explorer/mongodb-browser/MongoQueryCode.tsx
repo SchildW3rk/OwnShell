@@ -9,7 +9,17 @@ import { getCodeMirrorTheme } from '../../../utils/codemirror-theme';
 const highlight = new Compartment();
 const activeLine = Decoration.line({ class: 'bg-primary/10' });
 
-export function MongoQueryCode({ code, from, to }: { code: string; from: number; to: number }) {
+export function MongoQueryCode({
+  code,
+  from,
+  to,
+  onReveal,
+}: {
+  onReveal: (offset: number) => void;
+  code: string;
+  from: number;
+  to: number;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView | null>(null);
   const theme = useThemeStore((s) => s.getResolvedTheme());
@@ -31,6 +41,7 @@ export function MongoQueryCode({ code, from, to }: { code: string; from: number;
         EditorView.theme({
           '&': { height: '100%' },
           '.cm-scroller': { overflow: 'auto' },
+          '.cm-line': { cursor: 'pointer' },
           '.cm-content': { padding: '12px 0' },
         }),
         highlight.of([]),
@@ -63,5 +74,22 @@ export function MongoQueryCode({ code, from, to }: { code: string; from: number;
     });
   }, [code, from, to, theme, editorFontFamily, editorFontSize]);
 
-  return <div ref={host} className="min-h-0 flex-1 overflow-hidden" />;
+  return (
+    <div
+      ref={host}
+      onClick={(event) => {
+        const view = editor.current;
+        if (
+          !view ||
+          !window.getSelection()?.isCollapsed ||
+          !(event.target instanceof Element) ||
+          !event.target.closest('.cm-line')
+        )
+          return;
+        const offset = view.posAtCoords({ x: event.clientX, y: event.clientY });
+        if (offset != null) onReveal(offset);
+      }}
+      className="min-h-0 flex-1 overflow-hidden"
+    />
+  );
 }
