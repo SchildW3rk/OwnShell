@@ -1,150 +1,181 @@
-/**
- * Customize default theme styling by overriding CSS variables:
- * https://github.com/vuejs/vitepress/blob/main/src/client/theme-default/styles/vars.css
- */
-
-/**
- * Colors
- *
- * Each colors have exact same color scale system with 3 levels of solid
- * colors with different brightness, and 1 soft color.
- * 
- * - `XXX-1`: The most solid color used mainly for colored text. It must
- *   satisfy the contrast ratio against when used on top of `XXX-soft`.
- *
- * - `XXX-2`: The color used mainly for hover state of the button.
- *
- * - `XXX-3`: The color for solid background, such as bg color of the button.
- *   It must satisfy the contrast ratio with pure white (#ffffff) text on
- *   top of it.
- *
- * - `XXX-soft`: The color used for subtle background such as custom container
- *   or badges. It must satisfy the contrast ratio when putting `XXX-1` colors
- *   on top of it.
- *
- *   The soft color must be semi transparent alpha channel. This is crucial
- *   because it allows adding multiple "soft" colors on top of each other
- *   to create a accent, such as when having inline code block inside
- *   custom containers.
- *
- * - `default`: The color used purely for subtle indication without any
- *   special meanings attched to it such as bg color for menu hover state.
- *
- * - `brand`: Used for primary brand colors, such as link text, button with
- *   brand theme, etc.
- *
- * - `tip`: Used to indicate useful information. The default theme uses the
- *   brand color for this by default.
- *
- * - `warning`: Used to indicate warning to the users. Used in custom
- *   container, badges, etc.
- *
- * - `danger`: Used to show error, or dangerous message to the users. Used
- *   in custom container, badges, etc.
- * -------------------------------------------------------------------------- */
+@font-face {
+  font-family: Manrope;
+  src: url('../../../apps/landing/public/manrope.woff2') format('woff2');
+  font-weight: 400 800;
+  font-display: swap;
+}
 
 :root {
-  --vp-c-default-1: var(--vp-c-gray-1);
-  --vp-c-default-2: var(--vp-c-gray-2);
-  --vp-c-default-3: var(--vp-c-gray-3);
-  --vp-c-default-soft: var(--vp-c-gray-soft);
-
+  --vp-font-family-base: Manrope, system-ui, sans-serif;
+  --vp-nav-logo-height: 28px;
   --vp-c-brand-1: #ae3009;
   --vp-c-brand-2: #952906;
   --vp-c-brand-3: #842808;
-  --vp-c-brand-soft: rgba(255, 89, 41, 0.12);
-
-  --vp-c-tip-1: var(--vp-c-brand-1);
-  --vp-c-tip-2: var(--vp-c-brand-2);
-  --vp-c-tip-3: var(--vp-c-brand-3);
-  --vp-c-tip-soft: var(--vp-c-brand-soft);
-
-  --vp-c-warning-1: #e0ac00;
-  --vp-c-warning-2: #c78f00;
-  --vp-c-warning-3: #ad7700;
-  --vp-c-warning-soft: rgba(224, 172, 0, 0.14);
-
-  --vp-c-danger-1: #f48771;
-  --vp-c-danger-2: #e35959;
-  --vp-c-danger-3: #c93838;
-  --vp-c-danger-soft: rgba(244, 135, 113, 0.14);
-}
-
-:root {
+  --vp-c-brand-soft: rgb(255 89 41 / 12%);
   --vp-c-bg: #faf9f6;
   --vp-c-bg-alt: #f1f0eb;
+  --vp-c-bg-soft: #efeeea;
+  --vp-c-bg-elv: #fff;
   --vp-c-text-1: #171715;
   --vp-c-text-2: #4d4c48;
+  --vp-c-text-3: #62605c;
   --vp-c-divider: #d8d6cf;
+  --vp-c-gutter: var(--vp-c-divider);
+  --vp-c-border: #b8b6af;
+  --flare: #cd3e13;
+  --grid: rgb(61 48 36 / 6%);
 }
 
 .dark {
-  --vp-c-brand-1: #ff774e;
-  --vp-c-brand-2: #ff8e69;
+  --vp-c-brand-1: #ff8059;
+  --vp-c-brand-2: #ff9979;
   --vp-c-brand-3: #ff5929;
   --vp-c-bg: #080808;
   --vp-c-bg-alt: #101010;
   --vp-c-bg-soft: #171717;
+  --vp-c-bg-elv: #171717;
   --vp-c-text-1: #f6f5f2;
   --vp-c-text-2: #b6b5b3;
+  --vp-c-text-3: #a4a29e;
   --vp-c-divider: #2b2b2b;
+  --vp-c-border: #414140;
+  --flare: #ff5929;
+  --grid: rgb(246 245 242 / 5%);
 }
 
-/**
- * Component: Button
- * -------------------------------------------------------------------------- */
-
-:root {
-  --vp-button-brand-border: transparent;
-  --vp-button-brand-text: #120e0c;
-  --vp-button-brand-bg: #ff5929;
-  --vp-button-brand-hover-border: transparent;
-  --vp-button-brand-hover-text: #120e0c;
-  --vp-button-brand-hover-bg: #ff774e;
-  --vp-button-brand-active-border: transparent;
-  --vp-button-brand-active-text: #120e0c;
-  --vp-button-brand-active-bg: #ff8e69;
+::selection {
+  color: #080808;
+  background: #ff9979;
 }
 
-/**
- * Component: Home
- * -------------------------------------------------------------------------- */
-
-:root {
-  --vp-home-hero-name-color: var(--vp-c-brand-1);
-  --vp-home-hero-name-background: none;
-
-  --vp-home-hero-image-background-image: linear-gradient(-45deg, #ae3009 50%, #ff5929 50%);
-  --vp-home-hero-image-filter: blur(44px);
+:focus-visible {
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: 3px;
 }
 
-@media (min-width: 640px) {
-  :root {
-    --vp-home-hero-image-filter: blur(56px);
+.VPNavBarTitle .title {
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.VPNavBarTitle .logo {
+  border-radius: 6px;
+}
+
+.VPNavBarTitle .title span span {
+  color: var(--vp-c-brand-1);
+  font-weight: 600;
+}
+
+.VPNavBar.home .divider-line {
+  background: var(--vp-c-divider);
+}
+
+.VPContent .VPHome {
+  margin-bottom: 64px;
+}
+
+.VPDoc .vp-doc h1 {
+  letter-spacing: -0.04em;
+  font-weight: 800;
+}
+
+.vp-doc h2::before {
+  content: '';
+  display: inline-block;
+  margin-right: 0.4em;
+  width: 0.12em;
+  height: 0.75em;
+  background: var(--flare);
+}
+
+.vp-doc img {
+  border-radius: 6px;
+  border: 1px solid var(--vp-c-divider);
+}
+
+.VPSidebarItem.is-active > .item > .link {
+  font-weight: 650;
+}
+
+@media (min-width: 768px) and (max-width: 1120px) {
+  .VPNavBar .DocSearch-Button-Placeholder,
+  .VPNavBar .DocSearch-Button-Keys {
+    display: none;
+  }
+
+  .VPNavBar .VPNavBarSearch {
+    padding-left: 8px;
   }
 }
 
-@media (min-width: 960px) {
-  :root {
-    --vp-home-hero-image-filter: blur(68px);
+@media (max-width: 767px) {
+  .VPNav .VPNavScreen {
+    padding: 0 6%;
   }
-}
 
-/**
- * Component: Custom Block
- * -------------------------------------------------------------------------- */
+  .VPNavScreen > .container {
+    max-width: none;
+    padding: 12px 0 48px;
+  }
 
-:root {
-  --vp-custom-block-tip-border: transparent;
-  --vp-custom-block-tip-text: var(--vp-c-text-1);
-  --vp-custom-block-tip-bg: var(--vp-c-brand-soft);
-  --vp-custom-block-tip-code-bg: var(--vp-c-brand-soft);
-}
+  .VPNavScreen .VPNavScreenMenuLink,
+  .VPNavScreen .VPNavScreenMenuGroup .button {
+    font-size: 16px;
+    font-weight: 650;
+  }
 
-/**
- * Component: Algolia
- * -------------------------------------------------------------------------- */
+  .VPNavScreen .button-icon,
+  .VPNavScreen .lang {
+    color: var(--vp-c-brand-1);
+  }
 
-.DocSearch {
-  --docsearch-primary-color: var(--vp-c-brand-1) !important;
+  .VPNavScreen .VPNavScreenMenuGroupLink {
+    line-height: 42px;
+    margin-left: 0;
+    padding-left: 16px;
+    border-left: 1px solid var(--vp-c-brand-1);
+    color: var(--vp-c-text-2);
+  }
+
+  .VPNavScreen .VPNavScreenTranslations {
+    height: auto;
+  }
+
+  .VPNavScreen .VPNavScreenTranslations:not(.open) .list {
+    display: none;
+  }
+
+  .VPNavScreen .translations .title,
+  .VPNavScreen .appearance,
+  .VPNavScreen .social-links .VPSocialLink {
+    width: 100%;
+    justify-content: flex-start;
+    height: 48px;
+    padding: 0;
+    background: none;
+    border-radius: 0;
+    border-bottom: 1px solid var(--vp-c-divider);
+  }
+
+  .VPNavScreen .translations .chevron,
+  .VPNavScreen .appearance .VPSwitch {
+    margin-left: auto;
+  }
+
+  .VPNavScreen .appearance .text,
+  .VPNavScreen .social-links .VPSocialLink {
+    font-size: 14px;
+    color: var(--vp-c-text-1);
+  }
+
+  .VPNavScreen .container .appearance,
+  .VPNavScreen .container .social-links {
+    margin-top: 0;
+  }
+
+  .VPNavScreen .social-links .VPSocialLink::after {
+    content: 'GitHub';
+    margin-left: 8px;
+  }
 }
