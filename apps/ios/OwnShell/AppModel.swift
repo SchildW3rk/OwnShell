@@ -2,11 +2,32 @@ import Foundation
 import LocalAuthentication
 import Observation
 import OwnShellKit
+import OwnShellSSH
 import UIKit
 
 @Observable
 @MainActor
 final class AppModel {
+    private enum Preference {
+        static let appearance = "appearance"
+        static let terminalSize = "terminalFontSize"
+        static let favorites = "favoriteHostIDs"
+    }
+
+    static let terminalSizes = 10...22
+
+    var appearance: Appearance {
+        didSet { UserDefaults.standard.set(appearance.rawValue, forKey: Preference.appearance) }
+    }
+    var terminalSize: Int {
+        didSet { UserDefaults.standard.set(terminalSize, forKey: Preference.terminalSize) }
+    }
+    var favorites: Set<String> {
+        didSet { UserDefaults.standard.set(favorites.sorted(), forKey: Preference.favorites) }
+    }
+    var terminals: [ShellTab] = []
+    var lastTabID: UUID?
+    var tunnels: [ActiveTunnel] = []
     var config: TeamConfig?
     var snapshot: TeamSnapshot?
     var message: LocalizedStringResource?
@@ -15,6 +36,7 @@ final class AppModel {
     var lastSync: Date?
     /// Invite from a scanned QR code or an opened link, waiting for the person to confirm.
     var pendingInvite: Invite?
+    var shortcut: String?
     /// The person's own hosts and keys on this phone.
     private(set) var personal: [TeamProtocol.Item] = []
     private var skipLock = false
@@ -24,10 +46,18 @@ final class AppModel {
     var items: [TeamProtocol.Item] { personal + (snapshot?.items ?? []) }
 
     init() {
+        let defaults = UserDefaults.standard
         if ProcessInfo.processInfo.arguments.contains("-reset") {
             Store.clear()
             PersonalItems.clear()
+            defaults.removeObject(forKey: Preference.appearance)
+            defaults.removeObject(forKey: Preference.terminalSize)
+            defaults.removeObject(forKey: Preference.favorites)
         }
+        appearance = defaults.string(forKey: Preference.appearance).flatMap(Appearance.init(rawValue:)) ?? .dark
+        let size = defaults.integer(forKey: Preference.terminalSize)
+        terminalSize = Self.terminalSizes.contains(size) ? size : 13
+        favorites = Set(defaults.stringArray(forKey: Preference.favorites) ?? [])
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-uitest-clear-own") { PersonalItems.clear() }
         #endif
@@ -40,8 +70,10 @@ final class AppModel {
                 if cfg != saved { try? Store.saveConfig(cfg) }
                 config = cfg
                 snapshot = opened
+                pruneFavorites()
             }
         }
+        updateLocalTools()
         if !hasSecrets { locked = false }
         #if DEBUG
         // UI tests: the simulator's device code cannot be entered from a test.
@@ -51,13 +83,30 @@ final class AppModel {
 
     // MARK: Lock
 
-    private var hasSecrets: Bool { config != nil || !personal.isEmpty }
+    var hasLocalTools = false
+    func updateLocalTools() { hasLocalTools = S3Profile.record.exists || AlertProfile.record.exists }
+    var hasSecrets: Bool { config != nil || !personal.isEmpty || hasLocalTools }
+
+    var manualLock = false
+
+    func lockManually() {
+        manualLock = true
+        lock()
+    }
 
     func lock() {
-        if hasSecrets && !skipLock { locked = true }
+        if hasSecrets && !skipLock {
+            terminals.forEach { $0.session.stop() }
+            terminals.removeAll()
+            lastTabID = nil
+            tunnels.forEach { $0.tunnel.stop() }
+            tunnels.removeAll()
+            locked = true
+        }
     }
 
     func unlock() async {
+        manualLock = false
         let context = LAContext()
         var error: NSError?
         // Without a passcode on the device there is nothing to check against.
@@ -73,6 +122,7 @@ final class AppModel {
     // MARK: Team
 
     func join(_ invite: Invite) async {
+        guard !busy else { return }
         busy = true
         defer { busy = false }
         do {
@@ -99,6 +149,7 @@ final class AppModel {
                 try Store.saveCache(raw)
                 config = cfg
                 snapshot = opened
+                pruneFavorites()
                 lastSync = Date()
                 try Store.saveConfig(cfg)
             }
@@ -110,6 +161,8 @@ final class AppModel {
             cfg.status = .removed
             config = cfg
             snapshot = nil
+            lastSync = nil
+            pruneFavorites()
         } catch {
             guard config?.device == cfg.device else { return }
             message = describe(error)
@@ -120,22 +173,60 @@ final class AppModel {
         Store.clear()
         config = nil
         snapshot = nil
+        pruneFavorites()
+        lastSync = nil
         message = nil
     }
 
     // MARK: Own hosts and keys
 
-    func savePersonal(kind: String, id: String?, fields: [String: JSONValue]) {
-        let item = TeamProtocol.Item(kind: kind, id: id ?? PersonalItems.prefix + UUID().uuidString.lowercased(),
-                                     updatedAt: Int64(Date().timeIntervalSince1970 * 1000), fields: .object(fields))
-        personal.removeAll { $0.id == item.id }
-        personal.append(item)
-        PersonalItems.save(personal)
+    private func pruneFavorites() {
+        pruneTerminals()
+        let remaining = favorites.intersection(items.filter { $0.kind == "host" }.map(\.id))
+        if remaining != favorites { favorites = remaining }
     }
 
-    func deletePersonal(_ item: TeamProtocol.Item) {
-        personal.removeAll { $0.id == item.id }
-        PersonalItems.save(personal)
+    private func pruneTerminals() {
+        let current = items
+        tunnels.removeAll { entry in
+            guard !current.contains(entry.item) else { return false }
+            entry.tunnel.stop()
+            return true
+        }
+        terminals.removeAll { tab in
+            if current.contains(where: { $0.key == tab.host && $0.updatedAt == tab.revision && !$0.filesOnly }) { return false }
+            tab.session.stop()
+            return true
+        }
+    }
+
+    func savePersonal(kind: String, id: String?, fields: [String: JSONValue]) throws {
+        let item = TeamProtocol.Item(kind: kind, id: id ?? PersonalItems.prefix + UUID().uuidString.lowercased(),
+                                     updatedAt: Int64(Date().timeIntervalSince1970 * 1000), fields: .object(fields))
+        let next = personal.filter { $0.id != item.id } + [item]
+        try PersonalItems.save(next)
+        personal = next
+        pruneTerminals()
+    }
+
+    func deletePersonal(_ item: TeamProtocol.Item) throws {
+        if item.kind == "host" {
+            let bookmark = TmuxBookmark.record(personal: true)
+            if try bookmark.load()?.host == item.key { try bookmark.save(nil) }
+            try LocalRecord<String>("notes", host: item).save(nil)
+            try LocalRecord<[FileFavorite]>("paths", host: item).save(nil)
+            try ContainerLogin.record(item).save(nil)
+            try SavedQuery<MongoQuery>.record(item, engine: .mongo).save(nil)
+            for engine in [DatabaseCLI.Engine.postgres, .mysql] {
+                try SavedQuery<SQLQuery>.record(item, engine: engine).save(nil)
+            }
+            try QuickAction.save([], for: item)
+        }
+        let next = personal.filter { $0.id != item.id }
+        try PersonalItems.save(next)
+        favorites.remove(item.id)
+        personal = next
+        pruneTerminals()
         HostKeys.set(HostKeys.id(item), nil)
     }
 

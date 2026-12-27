@@ -38,6 +38,7 @@ final class JoinTeamUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["team-web-1"].waitForExistence(timeout: 30))
         shot(app, "4-vault")
         app.staticTexts["team-web-1"].tap()
+        app.buttons["hostFields"].tap()
         XCTAssertTrue(app.staticTexts["web-1.team.example"].waitForExistence(timeout: 5))
         app.buttons["Show"].tap()
         shot(app, "5-host")
@@ -77,7 +78,7 @@ final class JoinTeamUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Host key changed"].waitForExistence(timeout: 20))
         shot(app, "7-hostkey-changed")
         app.buttons["Trust new key"].firstMatch.tap()
-        let confirm = app.sheets.buttons["Trust new key"].exists ? app.sheets.buttons["Trust new key"] : app.buttons.matching(identifier: "Trust new key").element(boundBy: 1)
+        let confirm = app.buttons["confirmAction"]
         confirm.tap()
         XCTAssertTrue(app.staticTexts["Connecting…"].waitForNonExistence(timeout: 20))
         app.typeText("echo 'hello from the iPhone' > notes.txt; mkdir -p projects\n")
@@ -107,10 +108,16 @@ final class JoinTeamUITests: XCTestCase {
         app.buttons["Docker"].tap()
         XCTAssertTrue(app.staticTexts["ownshell-demo-web"].waitForExistence(timeout: 20))
         shot(app, "10-docker")
-        app.staticTexts["ownshell-demo-web"].swipeLeft()
+        app.buttons["More actions · ownshell-demo-web"].tap()
+        app.buttons["Stop"].tap()
+        XCTAssertTrue(app.buttons["confirmAction"].waitForExistence(timeout: 5))
+        app.buttons["Cancel"].tap()
+        app.cells.containing(.staticText, identifier: "ownshell-demo-web").firstMatch.swipeLeft()
         XCTAssertTrue(app.buttons["Restart"].waitForExistence(timeout: 5))
         shot(app, "11-docker-actions")
         app.buttons["Restart"].tap()
+        XCTAssertTrue(app.buttons["confirmAction"].waitForExistence(timeout: 5))
+        app.buttons["confirmAction"].tap()
         sleep(3)
         app.staticTexts["ownshell-demo-web"].tap()
         // Live: the log keeps growing while the screen is open.
@@ -155,17 +162,18 @@ final class JoinTeamUITests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
         app.buttons["Files"].tap()
-        app.buttons["folderMenu"].waitForExistence(timeout: 20)
+        XCTAssertTrue(app.buttons["folderMenu"].waitForExistence(timeout: 20))
         app.buttons["folderMenu"].tap()
         app.buttons["New folder"].tap()
+        app.textFields.firstMatch.tap()
         app.textFields.firstMatch.typeText("ui-folder-\(suffix)")
-        app.buttons["Create"].tap()
+        app.buttons["confirmAction"].tap()
         let folder = app.staticTexts["ui-folder-\(suffix)"]
         XCTAssertTrue(folder.waitForExistence(timeout: 10))
         shot(app, "16-files-new-folder")
-        folder.swipeLeft()
+        app.cells.containing(.staticText, identifier: "ui-folder-\(suffix)").firstMatch.swipeLeft()
         app.buttons["Delete"].firstMatch.tap()
-        let confirm = app.sheets.buttons["Delete"].exists ? app.sheets.buttons["Delete"] : app.buttons.matching(identifier: "Delete").element(boundBy: 1)
+        let confirm = app.buttons["confirmAction"]
         confirm.tap()
         XCTAssertTrue(folder.waitForNonExistence(timeout: 10))
     }
@@ -193,6 +201,29 @@ final class JoinTeamUITests: XCTestCase {
         app.typeText("ls -la /\n")
         sleep(2)
         shotScreen("18-ipad-terminal")
+    }
+
+    /// The QR payload and manually pasted text share the same review step. Never auto-save or connect.
+    func testReviewMacAddress() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest-unlocked", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        if app.buttons["addMenu"].waitForExistence(timeout: 2) { app.buttons["addMenu"].tap() }
+        let start = app.buttons["Import from Mac"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        start.tap()
+        let field = app.textFields["sshAddress"]
+        field.tap()
+        field.typeText("ssh://demo@web.example.org:2222/")
+        app.buttons["Continue"].tap()
+        XCTAssertTrue(app.staticTexts["Use a single SSH address without a password, path or options."].waitForExistence(timeout: 3))
+        field.typeText(XCUIKeyboardKey.delete.rawValue)
+        app.buttons["Continue"].tap()
+        XCTAssertTrue(app.buttons["hostSave"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.textFields["hostHostname"].value as? String, "web.example.org")
+        XCTAssertEqual(app.textFields["hostPort"].value as? String, "2222")
+        XCTAssertEqual(app.textFields["hostUsername"].value as? String, "demo")
+        app.buttons["Cancel"].tap()
     }
 
     private func shotScreen(_ name: String) {
@@ -245,7 +276,7 @@ final class JoinTeamUITests: XCTestCase {
     private func trustIfAsked(_ app: XCUIApplication) {
         guard app.staticTexts["Host key changed"].exists else { return }
         app.buttons["Trust new key"].firstMatch.tap()
-        let confirm = app.sheets.buttons["Trust new key"].exists ? app.sheets.buttons["Trust new key"] : app.buttons.matching(identifier: "Trust new key").element(boundBy: 1)
+        let confirm = app.buttons["confirmAction"]
         confirm.tap()
         XCTAssertTrue(app.staticTexts["Connecting…"].waitForNonExistence(timeout: 20))
     }

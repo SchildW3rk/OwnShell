@@ -1,0 +1,77 @@
+{
+  "identifier": "C4D8261A",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "2.99",
+      "familyShareable": false,
+      "internalID": "B1901FA0",
+      "localizations": [
+        {
+          "description": "Freiwillige einmalige Unterstützung für OwnShell.",
+          "displayName": "Kleiner Beitrag",
+          "locale": "de_DE"
+        },
+        {
+          "description": "An optional one-time contribution to OwnShell.",
+          "displayName": "Small tip",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.ownshell.ios.tip.small",
+      "referenceName": "OwnShell Small tip",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "5.99",
+      "familyShareable": false,
+      "internalID": "B1901FA1",
+      "localizations": [
+        {
+          "description": "Freiwillige einmalige Unterstützung für OwnShell.",
+          "displayName": "Mittlerer Beitrag",
+          "locale": "de_DE"
+        },
+        {
+          "description": "An optional one-time contribution to OwnShell.",
+          "displayName": "Medium tip",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.ownshell.ios.tip.medium",
+      "referenceName": "OwnShell Medium tip",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "14.99",
+      "familyShareable": false,
+      "internalID": "B1901FA2",
+      "localizations": [
+        {
+          "description": "Freiwillige einmalige Unterstützung für OwnShell.",
+          "displayName": "Großer Beitrag",
+          "locale": "de_DE"
+        },
+        {
+          "description": "An optional one-time contribution to OwnShell.",
+          "displayName": "Large tip",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.ownshell.ios.tip.large",
+      "referenceName": "OwnShell Large tip",
+      "type": "Consumable"
+    }
+  ],
+  "settings": {
+    "_failTransactionsEnabled": false,
+    "_locale": "de_DE",
+    "_storefront": "DEU",
+    "_storeKitErrors": []
+  },
+  "subscriptionGroups": [],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
+}

@@ -3,14 +3,35 @@ import SwiftUI
 
 @main
 struct OwnShellApp: App {
+    @UIApplicationDelegateAdaptor(Notifications.self) private var notifications
     @State private var model = AppModel()
+    @State private var tips = SupportTips()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(model)
+                .environment(tips)
+                .task { await tips.listen() }
+                .environmentObject(notifications)
+                .task(id: model.locked) {
+                    if !model.locked && !notifications.registered { await notifications.register() }
+                }
+                .onReceive(notifications.$opened.receive(on: RunLoop.main)) { opened in
+                    guard opened else { return }
+                    notifications.opened = false
+                    model.shortcut = "alerts"
+                }
+                .tint(Shell.accent)
+                .foregroundStyle(Shell.text)
+                .preferredColorScheme(model.appearance.scheme)
                 .onOpenURL { url in
+                    if url.scheme == "ownshell-tools", url.host == "open",
+                       ["hosts", "tools", "database", "api", "s3"].contains(url.lastPathComponent) {
+                        model.shortcut = url.lastPathComponent
+                        return
+                    }
                     // ownshell-team://… from a link or the camera app
                     if model.config == nil, let invite = Invite(url.absoluteString) { model.pendingInvite = invite }
                 }
@@ -32,7 +53,8 @@ struct RootView: View {
                 MainView()
             }
         }
-        .animation(.default, value: model.locked)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Shell.canvas.ignoresSafeArea())
     }
 }
 
@@ -42,11 +64,12 @@ struct LockView: View {
 
     var body: some View {
         VStack(spacing: 20) {
-            Image(systemName: "lock.shield").font(.system(size: 56)).foregroundStyle(.tint)
+            Image("Badge").resizable().frame(width: 100, height: 100).background(ShellGrid(centered: true).frame(width: 420, height: 288))
             Text("lock.title").font(.title2.bold())
-            Button("lock.unlock") { Task { await model.unlock() } }.buttonStyle(.borderedProminent)
+            Button("lock.unlock") { Task { await model.unlock() } }.buttonStyle(ShellAction()).frame(maxWidth: 300)
         }
-        .task { await model.unlock() }
+        .padding(24)
+        .task { if !model.manualLock { await model.unlock() } }
     }
 }
 
@@ -59,7 +82,7 @@ struct RemovedView: View {
         } description: {
             Text("removed.message")
         } actions: {
-            Button("removed.done") { model.leave() }.buttonStyle(.borderedProminent)
-        }
+            Button("removed.done") { model.leave() }.buttonStyle(ShellAction()).frame(maxWidth: 300)
+        }.background(Shell.canvas.ignoresSafeArea())
     }
 }
