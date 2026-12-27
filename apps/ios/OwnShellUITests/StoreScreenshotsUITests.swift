@@ -86,7 +86,7 @@ final class StoreScreenshotsUITests: XCTestCase {
         let trust = app.buttons["Trust host key"]
         guard trust.waitForExistence(timeout: 20) else { return }
         trust.firstMatch.tap()
-        let confirm = app.sheets.buttons["Trust host key"].exists ? app.sheets.buttons["Trust host key"] : app.buttons.matching(identifier: "Trust host key").element(boundBy: 1)
+        let confirm = app.buttons["confirmAction"]
         if confirm.waitForExistence(timeout: 3) { confirm.tap() }
     }
 

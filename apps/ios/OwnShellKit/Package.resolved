@@ -1,5 +1,5 @@
 {
-  "originHash" : "7868b4b21b4b24da1e2237c3c777373a632e72870551c0201f096db1afa6caae",
+  "originHash" : "c107dd3d3ae0e0c5dfeda162ea112ae8ae8d102c161e2dcf3037ea6a9cade3ad",
   "pins" : [
     {
       "identity" : "bigint",
@@ -71,6 +71,14 @@
       "state" : {
         "revision" : "c7413d967b97aae67c46452bf7645bdb7b200e8e",
         "version" : "1.17.2"
+      }
+    },
+    {
+      "identity" : "swift-mosh",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/wiedymi/swift-mosh.git",
+      "state" : {
+        "revision" : "966bd6fc9c7e4a7cf0ff514e313ca1e456e45494"
       }
     },
     {

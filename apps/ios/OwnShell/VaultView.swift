@@ -2,203 +2,183 @@ import OwnShellKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Own hosts and the team's shared items in a sidebar; the chosen item in the detail column
-/// (side by side on iPad, one after the other on iPhone).
-struct MainView: View {
-    enum Sheet: String, Identifiable {
-        case join, pending, removed, newHost, newKey
-        var id: String { rawValue }
-    }
+enum VaultGroup: CaseIterable {
+    case personalKeys, credentials, snippets, sharedKeys
 
-    @Environment(AppModel.self) private var model
-    @State private var search = ""
-    @State private var selection: String?
-    @State private var sheet: Sheet?
-    @State private var confirmLeave = false
-
-    private static let teamKinds: [(kind: String, title: LocalizedStringResource, icon: String)] = [
-        ("host", "kind.hosts", "server.rack"),
-        ("credential", "kind.credentials", "key.horizontal"),
-        ("snippet", "kind.snippets", "chevron.left.forwardslash.chevron.right"),
-        ("key", "kind.keys", "key"),
-    ]
-
-    private func matches(_ item: TeamProtocol.Item) -> Bool {
-        search.isEmpty || item.title.localizedCaseInsensitiveContains(search) || item.subtitle.localizedCaseInsensitiveContains(search)
-    }
-
-    private func sorted(_ items: [TeamProtocol.Item], _ kind: String) -> [TeamProtocol.Item] {
-        items.filter { $0.kind == kind && matches($0) }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-    }
-
-    var body: some View {
-        NavigationSplitView {
-            sidebar
-        } detail: {
-            NavigationStack {
-                if let selection, let item = model.items.first(where: { $0.id == selection }) {
-                    ItemDetailView(item: item) { self.selection = nil }
-                        .id(selection) // fresh state per item; the stack itself stays (iPhone needs that)
-                } else {
-                    ContentUnavailableView("detail.choose", systemImage: "server.rack")
-                }
-            }
-        }
-        .sheet(item: $sheet) { sheet in
-            switch sheet {
-            case .join: WelcomeView()
-            case .pending: if let config = model.config { PendingView(config: config) }
-            case .removed: RemovedView()
-            case .newHost: HostForm(existing: nil)
-            case .newKey: KeyForm(existing: nil)
-            }
-        }
-        .onChange(of: model.config?.status, initial: true) { _, status in
-            switch status {
-            case .pending?: sheet = .pending
-            case .removed?: sheet = .removed
-            default: if sheet == .join || sheet == .pending || sheet == .removed { sheet = nil }
-            }
-        }
-        .onChange(of: model.pendingInvite?.id, initial: true) { _, invite in
-            // An invite link or QR code opened from outside the app
-            if invite != nil && model.config == nil { sheet = .join }
-        }
-        .task(id: model.config?.status) {
-            // Sync on open, then every minute (every few seconds while waiting for approval).
-            while !Task.isCancelled, let status = model.config?.status, status != .removed {
-                await model.refresh()
-                try? await Task.sleep(for: .seconds(status == .pending ? 5 : 60))
-            }
+    var title: LocalizedStringResource {
+        switch self {
+        case .personalKeys, .sharedKeys: "kind.keys"
+        case .credentials: "kind.credentials"
+        case .snippets: "kind.snippets"
         }
     }
 
-    private var sidebar: some View {
-        List(selection: $selection) {
-            if let message = model.message, model.config?.status == .member {
-                Section { Label { Text(message) } icon: { Image(systemName: "exclamationmark.triangle") }.foregroundStyle(.orange) }
-            }
-            Section("section.myHosts") {
-                ForEach(sorted(model.personal, "host")) { row($0, icon: "server.rack") }
-                if model.personal.isEmpty && search.isEmpty {
-                    Button("main.addHost", systemImage: "plus") { sheet = .newHost }.accessibilityIdentifier("addHostRow")
-                }
-            }
-            let myKeys = sorted(model.personal, "key")
-            if !myKeys.isEmpty {
-                Section("section.myKeys") { ForEach(myKeys) { row($0, icon: "key") } }
-            }
-            teamSections
-        }
-        .searchable(text: $search)
-        .refreshable { await model.refresh() }
-        .navigationTitle("OwnShell")
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    Button("main.addHost", systemImage: "server.rack") { sheet = .newHost }
-                    Button("main.addKey", systemImage: "key") { sheet = .newKey }
-                } label: { Image(systemName: "plus") }
-                    .accessibilityLabel(Text("main.add"))
-                    .accessibilityIdentifier("addMenu")
-            }
-            if model.config != nil {
-                ToolbarItem(placement: .topBarLeading) {
-                    Menu {
-                        if let permission = model.snapshot?.permission {
-                            Text("vault.permission \(String(localized: LocalizedStringResource(stringLiteral: "permission.\(permission)")))")
-                        }
-                        if let date = model.lastSync { Text("vault.lastSync \(date.formatted(date: .omitted, time: .shortened))") }
-                        Button("vault.leave", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { confirmLeave = true }
-                    } label: { Image(systemName: "person.3") }
-                        .accessibilityLabel(Text("main.team"))
-                }
-            }
-        }
-        .confirmationDialog("vault.leaveTitle", isPresented: $confirmLeave, titleVisibility: .visible) {
-            Button("vault.leave", role: .destructive) { selection = nil; model.leave() }
-        } message: {
-            Text("vault.leaveMessage")
+    var symbol: String {
+        switch self {
+        case .personalKeys, .sharedKeys: "key"
+        case .credentials: "key.horizontal"
+        case .snippets: "chevron.left.forwardslash.chevron.right"
         }
     }
 
-    @ViewBuilder private var teamSections: some View {
-        switch model.config?.status {
-        case nil:
-            Section("section.team") {
-                Button("main.joinTeam", systemImage: "person.3") { sheet = .join }.accessibilityIdentifier("joinTeamRow")
-            }
-        case .pending?:
-            Section("section.team") {
-                Button("main.pending", systemImage: "hourglass") { sheet = .pending }
-            }
-        case .removed?:
-            Section("section.team") {
-                Button("main.removed", systemImage: "person.crop.circle.badge.xmark") { sheet = .removed }
-            }
-        case .member?:
-            if let snapshot = model.snapshot {
-                ForEach(Self.teamKinds, id: \.kind) { entry in
-                    let list = sorted(snapshot.items, entry.kind)
-                    if !list.isEmpty {
-                        Section("\(snapshot.teamName) · \(String(localized: entry.title))") {
-                            ForEach(list) { row($0, icon: entry.icon) }
-                        }
-                    }
-                }
-                if snapshot.items.isEmpty {
-                    Section(snapshot.teamName) { Text("vault.emptyHint").font(.footnote).foregroundStyle(.secondary) }
-                }
-                if snapshot.invalid > 0 {
-                    Section { Text("vault.invalid \(snapshot.invalid)").font(.footnote).foregroundStyle(.secondary) }
-                }
-            } else {
-                Section { ProgressView().frame(maxWidth: .infinity) }
-            }
-        }
-    }
-
-    private func row(_ item: TeamProtocol.Item, icon: String) -> some View {
-        // The list selects by the item's id (ForEach tags rows with it).
-        NavigationLink(value: item.id) {
-            Label {
-                VStack(alignment: .leading) {
-                    Text(item.title)
-                    if !item.subtitle.isEmpty { Text(item.subtitle).font(.caption).foregroundStyle(.secondary) }
-                }
-            } icon: { Image(systemName: icon) }
+    func contains(_ item: TeamProtocol.Item) -> Bool {
+        switch self {
+        case .personalKeys: item.kind == "key" && item.isPersonal
+        case .sharedKeys: item.kind == "key" && !item.isPersonal
+        case .credentials: item.kind == "credential"
+        case .snippets: item.kind == "snippet"
         }
     }
 }
 
-extension TeamProtocol.Item: @retroactive Hashable {
-    public func hash(into hasher: inout Hasher) { hasher.combine(key) }
+struct VaultView: View {
+    @Environment(AppModel.self) private var model
+    @Binding var sheet: WorkspaceSheet?
+    let show: (WorkspaceRoute) -> Void
+    @State private var search = ""
 
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ShellHeader(title: "tab.vault") {
+                    Button { sheet = .newKey } label: { Image(systemName: "plus").shellIcon() }.accessibilityLabel("main.addKey")
+                }
+                ShellSearch(title: "vault.search", text: $search)
+                TeamNotice()
+                let items = model.items.filter { $0.kind != "host" && $0.matches(search) }
+                if !search.isEmpty && items.isEmpty { ContentUnavailableView.search(text: search) }
+                let keys = items.filter(VaultGroup.personalKeys.contains)
+                if search.isEmpty || !keys.isEmpty {
+                    Text("vault.device").shellSection()
+                    if keys.isEmpty {
+                        Button("main.addKey", systemImage: "plus") { sheet = .newKey }.shellRow()
+                    } else {
+                        group(.personalKeys, items: keys)
+                    }
+                }
+                if let team = model.snapshot {
+                    let shared = items.filter { !$0.isPersonal }
+                    if !shared.isEmpty {
+                        Text(verbatim: String(localized: "section.team") + " · " + team.teamName).shellSection()
+                        ForEach([VaultGroup.credentials, .snippets, .sharedKeys], id: \.self) { kind in
+                            group(kind, items: shared.filter(kind.contains))
+                        }
+                    } else if search.isEmpty {
+                        Text("vault.emptyHint").foregroundStyle(Shell.muted).padding(.vertical, 16)
+                    }
+                }
+            }.padding(.horizontal, 21)
+        }
+        .refreshable { await model.refresh() }
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom) {
+            if model.hasSecrets {
+                Button("vault.lock", systemImage: "lock") { model.lockManually() }
+                    .foregroundStyle(Shell.muted).frame(maxWidth: .infinity, minHeight: 54).background(Shell.canvas)
+            }
+        }
+    }
+
+    @ViewBuilder private func group(_ group: VaultGroup, items: [TeamProtocol.Item]) -> some View {
+        if search.isEmpty && !items.isEmpty {
+            Button { show(.group(group)) } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: group.symbol).frame(width: 24).foregroundStyle(Shell.accent)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(group.title).font(.body.weight(.medium))
+                        if group == .personalKeys {
+                            Text(verbatim: items.map(\.title).sorted().prefix(2).joined(separator: ", ")).lineLimit(1).font(.footnote).foregroundStyle(Shell.muted)
+                        } else {
+                            Text(group == .snippets ? "vault.commands" : group == .credentials ? "vault.logins" : "vault.sharedKeys")
+                                .font(.footnote).foregroundStyle(Shell.muted)
+                        }
+                    }
+                    Spacer()
+                    Text(items.count, format: .number).foregroundStyle(Shell.muted)
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(Shell.muted)
+                }.shellRow(height: 76)
+            }.buttonStyle(.plain)
+        } else {
+            ForEach(items.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }) { item in
+                Button { show(.detail(item.key)) } label: { VaultRow(item: item, icon: group.symbol) }.buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+struct VaultRow: View {
+    let item: TeamProtocol.Item
+    let icon: String
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon).foregroundStyle(Shell.accent).frame(width: 24)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: item.title).font(.headline)
+                if !item.subtitle.isEmpty { Text(verbatim: item.subtitle).font(.caption).foregroundStyle(Shell.muted) }
+            }
+            Spacer()
+            Image(systemName: "chevron.right").font(.caption).foregroundStyle(Shell.muted)
+        }.shellRow(height: 70)
+    }
+}
+
+struct VaultItems: View {
+    @Environment(AppModel.self) private var model
+    let group: VaultGroup
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                let items = model.items.filter(group.contains).sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+                ForEach(items) { item in
+                    NavigationLink {
+                        if let current = model.items.first(where: { $0.key == item.key }) {
+                            ItemDetailView(item: current)
+                        } else {
+                            ContentUnavailableView("item.missing", systemImage: "questionmark.folder")
+                        }
+                    } label: { VaultRow(item: item, icon: group.symbol) }.buttonStyle(.plain)
+                }
+                if items.isEmpty { Text("vault.empty").padding() }
+            }.padding(.horizontal, 21)
+        }
+        .navigationTitle(Text(group.title)).shellPage()
+    }
+}
+
+extension TeamProtocol.Item {
     func field(_ name: String) -> String { fields[name]?.string ?? fields[name]?.int.map(String.init) ?? "" }
-
     var title: String { kind == "credential" ? field("title") : field("label") }
+    var filesOnly: Bool { field("connection_type") == "sftp_only" }
+
+    var address: String {
+        let host = field("hostname")
+        let name = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
+        return "\(field("username"))@\(name)"
+    }
 
     var subtitle: String {
         switch kind {
-        case "host": return "\(field("username"))@\(field("hostname")):\(field("port"))"
+        case "host": return "\(address):\(field("port"))"
         case "credential": return field("username")
         case "snippet": return field("category")
         case "key": return field("type").uppercased()
         default: return ""
         }
     }
+
+    func matches(_ search: String) -> Bool {
+        search.isEmpty || title.localizedCaseInsensitiveContains(search) || subtitle.localizedCaseInsensitiveContains(search)
+    }
 }
 
 struct ItemDetailView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
     let item: TeamProtocol.Item
-    var deleted: () -> Void = {}
+    var deleted: (() -> Void)? = nil
     @State private var editing = false
     @State private var confirmDelete = false
-
-    private var jumpHost: String? {
-        item.fields["jump_host_id"]?.string.flatMap { id in model.items.first { $0.kind == "host" && $0.id == id }?.title }
-    }
+    @State private var storageFailed = false
 
     private var rows: [(label: LocalizedStringResource, field: String, secret: Bool, mono: Bool)] {
         switch item.kind {
@@ -211,48 +191,118 @@ struct ItemDetailView: View {
     }
 
     var body: some View {
-        List {
-            ForEach(rows.filter { !item.field($0.field).isEmpty }, id: \.field) { row in
-                FieldRow(label: row.label, value: item.field(row.field), secret: row.secret, mono: row.mono)
-            }
-            if item.kind == "host" {
-                Section {
-                    if item.field("connection_type") != "sftp_only" {
-                        NavigationLink { TerminalScreen(item: item) } label: { Label("detail.connect", systemImage: "terminal") }
-                    }
-                    NavigationLink { FilesScreen(item: item) } label: { Label("detail.files", systemImage: "folder") }
-                    if item.field("connection_type") != "sftp_only" {
-                        NavigationLink { DockerScreen(item: item) } label: { Label("detail.docker", systemImage: "shippingbox") }
-                    }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if item.kind == "host" {
+                    hostActions
+                    connectionInfo
+                    DisclosureGroup("detail.addresses") { fields }
+                        .padding(.vertical, 16).accessibilityIdentifier("hostFields")
+                } else {
+                    fields
                 }
-            }
-            if let jumpHost {
-                Section { LabeledContent("form.jumpHost", value: jumpHost) }
-            }
-            if item.kind == "host" && item.field("auth_type") == "key" {
-                Section { Text("detail.usesKey").font(.footnote).foregroundStyle(.secondary) }
-            }
+            }.padding(.horizontal, 21).padding(.vertical, 18)
         }
-        .navigationTitle(item.title)
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(item.kind == "host" ? String(localized: "field.hostname") : item.title)
+        .shellPage()
         .toolbar {
             if item.isPersonal {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button("detail.edit") { editing = true }
-                    Button("detail.delete", systemImage: "trash", role: .destructive) { confirmDelete = true }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        if !item.isDeviceKey { Button("detail.edit", systemImage: "pencil") { editing = true } }
+                        Button("detail.delete", systemImage: "trash", role: .destructive) { confirmDelete = true }
+                    } label: { Image(systemName: "ellipsis") }.accessibilityLabel("detail.actions")
                 }
             }
         }
         .sheet(isPresented: $editing) {
             if item.kind == "host" { HostForm(existing: item) } else { KeyForm(existing: item) }
         }
-        .confirmationDialog("detail.deleteTitle", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("detail.delete", role: .destructive) {
-                model.deletePersonal(item)
-                deleted()
+        .sheet(isPresented: $confirmDelete) {
+            ActionSheetView(title: "detail.deleteTitle", icon: "trash", confirm: "detail.delete", destructive: true, height: item.kind == "host" ? 300 : 222, perform: {
+                do { try model.deletePersonal(item) } catch { storageFailed = true; return }
+                if let deleted { deleted() } else { dismiss() }
+            }) {
+                Text(verbatim: item.title).font(.headline)
+                if item.kind == "host" { Text("detail.deleteLocalData").font(.footnote).foregroundStyle(Shell.muted) }
+                if item.isDeviceKey { Text("enclave.delete").font(.footnote).foregroundStyle(Shell.warning) }
             }
-        } message: {
-            Text(item.title)
+        }
+        .alert("record.error", isPresented: $storageFailed) { Button("common.cancel", role: .cancel) {} }
+    }
+
+    private var fields: some View {
+        ForEach(rows.filter { !item.field($0.field).isEmpty }, id: \.field) { row in
+            FieldRow(label: row.label, value: item.field(row.field), secret: row.secret, mono: row.mono)
+                .padding(.vertical, 9).shellRow()
+        }
+    }
+
+    private var hostActions: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(verbatim: item.title).font(.largeTitle.bold()).tracking(-1)
+                Spacer()
+                FavoriteButton(item: item).labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+            }
+            Text(verbatim: item.subtitle).font(.subheadline.monospaced()).foregroundStyle(Shell.muted).padding(.top, 5)
+            if !item.filesOnly {
+                ServerDashboard(item: item).id(item.updatedAt).padding(.top, 16)
+                NavigationLink { TerminalScreen(item: item) } label: { Label("detail.connect", systemImage: "terminal") }
+                    .buttonStyle(ShellAction()).padding(.top, 14)
+            }
+            Text("detail.tools").shellSection()
+            NavigationLink { FilesScreen(item: item) } label: { tool("detail.files", "folder", "SFTP") }.buttonStyle(.plain)
+            if !item.filesOnly {
+                NavigationLink { DockerScreen(item: item) } label: { tool("detail.docker", "shippingbox", String(localized: "docker.pro")) }.buttonStyle(.plain)
+                NavigationLink { QuickActions(item: item) } label: { tool("quick.title", "bolt", "SSH") }.buttonStyle(.plain)
+                NavigationLink { DatabaseScreen(hostKey: item.key) } label: {
+                    tool("tools.database", WorkspaceTool.database.symbol, "SSH")
+                }.buttonStyle(.plain).accessibilityIdentifier("hostDatabase")
+                NavigationLink { APIClientView(hostKey: item.key) } label: {
+                    tool("tools.api", WorkspaceTool.api.symbol, "SSH")
+                }.buttonStyle(.plain).accessibilityIdentifier("hostAPI")
+                let count = model.tunnels.filter { $0.item == item }.count
+                NavigationLink { TunnelView(item: item) } label: {
+                    tool("tunnel.title", "point.3.connected.trianglepath.dotted", count == 0 ? "TCP" : String(localized: "tunnel.count \(count)"))
+                }.buttonStyle(.plain).accessibilityIdentifier("openTunnels")
+            }
+            NavigationLink { HostNotes(item: item) } label: { tool("notes.title", "note.text", String(localized: "notes.device")) }.buttonStyle(.plain)
+            Text("detail.connection").shellSection()
+        }
+        .background(alignment: .top) { ShellGrid().frame(height: 180).offset(x: 80, y: -22) }
+    }
+
+    private func tool(_ name: LocalizedStringResource, _ icon: String, _ detail: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon).font(.title3).foregroundStyle(Shell.accent).frame(width: 24)
+            Text(name).font(.body.weight(.medium))
+            Spacer()
+            Text(verbatim: detail).font(.subheadline).foregroundStyle(Shell.muted)
+            Image(systemName: "chevron.right").font(.caption).foregroundStyle(Shell.muted)
+        }.shellRow(height: 66).accessibilityElement(children: .ignore).accessibilityLabel(Text(name)).accessibilityHint(Text(verbatim: detail))
+    }
+
+    @ViewBuilder private var connectionInfo: some View {
+        let byKey = item.field("auth_type") == "key"
+        LabeledContent("form.auth") {
+            Text(byKey ? "form.authKey" : "form.authPassword").font(.subheadline.monospaced()).foregroundStyle(Shell.muted)
+        }.shellRow(height: 52)
+        if byKey {
+            let key = model.items.first { $0.kind == "key" && $0.id == item.field("key_id") }
+            LabeledContent("form.key") {
+                Text(verbatim: key?.title ?? String(localized: "terminal.missingKey")).font(.subheadline.monospaced()).foregroundStyle(Shell.muted)
+            }.shellRow(height: 52)
+        }
+        if let id = item.fields["jump_host_id"]?.string {
+            let jump = model.items.first { $0.kind == "host" && $0.id == id }
+            LabeledContent("form.jumpHost") {
+                Text(verbatim: jump?.title ?? String(localized: "terminal.jumpHost")).font(.subheadline.monospaced()).foregroundStyle(Shell.muted)
+            }.shellRow(height: 52)
+        } else {
+            LabeledContent("detail.route") {
+                Text("detail.direct").font(.subheadline.monospaced()).foregroundStyle(Shell.muted)
+            }.shellRow(height: 52)
         }
     }
 }
@@ -268,7 +318,7 @@ struct FieldRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label).font(.caption).foregroundStyle(.secondary)
-            HStack(alignment: .top) {
+            HStack {
                 Group {
                     if secret && !revealed { Text(String(repeating: "•", count: 10)) } else { Text(value) }
                 }
@@ -276,8 +326,8 @@ struct FieldRow: View {
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if secret {
-                    Button { revealed.toggle() } label: { Image(systemName: revealed ? "eye.slash" : "eye") }
-                        .buttonStyle(.borderless)
+                    Button { revealed.toggle() } label: { Image(systemName: revealed ? "eye.slash" : "eye").frame(width: 44, height: 44) }
+                        .buttonStyle(.borderless).foregroundStyle(Shell.accent)
                         .accessibilityLabel(Text(revealed ? "detail.hide" : "detail.show"))
                 }
                 Button {
@@ -285,8 +335,8 @@ struct FieldRow: View {
                     UIPasteboard.general.setItems([[UTType.plainText.identifier: value]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(60)])
                     copied = true
                     Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
-                } label: { Image(systemName: copied ? "checkmark" : "doc.on.doc") }
-                    .buttonStyle(.borderless)
+                } label: { Image(systemName: copied ? "checkmark" : "doc.on.doc").frame(width: 44, height: 44) }
+                    .buttonStyle(.borderless).foregroundStyle(Shell.accent)
                     .accessibilityLabel(Text("detail.copy"))
             }
         }

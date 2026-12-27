@@ -6,6 +6,12 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
+			<string>com.ownshell.ios.tools</string>
+			<key>CFBundleURLSchemes</key>
+			<array><string>ownshell-tools</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleURLName</key>
 			<string>com.ownshell.ios.invite</string>
 			<key>CFBundleURLSchemes</key>
 			<array>

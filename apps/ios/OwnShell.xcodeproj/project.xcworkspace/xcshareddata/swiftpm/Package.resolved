@@ -74,6 +74,14 @@
       }
     },
     {
+      "identity" : "swift-mosh",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/wiedymi/swift-mosh.git",
+      "state" : {
+        "revision" : "966bd6fc9c7e4a7cf0ff514e313ca1e456e45494"
+      }
+    },
+    {
       "identity" : "swift-nio",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-nio.git",

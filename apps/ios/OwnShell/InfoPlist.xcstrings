@@ -1,0 +1,57 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSCameraUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OwnShell scannt QR-Codes für SSH-Hosts und Teameinladungen. Du prüfst die Angaben vor dem Speichern oder Beitreten."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OwnShell scans QR codes for SSH hosts and team invitations. You review the details before saving a host or joining a team."
+          }
+        }
+      }
+    },
+    "NSFaceIDUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit Face ID entsperrst du deine Hosts, SSH-Schlüssel und Teamdaten in OwnShell."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Face ID to unlock your hosts, SSH keys and team data in OwnShell."
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OwnShell verbindet sich mit deinen Hosts und deinem Team-Server im lokalen Netzwerk."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OwnShell connects to your hosts and team server on the local network."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

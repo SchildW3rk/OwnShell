@@ -7,11 +7,13 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B638AE0C3305C4DE00D15005 /* OwnShellWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = B638AE0C3305C4DE00D15002; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		3454F620A706EC47BACBCDC8 /* OwnShellSSH in Frameworks */ = {isa = PBXBuildFile; productRef = 8CDC743B84CE8ED777B91D63 /* OwnShellSSH */; };
 		FB7C4EE5E7CEDBF4A81E7C57 /* OwnShellKit in Frameworks */ = {isa = PBXBuildFile; productRef = F5DAA728789A8560ED414455 /* OwnShellKit */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		B638AE0C3305C4DE00D15007 = {isa = PBXContainerItemProxy; containerPortal = 4DC844ABCCFC0D132D087C1C; proxyType = 1; remoteGlobalIDString = B638AE0C3305C4DE00D15001; remoteInfo = OwnShellWidget; };
 		431387EB7262E1CFC79B125E /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 4DC844ABCCFC0D132D087C1C /* Project object */;
@@ -21,12 +23,26 @@
 		};
 /* End PBXContainerItemProxy section */
 
+/* Begin PBXCopyFilesBuildPhase section */
+		B638AE0C3305C4DE00D15004 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (B638AE0C3305C4DE00D15005, );
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
+		B638AE0C3305C4DE00D15002 /* OwnShellWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; path = OwnShellWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		05C4E5695BA25E0798A7BD7A /* OwnShellUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OwnShellUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		99006388588CE7D539A04F10 /* OwnShell.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OwnShell.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
+		B638AE0C3305C4DE00D15003 /* OwnShellWidget */ = {isa = PBXFileSystemSynchronizedRootGroup; path = OwnShellWidget; sourceTree = "<group>"; };
 		095FEE2E633C50D24407F2D6 /* OwnShell */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = OwnShell;
@@ -62,6 +78,7 @@
 		86024CAD1E83101D97359D73 /* Products */ = {
 			isa = PBXGroup;
 			children = (
+				B638AE0C3305C4DE00D15002 /* OwnShellWidget.appex */,
 				99006388588CE7D539A04F10 /* OwnShell.app */,
 				05C4E5695BA25E0798A7BD7A /* OwnShellUITests.xctest */,
 			);
@@ -71,6 +88,7 @@
 		FAD58DE7366495DB4650CFEF = {
 			isa = PBXGroup;
 			children = (
+				B638AE0C3305C4DE00D15003 /* OwnShellWidget */,
 				095FEE2E633C50D24407F2D6 /* OwnShell */,
 				76CCB82E423DC43E648440F5 /* OwnShellUITests */,
 				86024CAD1E83101D97359D73 /* Products */,
@@ -80,6 +98,18 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		B638AE0C3305C4DE00D15001 /* OwnShellWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B638AE0C3305C4DE00D15010;
+			buildPhases = (B638AE0C3305C4DE00D15008, B638AE0C3305C4DE00D15009, );
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (B638AE0C3305C4DE00D15003, );
+			name = OwnShellWidget;
+			productName = OwnShellWidget;
+			productReference = B638AE0C3305C4DE00D15002;
+			productType = "com.apple.product-type.app-extension";
+		};
 		2B2C9FE3F2AE7AE1DE9AFD10 /* OwnShellUITests */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 22B167B33119D4A536F10E7B /* Build configuration list for PBXNativeTarget "OwnShellUITests" */;
@@ -107,11 +137,13 @@
 			buildPhases = (
 				A024173C8131C2DC80DA1972 /* Sources */,
 				67AF2B04584FED5CF9D2784A /* Frameworks */,
+				B638AE0C3305C4DE00D15004 /* Embed App Extensions */,
 				0C3BDA6506E21DC0B53C2D70 /* Resources */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				B638AE0C3305C4DE00D15006 /* OwnShellWidget */,
 			);
 			fileSystemSynchronizedGroups = (
 				095FEE2E633C50D24407F2D6 /* OwnShell */,
@@ -162,6 +194,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
+				B638AE0C3305C4DE00D15001 /* OwnShellWidget */,
 				6439CF22188FA14BBD363342 /* OwnShell */,
 				2B2C9FE3F2AE7AE1DE9AFD10 /* OwnShellUITests */,
 			);
@@ -169,6 +202,7 @@
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		B638AE0C3305C4DE00D15009 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		0C3BDA6506E21DC0B53C2D70 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -186,6 +220,7 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		B638AE0C3305C4DE00D15008 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		A024173C8131C2DC80DA1972 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -203,6 +238,7 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		B638AE0C3305C4DE00D15006 = {isa = PBXTargetDependency; target = B638AE0C3305C4DE00D15001; targetProxy = B638AE0C3305C4DE00D15007; };
 		2254342BECCEAFBD04538E0A /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = 6439CF22188FA14BBD363342 /* OwnShell */;
@@ -211,6 +247,46 @@
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		B638AE0C3305C4DE00D15012 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 11;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = WidgetInfo.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = OwnShell;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.ownshell.ios.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		B638AE0C3305C4DE00D15011 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 11;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = WidgetInfo.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = OwnShell;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.ownshell.ios.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
 		1207C5D8D9F195ECB2B6B497 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -293,9 +369,10 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 11;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
+				CODE_SIGN_ENTITLEMENTS = OwnShell.entitlements;
 				INFOPLIST_KEY_CFBundleDisplayName = OwnShell;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				INFOPLIST_KEY_NSCameraUsageDescription = "OwnShell scans the QR code that invites this iPhone to your team.";
@@ -324,9 +401,10 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 11;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
+				CODE_SIGN_ENTITLEMENTS = OwnShell.entitlements;
 				INFOPLIST_KEY_CFBundleDisplayName = OwnShell;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				INFOPLIST_KEY_NSCameraUsageDescription = "OwnShell scans the QR code that invites this iPhone to your team.";
@@ -352,6 +430,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		B638AE0C3305C4DE00D15010 = {isa = XCConfigurationList; buildConfigurations = (B638AE0C3305C4DE00D15011, B638AE0C3305C4DE00D15012, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		22B167B33119D4A536F10E7B /* Build configuration list for PBXNativeTarget "OwnShellUITests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

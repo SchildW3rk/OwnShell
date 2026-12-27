@@ -6,7 +6,7 @@ import Security
 /// is unlocked. The last server response is cached for offline use: it is encrypted and signed,
 /// so the file alone reveals nothing.
 enum Store {
-    private static let service = "com.ownshell.ios.team"
+    static let service = "com.ownshell.ios.team"
     private static let account = "team-config"
 
     static func loadConfig() -> TeamConfig? {

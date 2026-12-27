@@ -21,6 +21,7 @@ struct WelcomeView: View {
                     }
                     .padding(.vertical, 8)
                 }
+                .listRowBackground(Shell.panel)
                 Section {
                     Button {
                         scanning = true
@@ -31,6 +32,7 @@ struct WelcomeView: View {
                 } footer: {
                     if !DataScannerViewController.isSupported { Text("welcome.noCamera") }
                 }
+                .listRowBackground(Shell.panel)
                 Section("welcome.linkSection") {
                     TextField("welcome.linkPlaceholder", text: $link, axis: .vertical)
                         .textInputAutocapitalization(.never)
@@ -38,30 +40,40 @@ struct WelcomeView: View {
                         .font(.footnote.monospaced())
                         .accessibilityIdentifier("inviteLink")
                     Button("welcome.continue") {
-                        if let invite = Invite(link) { model.pendingInvite = invite } else { model.message = "error.badLink" }
+                        review(link)
                     }
+                    .foregroundStyle(Shell.accent)
                     .disabled(link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
+                .listRowBackground(Shell.panel)
                 if let message = model.message {
-                    Section { Text(message).foregroundStyle(.red) }
+                    Section { Text(message).foregroundStyle(Shell.danger) }.listRowBackground(Shell.panel)
                 }
             }
+            .shellForm()
             .navigationTitle("main.joinTeam")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("common.cancel") { model.pendingInvite = nil; dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("common.cancel", systemImage: "xmark") { model.pendingInvite = nil; dismiss() }.labelStyle(.iconOnly) }
             }
             .sheet(isPresented: $scanning) {
-                QRScanner { text in
+                ScannerSheet { text in
                     scanning = false
-                    if let invite = Invite(text) { model.pendingInvite = invite } else { model.message = "error.badLink" }
+                    review(text)
                 }
-                .ignoresSafeArea()
             }
             .sheet(item: $model.pendingInvite) { invite in
                 JoinSheet(invite: invite)
             }
         }
+    }
+    private func review(_ input: String) {
+        guard let invite = Invite(input) else {
+            model.message = "error.badLink"
+            return
+        }
+        model.message = nil
+        model.pendingInvite = invite
     }
 }
 
@@ -82,21 +94,29 @@ struct JoinSheet: View {
                     Text("join.hint").foregroundStyle(.secondary)
                     LabeledContent("join.server", value: invite.urls.first?.host() ?? "")
                     LabeledContent("join.certificate") { Text(invite.fingerprint.prefix(16) + "…").font(.footnote.monospaced()) }
-                }
+                }.listRowBackground(Shell.panel)
                 if let message = model.message {
-                    Section { Text(message).foregroundStyle(.red) }
+                    Section { Text(message).foregroundStyle(Shell.danger) }.listRowBackground(Shell.panel)
                 }
             }
+            .shellForm()
             .navigationTitle("join.title")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("common.cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("common.cancel", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly).disabled(model.busy) }
                 ToolbarItem(placement: .confirmationAction) {
-                    if model.busy { ProgressView() } else { Button("join.send") { Task { await model.join(invite) } } }
+                    if model.busy {
+                        ProgressView()
+                    } else {
+                        Button("join.send") { Task { await model.join(invite) } }
+                            .buttonStyle(.borderedProminent).tint(Shell.orange).foregroundStyle(.black)
+                    }
                 }
             }
         }
-        .presentationDetents([.medium])
+        .interactiveDismissDisabled(model.busy)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 }
 
@@ -117,11 +137,12 @@ struct PendingView: View {
                     .font(.system(size: 40, weight: .semibold, design: .monospaced))
                     .accessibilityIdentifier("approvalCode")
                     .textSelection(.enabled)
-                if let message = model.message { Text(message).foregroundStyle(.red).font(.footnote) }
+                if let message = model.message { Text(message).foregroundStyle(Shell.danger).font(.footnote) }
                 Spacer()
-                Button("pending.cancel", role: .destructive) { model.leave() }
+                Button("pending.cancel", role: .destructive) { model.leave() }.foregroundStyle(Shell.danger).frame(minHeight: 44)
             }
             .padding()
+            .shellPage()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("pending.later") { dismiss() } }
             }
@@ -129,13 +150,35 @@ struct PendingView: View {
     }
 }
 
+struct ScannerSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var failed = false
+    let found: (String) -> Void
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if failed {
+                    ContentUnavailableView("welcome.noCamera", systemImage: "qrcode.viewfinder")
+                } else {
+                    QRScanner(found: found) { failed = true }
+                }
+            }
+            .shellPage().navigationTitle("welcome.scan")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("common.cancel", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly) } }
+        }
+    }
+}
+
 struct QRScanner: UIViewControllerRepresentable {
     let found: (String) -> Void
+
+    let failed: () -> Void
 
     func makeUIViewController(context: Context) -> DataScannerViewController {
         let scanner = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])], isHighlightingEnabled: true)
         scanner.delegate = context.coordinator
-        try? scanner.startScanning()
+        do { try scanner.startScanning() } catch { DispatchQueue.main.async { failed() } }
         return scanner
     }
 

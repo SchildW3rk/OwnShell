@@ -37,11 +37,19 @@ enum HostKeys {
 
 extension TeamProtocol.Item {
     /// Login data for a host; fails with a reason when the phone cannot connect to it.
-    func sshTarget(items: [TeamProtocol.Item]) -> Result<SSHTarget, TerminalProblem> {
+    func sshTarget(items: [TeamProtocol.Item], allowDeviceKey: Bool) -> Result<SSHTarget, TerminalProblem> {
         let auth: SSHTarget.Auth
         if field("auth_type") == "key" {
             guard let key = items.first(where: { $0.kind == "key" && $0.id == field("key_id") }) else { return .failure(.missingKey) }
-            auth = .key(privateKey: key.field("private_key"), passphrase: key.field("passphrase"))
+            if key.isDeviceKey {
+                guard allowDeviceKey, isPersonal, key.isPersonal else { return .failure(.missingKey) }
+                let personal = PersonalItems.load()
+                guard personal.contains(self), personal.contains(key),
+                      let handle = Data(base64Encoded: key.field("device_key")) else { return .failure(.missingKey) }
+                auth = .secureEnclave(handle: handle, publicKey: key.field("public_key"))
+            } else {
+                auth = .key(privateKey: key.field("private_key"), passphrase: key.field("passphrase"))
+            }
         } else {
             auth = .password(field("password"))
         }
@@ -66,15 +74,16 @@ enum HostKeyProblem: Error {
 
 /// Opens an SSH connection to a host, through its jump host if it has one.
 enum HostConnection {
-    static func open(_ item: TeamProtocol.Item, items: [TeamProtocol.Item], depth: Int = 0) async throws -> SSHConnection {
+    static func open(_ item: TeamProtocol.Item, items: [TeamProtocol.Item], depth: Int = 0, allowDeviceKey: Bool = true) async throws -> SSHConnection {
         var jump: SSHConnection?
         if let jumpID = item.fields["jump_host_id"]?.string {
             // Missing (not shared with this device) or a loop of jump hosts.
             guard depth < 4, let jumpItem = items.first(where: { $0.kind == "host" && $0.id == jumpID }) else { throw TerminalProblem.jumpHost }
-            jump = try await open(jumpItem, items: items, depth: depth + 1)
+            let personalRoute = allowDeviceKey && item.isPersonal && PersonalItems.load().contains(item)
+            jump = try await open(jumpItem, items: items, depth: depth + 1, allowDeviceKey: personalRoute)
         }
         do {
-            let target = try item.sshTarget(items: items).get()
+            let target = try item.sshTarget(items: items, allowDeviceKey: allowDeviceKey).get()
             let id = HostKeys.id(item)
             let known = HostKeys.get(id)
             do {
@@ -123,7 +132,7 @@ struct ConnectionErrorView: View {
                         Text("terminal.hostKeyUnknownHint \(seen)")
                     }.font(.footnote.monospaced())
                 } actions: {
-                    Button("terminal.trustHostKey") { confirmNewKey = true }
+                    Button("terminal.trustHostKey") { confirmNewKey = true }.buttonStyle(ShellAction()).frame(maxWidth: 310)
                 }
             } else if case HostKeyProblem.changed(_, let destination, let expected, let seen)? = error {
                 ContentUnavailableView {
@@ -134,7 +143,7 @@ struct ConnectionErrorView: View {
                         Text("terminal.hostKeyChangedHint \(expected) \(seen)")
                     }.font(.footnote.monospaced())
                 } actions: {
-                    Button("terminal.trustNewKey", role: .destructive) { confirmNewKey = true }
+                    Button("terminal.trustNewKey", role: .destructive) { confirmNewKey = true }.buttonStyle(ShellAction(destructive: true)).frame(maxWidth: 310)
                 }
             } else if let problem = error as? TerminalProblem {
                 ContentUnavailableView("terminal.failed", systemImage: "exclamationmark.triangle", description: Text(problem.message))
@@ -144,25 +153,32 @@ struct ConnectionErrorView: View {
                 } description: {
                     Text(message)
                 } actions: {
-                    Button("terminal.reconnect", action: retry).buttonStyle(.borderedProminent)
+                    Button("terminal.reconnect", action: retry).buttonStyle(ShellAction()).frame(maxWidth: 280)
                 }
             }
         }
-        .confirmationDialog(trustTitle, isPresented: $confirmNewKey, titleVisibility: .visible) {
-            Button(trustButton, role: isChangedKey ? .destructive : nil) {
-                guard let approval = hostKeyApproval else { return }
-                HostKeys.set(approval.id, approval.fingerprint)
-                retry()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Shell.canvas)
+        .sheet(isPresented: $confirmNewKey) {
+            if let approval = hostKeyApproval {
+                ActionSheetView(title: trustTitle, icon: isChangedKey ? "exclamationmark.shield" : "lock.shield",
+                                confirm: trustButton, destructive: isChangedKey, height: 340, perform: {
+                    guard let current = hostKeyApproval, current.id == approval.id, current.fingerprint == approval.fingerprint else { return }
+                    HostKeys.set(approval.id, approval.fingerprint)
+                    retry()
+                }) {
+                    Text(verbatim: approval.destination).font(.headline)
+                    Text(verbatim: approval.fingerprint).font(.footnote.monospaced()).textSelection(.enabled)
+                    Text(trustMessage).font(.subheadline).foregroundStyle(Shell.muted)
+                }
             }
-        } message: {
-            Text(trustMessage)
         }
     }
 
-    private var hostKeyApproval: (id: String, fingerprint: String)? {
+    private var hostKeyApproval: (id: String, destination: String, fingerprint: String)? {
         switch error {
-        case HostKeyProblem.unknown(let id, _, let seen)?: (id, seen)
-        case HostKeyProblem.changed(let id, _, _, let seen)?: (id, seen)
+        case HostKeyProblem.unknown(let id, let destination, let seen)?: (id, destination, seen)
+        case HostKeyProblem.changed(let id, let destination, _, let seen)?: (id, destination, seen)
         default: nil
         }
     }
@@ -173,7 +189,7 @@ struct ConnectionErrorView: View {
     }
 
     private var trustButton: LocalizedStringResource {
-        isChangedKey ? "terminal.trustNewKey" : "terminal.trustHostKey"
+        isChangedKey ? "terminal.trustNewKey" : "terminal.approve"
     }
 
     private var trustTitle: LocalizedStringResource {
@@ -187,30 +203,54 @@ struct ConnectionErrorView: View {
     private var message: LocalizedStringResource {
         switch error {
         case SSHFailure.unsupportedKey?: "terminal.badKey"
+        case SSHFailure.deviceKey?: "enclave.unavailable"
         case SSHFailure.loginFailed?: "terminal.loginFailed"
         case DockerFailure.unavailable(let output)?: "docker.unavailable \(output)"
+        case Tmux.unavailable?: "tabs.unavailable"
+        case MoshFailure.unavailable?: "mosh.unavailable"
+        case MoshFailure.unreachable?: "mosh.unreachable"
+        case DockerFailure.shellUnavailable?: "docker.shellUnavailable"
         default: "terminal.unreachable \(item.field("hostname"))"
         }
     }
 }
 
-struct TerminalScreen: View {
+struct TerminalPane: View {
     @Environment(AppModel.self) private var model
     let item: TeamProtocol.Item
-    @State private var session = TerminalSession()
+    var container: Container? = nil
+    var tmux: String? = nil
+    var resume = false
+    var mosh = false
+    let session: TerminalSession
+    @State private var bookmarkFailed = false
+    @State private var suggesting = false
 
     private var snippets: [TeamProtocol.Item] {
         model.items.filter { $0.kind == "snippet" }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 
     var body: some View {
-        TerminalRepresentable(session: session)
+        TerminalRepresentable(session: session, fontSize: model.terminalSize)
+            .padding(.horizontal, 12).padding(.top, 12)
             .ignoresSafeArea(.container, edges: .bottom)
             .overlay { overlay }
-            .navigationTitle(session.title.isEmpty ? item.title : session.title)
-            .navigationBarTitleDisplayMode(.inline)
+            .shellPage()
+            .shellTitle(container?.name ?? item.title, subtitle: subtitle)
+            .alert("record.error", isPresented: $bookmarkFailed) { Button("common.cancel", role: .cancel) {} }
+            .sheet(isPresented: $suggesting, onDismiss: {
+                if session.state == .connected { _ = session.view.becomeFirstResponder() }
+            }) {
+                TerminalSuggestions(item: item, session: session)
+            }
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    if session.state == .connected, container == nil {
+                        Button("suggest.title", systemImage: "text.append") {
+                            _ = session.view.resignFirstResponder()
+                            suggesting = true
+                        }.accessibilityIdentifier("terminalSuggestions")
+                    }
                     if !snippets.isEmpty && session.state == .connected {
                         Menu {
                             ForEach(snippets) { snippet in
@@ -225,49 +265,78 @@ struct TerminalScreen: View {
                     }
                 }
             }
-            .onChange(of: session.state) { _, state in
-                if state == .connected { _ = session.view.becomeFirstResponder() }
-                else if state != .connecting { session.view.resignFirstResponder() }
+            .onChange(of: session.state, initial: true) { _, state in
+                if state == .connected {
+                    if let tmux, !model.locked, model.items.contains(item) {
+                        let bookmark = TmuxBookmark(host: item.key, revision: item.updatedAt, name: tmux, saved: Date())
+                        do { try TmuxBookmark.record(personal: item.isPersonal).save(bookmark) }
+                        catch { bookmarkFailed = true }
+                    }
+                    _ = session.view.becomeFirstResponder()
+                }
+                else if state != .connecting { _ = session.view.resignFirstResponder() }
             }
-            .onAppear { connect() }
-            .onDisappear { session.stop() }
+            .onAppear {
+                if session.state == .connecting { connect() }
+            }
+            .onDisappear { _ = session.view.resignFirstResponder() }
     }
 
     @ViewBuilder private var overlay: some View {
         switch session.state {
         case .connecting:
-            ProgressView("terminal.connecting").padding().background(.regularMaterial, in: .rect(cornerRadius: 12))
+            ProgressView("terminal.connecting").padding().background(Shell.panel, in: .rect(cornerRadius: 12))
         case .connected:
             EmptyView()
         case .closed:
             ContentUnavailableView {
                 Label("terminal.closed", systemImage: "powerplug")
             } actions: {
-                Button("terminal.reconnect") { connect() }.buttonStyle(.borderedProminent)
+                Button("terminal.reconnect") { connect() }.buttonStyle(ShellAction()).frame(maxWidth: 280)
             }
-            .background(.regularMaterial)
+            .background(Shell.canvas)
         case .failed:
-            ConnectionErrorView(error: session.error, item: item, retry: connect).background(.regularMaterial)
+            ConnectionErrorView(error: session.error, item: item, retry: connect).background(Shell.canvas)
         }
+    }
+
+    private var subtitle: String {
+        if container != nil { return item.title + " · Docker" }
+        let transport = mosh ? "Mosh" : "SSH"
+        return item.field("username") + " · " + transport + (session.title.isEmpty ? "" : " · " + session.title)
     }
 
     private func connect() {
         let items = model.items
-        session.start { [item] in try await HostConnection.open(item, items: items) }
+        guard !model.locked, !item.filesOnly, items.contains(item) else { return }
+        session.start(container: container, tmux: tmux, resume: resume, moshHost: mosh ? item.field("hostname") : nil) { [item] in
+            try await HostConnection.open(item, items: items)
+        }
     }
 }
 
 private struct TerminalRepresentable: UIViewRepresentable {
     let session: TerminalSession
 
+    let fontSize: Int
+    @Environment(\.colorScheme) private var scheme
+
     func makeUIView(context: Context) -> UIView {
-        let view = session.view
-        view.backgroundColor = .systemBackground
-        view.nativeBackgroundColor = .systemBackground
-        view.nativeForegroundColor = .label
-        DispatchQueue.main.async { _ = view.becomeFirstResponder() }
-        return view
+        session.view
     }
 
-    func updateUIView(_ view: UIView, context: Context) {}
+    func updateUIView(_ uiView: UIView, context: Context) {
+        let view = session.view
+        let traits = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
+        let background = UIColor(Shell.canvas).resolvedColor(with: traits)
+        if view.font.pointSize != CGFloat(fontSize) {
+            view.font = .monospacedSystemFont(ofSize: CGFloat(fontSize), weight: .regular)
+        }
+        view.backgroundColor = background
+        view.nativeBackgroundColor = background
+        view.nativeForegroundColor = UIColor(Shell.terminalText).resolvedColor(with: traits)
+        view.caretColor = UIColor(Shell.orange)
+        view.caretTextColor = background
+        view.inputAccessoryView?.backgroundColor = UIColor(Shell.panel).resolvedColor(with: traits)
+    }
 }

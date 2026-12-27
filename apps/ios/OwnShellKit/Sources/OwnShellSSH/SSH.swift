@@ -8,6 +8,7 @@ import NIOSSH
 public struct SSHTarget: Sendable {
     public enum Auth: Sendable {
         case password(String)
+        case secureEnclave(handle: Data, publicKey: String)
         /// Private key text: OpenSSH (Ed25519, RSA) or PEM (PKCS#1, PKCS#8, EC, also with passphrase).
         case key(privateKey: String, passphrase: String?)
     }
@@ -26,6 +27,7 @@ public struct SSHTarget: Sendable {
 }
 
 public enum SSHFailure: Error, Equatable {
+    case deviceKey
     /// The server key must be approved before authentication is attempted.
     case hostKeyUnknown(seen: String)
     /// The server shows a different host key than the one stored at the first connection.
@@ -94,6 +96,11 @@ public enum SSH {
         switch target.auth {
         case .password(let password):
             return .passwordBased(username: target.username, password: password)
+        case .secureEnclave(let handle, let publicKey):
+            do {
+                let key = try DeviceSSHKey.signingKey(handle: handle, publicKey: publicKey)
+                return .custom(KeyOffer(username: target.username, key: key))
+            } catch { throw SSHFailure.deviceKey }
         case .key(let pem, let passphrase):
             let decryptionKey = passphrase.flatMap { $0.isEmpty ? nil : Data($0.utf8) }
             do {
@@ -117,6 +124,25 @@ public enum SSH {
     public static func run(_ client: SSHClient, _ command: String, maxBytes: Int = 4_000_000) async throws -> String {
         let buffer = try await client.executeCommand(command, maxResponseSize: maxBytes, mergeStreams: true)
         return String(buffer: buffer)
+    }
+
+    static func quote(_ text: String) -> String {
+        // Shell quotes must also be escaped when followed by a Unicode combining mark.
+        "'" + text.replacingOccurrences(of: "'", with: "'\\''", options: .literal) + "'"
+    }
+
+    public struct CommandResult: Sendable {
+        public let status: Int
+        public let output: String
+    }
+
+    /// Only for a locally saved action explicitly confirmed by the user. No input or automatic retries.
+    public static func runAction(_ command: String, on connection: SSHConnection) async throws -> CommandResult {
+        let script = "sh -c \(quote(command)) </dev/null 2>&1; printf '\\nexit:%s' \"$?\""
+        let output = try await run(connection.client, script, maxBytes: 256_000)
+        guard let marker = output.range(of: "\nexit:", options: .backwards),
+              let status = Int(output[marker.upperBound...]) else { throw CocoaError(.fileReadCorruptFile) }
+        return CommandResult(status: status, output: String(output[..<marker.lowerBound]))
     }
 }
 

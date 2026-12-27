@@ -1,5 +1,7 @@
 #if canImport(UIKit)
 import Citadel
+import MoshCore
+import Network
 import NIOCore
 import NIOSSH
 import Observation
@@ -21,27 +23,39 @@ public final class TerminalSession: NSObject, TerminalViewDelegate {
     @ObservationIgnored public let view = TerminalView(frame: .zero)
     @ObservationIgnored private var connection: SSHConnection?
     @ObservationIgnored private var task: Task<Void, Never>?
-    // Keystrokes go through one queue so they reach the server in order.
-    @ObservationIgnored private let input: AsyncStream<[UInt8]>
-    @ObservationIgnored private let inputSink: AsyncStream<[UInt8]>.Continuation
+    @ObservationIgnored private var inputSink: AsyncStream<[UInt8]>.Continuation?
     @ObservationIgnored private var writer: TTYStdinWriter?
+    @ObservationIgnored private var mosh: MoshClientSession?
+    @ObservationIgnored private var moshInput: AsyncStream<Mosh.Input>.Continuation?
+    public var isMosh: Bool { mosh != nil }
 
     public override init() {
-        (input, inputSink) = AsyncStream.makeStream(of: [UInt8].self)
         super.init()
         view.terminalDelegate = self
+        view.getTerminal().setCursorStyle(.steadyBlock)
     }
 
     /// Connects with `connect` (which checks and stores host keys) and runs the shell until it ends.
-    public func start(_ connect: @escaping @MainActor () async throws -> SSHConnection) {
+    public func start(container: Container? = nil, tmux: String? = nil, resume: Bool = false,
+                      moshHost: String? = nil, _ connect: @escaping @MainActor () async throws -> SSHConnection) {
+        guard task == nil || state != .connecting else { return }
         task?.cancel()
         error = nil
+        title = ""
         state = .connecting
         task = Task {
+            var receivedEOF = false
             do {
                 let connection = try await connect()
+                guard !Task.isCancelled else { await connection.close(); return }
                 self.connection = connection
-                state = .connected
+                if let moshHost {
+                    try await runMosh(connection, host: moshHost)
+                    state = .closed
+                    return
+                }
+                // Cancelling the previous pump ends its stream. Each shell needs a fresh input queue.
+                let (input, sink) = AsyncStream.makeStream(of: [UInt8].self)
                 let terminal = view.getTerminal()
                 let request = SSHChannelRequestEvent.PseudoTerminalRequest(
                     wantReply: true, term: "xterm-256color",
@@ -50,27 +64,121 @@ public final class TerminalSession: NSObject, TerminalViewDelegate {
                 )
                 try await connection.client.withPTY(request) { inbound, outbound in
                     self.writer = outbound
+                    var ready = container == nil && tmux == nil
+                    var preamble = Data()
+                    if let container {
+                        try await outbound.write(ByteBuffer(string: try Docker.shellCommand(container)))
+                    } else if let tmux {
+                        try await outbound.write(ByteBuffer(string: try Tmux.command(tmux, resume: resume)))
+                    } else {
+                        self.inputSink = sink
+                        self.state = .connected
+                    }
+                    let timeout: Task<Void, Error>? = ready ? nil :
+                        Task {
+                            try await Task.sleep(for: .seconds(15))
+                            if self.state == .connecting { await connection.close() }
+                        }
+                    defer { timeout?.cancel() }
                     let pump = Task {
-                        for await bytes in self.input { try? await outbound.write(ByteBuffer(bytes: bytes)) }
+                        for await bytes in input { try? await outbound.write(ByteBuffer(bytes: bytes)) }
                     }
                     defer { pump.cancel() }
                     for try await chunk in inbound {
+                        try Task.checkCancellation()
                         switch chunk {
-                        case .stdout(let buffer), .stderr(let buffer): self.view.feed(byteArray: ArraySlice(buffer.readableBytesView))
+                        case .stdout(let buffer), .stderr(let buffer):
+                            if ready {
+                                self.view.feed(byteArray: ArraySlice(buffer.readableBytesView))
+                            } else {
+                                // Never forward keystrokes to a host prompt when Docker fails to start.
+                                preamble.append(contentsOf: buffer.readableBytesView)
+                                if let marker = preamble.range(of: tmux == nil ? Docker.shellReady : Tmux.ready) {
+                                    ready = true
+                                    timeout?.cancel()
+                                    self.inputSink = sink
+                                    self.state = .connected
+                                    self.view.feed(byteArray: ArraySlice(preamble[marker.upperBound...]))
+                                    preamble = Data()
+                                } else if preamble.count > 65_536 { throw DockerFailure.shellUnavailable }
+                            }
                         }
                     }
+                    guard ready else { throw DockerFailure.shellUnavailable }
+                    receivedEOF = true
                 }
+                state = .closed
+            } catch ChannelError.alreadyClosed where receivedEOF {
+                // Citadel closes the PTY after the server has already ended the shell.
                 state = .closed
             } catch is CancellationError {
                 state = .closed
             } catch {
-                self.error = error
-                state = .failed(String(describing: error))
+                // Citadel may report alreadyClosed before the failed docker exec returns.
+                let failure: Error
+                if connection != nil && state == .connecting && tmux != nil { failure = Tmux.unavailable }
+                else if connection != nil && state == .connecting && container != nil { failure = DockerFailure.shellUnavailable }
+                else { failure = error }
+                self.error = failure
+                state = .failed(String(describing: failure))
             }
+            inputSink?.finish()
+            inputSink = nil
             writer = nil
-            await connection?.close()
+            let finished = connection
             connection = nil
+            await finished?.close()
         }
+    }
+
+    private func runMosh(_ connection: SSHConnection, host: String) async throws {
+        let client = try await Mosh.launch(on: connection, host: host)
+        await connection.close()
+        self.connection = nil
+        try Task.checkCancellation()
+        mosh = client
+        let (input, sink) = AsyncStream.makeStream(of: Mosh.Input.self)
+        let monitor = NWPathMonitor()
+        defer { monitor.cancel(); sink.finish(); moshInput = nil; mosh = nil }
+        do {
+            try await client.start()
+            let stream = await client.hostOpStream()
+            let terminal = view.getTerminal()
+            try await client.enqueue(.resize(cols: Int32(terminal.cols), rows: Int32(terminal.rows)))
+            let timeout = Task {
+                try await Task.sleep(for: .seconds(15))
+                if state == .connecting { await client.stop() }
+            }
+            monitor.pathUpdateHandler = { path in sink.yield(.path(available: path.status == .satisfied)) }
+            monitor.start(queue: .main)
+            var sendFailed = false
+            let pump = Task {
+                do { try await Mosh.send(input, to: client) }
+                catch { sendFailed = true; await client.stop() }
+            }
+            defer { timeout.cancel(); pump.cancel() }
+            for await op in stream {
+                try Task.checkCancellation()
+                if state == .connecting {
+                    timeout.cancel()
+                    moshInput = sink
+                    state = .connected
+                }
+                if case .hostBytes(let bytes) = op { view.feed(byteArray: ArraySlice(bytes)) }
+            }
+            try Task.checkCancellation()
+            guard state == .connected, !sendFailed, await client.failure == nil else { throw MoshFailure.unreachable }
+        } catch {
+            await client.stop()
+            if Task.isCancelled { throw CancellationError() }
+            throw MoshFailure.unreachable
+        }
+    }
+
+    public func tmuxNames() async throws -> [String] {
+        guard let connection, state == .connected else { throw Tmux.unavailable }
+        let output = try await SSH.run(connection.client, "command -v tmux >/dev/null || exit 1; tmux list-sessions -F '#{session_name}' 2>/dev/null || :", maxBytes: 32_768)
+        return output.split(separator: "\n").map(String.init).filter(Tmux.valid)
     }
 
     /// Shows a problem found before connecting, e.g. a missing key.
@@ -82,24 +190,34 @@ public final class TerminalSession: NSObject, TerminalViewDelegate {
 
     public func stop() {
         task?.cancel()
+        if let mosh { Task { await mosh.stop() } }
         let connection = self.connection
         Task { await connection?.close() }
     }
 
     /// Types text into the shell, e.g. a snippet. Nothing is run until the person presses return.
     public func type(_ text: String) {
-        inputSink.yield(Array(text.utf8))
+        write(Array(text.utf8))
+    }
+
+    private func write(_ bytes: [UInt8]) {
+        if let moshInput { moshInput.yield(.send(.keystrokes(Data(bytes)))) }
+        else { inputSink?.yield(bytes) }
     }
 
     // MARK: TerminalViewDelegate
 
     public nonisolated func send(source: TerminalView, data: ArraySlice<UInt8>) {
         let bytes = Array(data)
-        MainActor.assumeIsolated { inputSink.yield(bytes) }
+        MainActor.assumeIsolated { write(bytes) }
     }
 
     public nonisolated func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
         MainActor.assumeIsolated {
+            if let moshInput {
+                moshInput.yield(.send(.resize(cols: Int32(newCols), rows: Int32(newRows))))
+                return
+            }
             guard let writer else { return }
             Task { try? await writer.changeSize(cols: newCols, rows: newRows, pixelWidth: 0, pixelHeight: 0) }
         }
