@@ -1,6 +1,6 @@
 # Darstellung
 
-Unter **Einstellungen → Allgemein → Darstellung** änderst du die Farben und die Größe der OwnShell-Oberfläche. Änderungen gelten sofort und werden auf diesem Gerät gespeichert.
+Unter **Einstellungen → Darstellung** änderst du die Farben und die Größe der OwnShell-Oberfläche. Änderungen gelten sofort und werden auf diesem Gerät gespeichert.
 
 ## Themes und Farbmodus
 
@@ -22,4 +22,4 @@ Stelle die **Oberflächenskalierung** zwischen 90 % und 125 % in 5-Prozentpunkt-
 
 ## Open-Source-Lizenzen
 
-Unter **Einstellungen → Open-Source-Lizenzen** findest du die durchsuchbare Lizenzübersicht für OwnShell, die Theme-Paletten und die direkt eingebundenen Bibliotheken.
+Unter **Einstellungen → Hilfe & Info → Open-Source-Lizenzen** findest du die durchsuchbare Lizenzübersicht für OwnShell, die Theme-Paletten und die direkt eingebundenen Bibliotheken.

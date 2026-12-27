@@ -1,13 +1,14 @@
+import type { useSFTPStandaloneMutations } from '../../../hooks/sftp';
 import { useTranslation } from 'react-i18next';
 import { SFTPFileEntry } from '@ownshell/core';
-import { Edit3, FileCode, Loader2, Shield, Trash2 } from 'lucide-react';
-import { Button } from '@ownshell/ui';
+import { Edit3, FileCode, Shield, Trash2 } from 'lucide-react';
 import { FileEditor } from '../FileEditor';
 import { PermissionsModal } from '../PermissionsModal';
 import { isTextFile } from './utils';
-import { CreateFileDialog } from '../pane/SFTPPaneDialogs';
+import { joinRemotePath } from '../pane/utils';
+import { CreateFileDialog, DeleteDialog, MkdirDialog, RenameDialog } from '../pane/SFTPPaneDialogs';
 
-type Mutations = any;
+type Mutations = ReturnType<typeof useSFTPStandaloneMutations>;
 
 interface ContextMenuState {
   x: number;
@@ -21,6 +22,7 @@ interface RenameDialogState {
 }
 
 export interface RemotePaneOverlaysProps {
+  host: string;
   contextMenu: ContextMenuState | null;
   setContextMenu: (value: ContextMenuState | null) => void;
   openFileEditor: (file: SFTPFileEntry) => void;
@@ -51,6 +53,7 @@ export interface RemotePaneOverlaysProps {
 }
 
 export function RemotePaneOverlays({
+  host,
   contextMenu,
   setContextMenu,
   openFileEditor,
@@ -140,131 +143,32 @@ export function RemotePaneOverlays({
         </div>
       )}
 
-      {/* Rename Dialog */}
-      {renameDialog && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-surface border border-border rounded p-4 w-80">
-            <h3 className="text-sm font-semibold text-foreground mb-3">{t('files.rename')}</h3>
-            {/* biome-ignore lint/a11y/noAutofocus: dialog focus management */}
-            <input
-              type="text"
-              value={renameDialog.newName}
-              onChange={(e) => setRenameDialog({ ...renameDialog, newName: e.target.value })}
-              className="w-full px-3 py-2 bg-background border border-border rounded text-foreground text-sm focus:outline-none focus:border-primary mb-3"
-              autoFocus
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && renameDialog.newName.trim()) {
-                  const oldPath = renameDialog.file.path;
-                  const newPath =
-                    oldPath.substring(0, oldPath.lastIndexOf('/') + 1) +
-                    renameDialog.newName.trim();
-                  mutations.rename.mutate({ oldPath, newPath });
-                  setRenameDialog(null);
-                }
-                if (e.key === 'Escape') setRenameDialog(null);
-              }}
-            />
-            <div className="flex justify-end gap-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setRenameDialog(null)}
-                className="no-drag"
-              >
-                {t('common.cancel')}
-              </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => {
-                  if (renameDialog.newName.trim()) {
-                    const oldPath = renameDialog.file.path;
-                    const newPath =
-                      oldPath.substring(0, oldPath.lastIndexOf('/') + 1) +
-                      renameDialog.newName.trim();
-                    mutations.rename.mutate({ oldPath, newPath });
-                    setRenameDialog(null);
-                  }
-                }}
-                disabled={mutations.rename.isPending}
-                className="no-drag"
-              >
-                {mutations.rename.isPending ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  t('common.save')
-                )}
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
+      <RenameDialog
+        renameDialog={renameDialog}
+        isPending={mutations.rename.isPending}
+        onClose={() => setRenameDialog(null)}
+        onNameChange={(newName) => renameDialog && setRenameDialog({ ...renameDialog, newName })}
+        onSave={() => {
+          if (!renameDialog) return;
+          const oldPath = renameDialog.file.path;
+          const newPath =
+            oldPath.slice(0, oldPath.lastIndexOf('/') + 1) + renameDialog.newName.trim();
+          mutations.rename.mutate({ oldPath, newPath }, { onSuccess: () => setRenameDialog(null) });
+        }}
+      />
 
-      {/* Mkdir Dialog */}
-      {showMkdirDialog && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-surface border border-border rounded p-4 w-80">
-            <h3 className="text-sm font-semibold text-foreground mb-3">{t('files.newFolder')}</h3>
-            {/* biome-ignore lint/a11y/noAutofocus: dialog focus management */}
-            <input
-              type="text"
-              value={mkdirName}
-              onChange={(e) => setMkdirName(e.target.value)}
-              className="w-full px-3 py-2 bg-background border border-border rounded text-foreground text-sm focus:outline-none focus:border-primary mb-3"
-              autoFocus
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && mkdirName.trim()) {
-                  const newPath = currentPath.endsWith('/')
-                    ? `${currentPath}${mkdirName.trim()}`
-                    : `${currentPath}/${mkdirName.trim()}`;
-                  mutations.mkdir.mutate(newPath);
-                  setShowMkdirDialog(false);
-                  setMkdirName('New Folder');
-                }
-                if (e.key === 'Escape') {
-                  setShowMkdirDialog(false);
-                  setMkdirName('New Folder');
-                }
-              }}
-            />
-            <div className="flex justify-end gap-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  setShowMkdirDialog(false);
-                  setMkdirName('New Folder');
-                }}
-                className="no-drag"
-              >
-                {t('common.cancel')}
-              </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => {
-                  if (mkdirName.trim()) {
-                    const newPath = currentPath.endsWith('/')
-                      ? `${currentPath}${mkdirName.trim()}`
-                      : `${currentPath}/${mkdirName.trim()}`;
-                    mutations.mkdir.mutate(newPath);
-                    setShowMkdirDialog(false);
-                    setMkdirName('New Folder');
-                  }
-                }}
-                disabled={mutations.mkdir.isPending}
-                className="no-drag"
-              >
-                {mutations.mkdir.isPending ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  t('files.create')
-                )}
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
+      <MkdirDialog
+        isOpen={showMkdirDialog}
+        mkdirName={mkdirName}
+        isPending={mutations.mkdir.isPending}
+        onClose={() => setShowMkdirDialog(false)}
+        onNameChange={setMkdirName}
+        onCreate={() =>
+          mutations.mkdir.mutate(joinRemotePath(currentPath, mkdirName.trim()), {
+            onSuccess: () => setShowMkdirDialog(false),
+          })
+        }
+      />
 
       <CreateFileDialog
         isOpen={showCreateFileDialog}
@@ -272,57 +176,24 @@ export function RemotePaneOverlays({
         isPending={mutations.writeFile.isPending}
         onClose={() => {
           setShowCreateFileDialog(false);
-          setNewFileName('new-file.txt');
+          setNewFileName(t('files.newFileName'));
         }}
         onNameChange={setNewFileName}
         onCreate={onCreateFile}
       />
 
-      {/* Delete Confirmation */}
-      {deleteConfirm && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-surface border border-border rounded p-4 w-80">
-            <h3 className="text-sm font-semibold text-foreground mb-2">
-              {t('files.deleteTitle', {
-                type:
-                  deleteConfirm.type === 'directory'
-                    ? t('files.deleteFolder')
-                    : t('files.deleteFile'),
-              })}
-            </h3>
-            <p className="text-sm text-muted-foreground mb-3">
-              {t('files.deleteConfirm')}{' '}
-              <span className="text-foreground font-medium">{deleteConfirm.name}</span>?
-            </p>
-            <div className="flex justify-end gap-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setDeleteConfirm(null)}
-                className="no-drag"
-              >
-                {t('common.cancel')}
-              </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => {
-                  mutations.deleteFile.mutate(deleteConfirm.path);
-                  setDeleteConfirm(null);
-                }}
-                disabled={mutations.deleteFile.isPending}
-                className="no-drag bg-destructive hover:bg-destructive/80"
-              >
-                {mutations.deleteFile.isPending ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  t('files.delete')
-                )}
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DeleteDialog
+        host={host}
+        file={deleteConfirm}
+        isPending={mutations.deleteFile.isPending}
+        onClose={() => setDeleteConfirm(null)}
+        onDelete={() => {
+          if (deleteConfirm)
+            mutations.deleteFile.mutate(deleteConfirm.path, {
+              onSuccess: () => setDeleteConfirm(null),
+            });
+        }}
+      />
 
       {/* Permissions Modal */}
       {permissionsFile && (
@@ -343,6 +214,7 @@ export function RemotePaneOverlays({
       {/* File Editor */}
       {editorFile && (
         <FileEditor
+          host={host}
           file={editorFile}
           isOpen={!!editorFile}
           onClose={() => {
@@ -369,7 +241,6 @@ export function RemotePaneOverlays({
           loadError={editorLoadError}
         />
       )}
-
     </>
   );
 }

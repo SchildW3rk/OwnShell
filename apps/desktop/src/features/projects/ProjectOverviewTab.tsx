@@ -37,9 +37,12 @@ export const RepositoryAccessPanel: React.FC<RepositoryAccessPanelProps> = ({
   const { t } = useTranslation();
 
   return (
-    <div className="px-4 py-4">
+    <details className="group/access px-4 py-3">
+      <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium text-foreground">
+        <ChevronRight className="size-4 text-muted-foreground group-open/access:rotate-90" aria-hidden />
+        {t('projects.repositoryAccess')}
+      </summary>
       <div className="mb-3">
-        <h3 className="text-sm font-medium text-foreground">{t('projects.repositoryAccess')}</h3>
         <p className="mt-1 text-xs text-muted-foreground">
           {t('projects.repositoryAccessDescription')}
         </p>
@@ -63,7 +66,7 @@ export const RepositoryAccessPanel: React.FC<RepositoryAccessPanelProps> = ({
       </p>
       <p className="mt-2 text-xs text-warning">{t('projects.ownshellRemoteNotAvailable')}</p>
       {!bare && <p className="mt-1 text-xs text-warning">{t('projects.nonBareRemoteWarning')}</p>}
-    </div>
+    </details>
   );
 };
 

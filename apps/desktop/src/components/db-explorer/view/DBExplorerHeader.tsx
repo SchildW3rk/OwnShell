@@ -146,6 +146,25 @@ export function DBExplorerHeader(props: DBExplorerHeaderProps) {
       icon: <UserPlus className="w-4 h-4" />,
       onClick: onCreateUser,
     },
+    canExportDatabase && {
+      id: 'export-db',
+      label: t('db.exportDatabase', 'Export Database'),
+      icon: <Download className="w-4 h-4" />,
+      onClick: onExportDatabase,
+    },
+    canImportDatabase && {
+      id: 'import-db',
+      label: t('db.importDatabase', 'Import Database'),
+      icon: <Upload className="w-4 h-4" />,
+      onClick: onImportDatabase,
+    },
+    canDropDatabase && {
+      id: 'drop-db',
+      label: t('db.dropDatabase', 'Delete Database'),
+      icon: <Trash2 className="w-4 h-4" />,
+      variant: 'danger' as const,
+      onClick: onDropDatabase,
+    },
     canCreateSchema && {
       id: 'create-schema',
       label: t('db.createSchema', 'Create Schema'),
@@ -172,25 +191,6 @@ export function DBExplorerHeader(props: DBExplorerHeaderProps) {
       variant: 'danger' as const,
       onClick: onDropTable,
     },
-    canExportDatabase && {
-      id: 'export-db',
-      label: t('db.exportDatabase', 'Export Database'),
-      icon: <Download className="w-4 h-4" />,
-      onClick: onExportDatabase,
-    },
-    canImportDatabase && {
-      id: 'import-db',
-      label: t('db.importDatabase', 'Import Database'),
-      icon: <Upload className="w-4 h-4" />,
-      onClick: onImportDatabase,
-    },
-    canDropDatabase && {
-      id: 'drop-db',
-      label: t('db.dropDatabase', 'Delete Database'),
-      icon: <Trash2 className="w-4 h-4" />,
-      variant: 'danger' as const,
-      onClick: onDropDatabase,
-    },
   ].filter(Boolean) as Array<{
     id: string;
     label: string;
@@ -202,13 +202,13 @@ export function DBExplorerHeader(props: DBExplorerHeaderProps) {
     { value: '', label: t('db.selectConnection', 'Select connection...') },
     ...(connections ?? []).map((conn) => ({
       value: conn.id,
-      label: `${conn.name} (${conn.type})`,
+      label: conn.name,
     })),
   ];
   const databaseOptions =
     availableDatabases?.map((db) => ({
       value: db,
-      label: db === selectedConnection?.database ? `${db} (current)` : db,
+      label: db,
     })) ?? [];
   const schemaOptions =
     availableSchemas?.map((schema) => ({
@@ -219,9 +219,9 @@ export function DBExplorerHeader(props: DBExplorerHeaderProps) {
     selectedConnection?.type === 'postgres' || selectedConnection?.type === 'mysql';
 
   return (
-    <div className="border-b border-border bg-surface/50 px-3 py-2">
+    <div className="@container border-b border-border bg-surface/50 px-3 py-2">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <div className="flex min-w-[180px] flex-[1_1_230px] items-center gap-2">
+        <div className="flex min-w-[140px] flex-[1_1_160px] items-center gap-2">
           <Database className="h-4 w-4 shrink-0 text-muted-foreground" />
           <AppSelect
             value={selectedConfigId || ''}
@@ -246,8 +246,34 @@ export function DBExplorerHeader(props: DBExplorerHeaderProps) {
           />
         </div>
 
+        {selectedConnection && (
+          <div className="flex min-w-0 max-w-[220px] items-center gap-1.5">
+            <StatusDot variant={isConnected ? 'success' : 'muted'} className="shrink-0" />
+            <span className={`shrink-0 text-xs ${getDBTypeColor(selectedConnection.type)}`}>
+              {selectedConnection.type.toUpperCase()}
+            </span>
+            {isReadOnly && (
+              <span
+                className="inline-flex shrink-0 items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-xs text-amber-500"
+                title={t('db.readOnlyConnection', 'Read-only connection')}
+              >
+                <Lock className="h-3 w-3" />
+                {t('db.readOnlyBadge', 'Read-only')}
+              </span>
+            )}
+            {!(isConnected && isSqlConnection) && selectedConnection.database && (
+              <span
+                title={selectedConnection.database}
+                className="min-w-0 truncate whitespace-nowrap text-xs text-muted-foreground"
+              >
+                / {selectedConnection.database}
+              </span>
+            )}
+          </div>
+        )}
+
         {isConnected && selectedConnection && isSqlConnection && (
-          <div className="flex min-w-[150px] flex-[0_1_210px] items-center gap-2">
+          <div className="flex min-w-[120px] flex-[0_1_175px] items-center gap-2">
             <Database className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
             <AppSelect
               value={selectedConnection.database || ''}
@@ -269,7 +295,7 @@ export function DBExplorerHeader(props: DBExplorerHeaderProps) {
         )}
 
         {isConnected && isPostgres && (
-          <div className="flex min-w-[120px] flex-[0_1_170px] items-center gap-2">
+          <div className="flex min-w-[110px] flex-[0_1_140px] items-center gap-2">
             <Layers className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
             <AppSelect
               value={selectedSchema || 'public'}
@@ -291,7 +317,7 @@ export function DBExplorerHeader(props: DBExplorerHeaderProps) {
             trigger={
               <>
                 <MoreVertical className="h-4 w-4" />
-                <span className="hidden sm:inline">{t('common.actions', 'Actions')}</span>
+                <span className="sr-only @4xl:not-sr-only">{t('common.actions', 'Actions')}</span>
               </>
             }
           />
@@ -337,31 +363,8 @@ export function DBExplorerHeader(props: DBExplorerHeaderProps) {
             className="h-8 whitespace-nowrap px-2.5"
           >
             <Terminal className="w-4 h-4 mr-1" />
-            <span className="hidden sm:inline">{t('db.openShell', 'Shell')}</span>
+            <span className="sr-only @4xl:not-sr-only">{t('db.openShell', 'Shell')}</span>
           </Button>
-        )}
-
-        {selectedConnection && (
-          <div className="flex min-w-0 max-w-[220px] items-center gap-1.5">
-            <StatusDot variant={isConnected ? 'success' : 'muted'} className="shrink-0" />
-            <span className={`shrink-0 text-xs ${getDBTypeColor(selectedConnection.type)}`}>
-              {selectedConnection.type.toUpperCase()}
-            </span>
-            {isReadOnly && (
-              <span
-                className="inline-flex shrink-0 items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-xs text-amber-500"
-                title={t('db.readOnlyConnection', 'Read-only connection')}
-              >
-                <Lock className="h-3 w-3" />
-                {t('db.readOnlyBadge', 'Read-only')}
-              </span>
-            )}
-            {selectedConnection.database && (
-              <span className="min-w-0 truncate whitespace-nowrap text-xs text-muted-foreground">
-                / {selectedConnection.database}
-              </span>
-            )}
-          </div>
         )}
 
         <div className="ml-auto flex shrink-0 items-center gap-1">
@@ -372,8 +375,10 @@ export function DBExplorerHeader(props: DBExplorerHeaderProps) {
             title={t('database.newConnection', 'New Database Connection')}
             className="h-8 px-2.5"
           >
-            <Plus className="w-4 h-4 sm:mr-1" />
-            <span className="hidden sm:inline">{t('database.connection', 'Connection')}</span>
+            <Plus className="w-4 h-4 @4xl:mr-1" />
+            <span className="sr-only @4xl:not-sr-only">
+              {t('database.connection', 'Connection')}
+            </span>
           </Button>
           <Button
             size="sm"

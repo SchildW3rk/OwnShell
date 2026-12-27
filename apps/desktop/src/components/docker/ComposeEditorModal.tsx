@@ -243,7 +243,9 @@ export const ComposeEditorModal: React.FC<ComposeEditorModalProps> = ({
 
       {/* Modal */}
       <div
-        className="relative bg-background border border-border rounded-lg shadow-2xl w-full max-w-4xl h-[80vh] mx-4 flex flex-col"
+        role="dialog"
+        aria-modal="true"
+        className="shell-dialog relative bg-background border border-border rounded-lg shadow-2xl w-full max-w-4xl h-[80vh] mx-4 flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex flex-col h-full">
@@ -348,7 +350,7 @@ export const ComposeEditorModal: React.FC<ComposeEditorModalProps> = ({
               <div className="flex items-center justify-center h-full">
                 <div className="text-center max-w-md">
                   <AlertCircle className="w-12 h-12 mx-auto mb-4 text-destructive" />
-                  <h3 className="text-lg font-semibold text-foreground mb-2">
+                  <h3 className="text-base font-semibold text-foreground mb-2">
                     {t('docker.compose.loadError', 'Could not load compose file')}
                   </h3>
                   <p className="text-sm text-muted-foreground">{error}</p>

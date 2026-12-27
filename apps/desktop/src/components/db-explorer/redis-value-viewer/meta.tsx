@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import React from 'react';
 import type { RedisDataType } from '@ownshell/core';
 import { BarChart3, Hash, Key, Layers, List } from 'lucide-react';
@@ -22,11 +23,25 @@ export const TYPE_LABELS: Record<RedisDataType, string> = {
   none: 'None',
 };
 
-export function formatTTL(ttl: number): string {
-  if (ttl === -1) return 'No expiry';
-  if (ttl === -2) return 'Expired';
-  if (ttl < 60) return `${ttl}s`;
-  if (ttl < 3600) return `${Math.floor(ttl / 60)}m ${ttl % 60}s`;
-  if (ttl < 86400) return `${Math.floor(ttl / 3600)}h ${Math.floor((ttl % 3600) / 60)}m`;
-  return `${Math.floor(ttl / 86400)}d ${Math.floor((ttl % 86400) / 3600)}h`;
+export function formatTTL(ttl: number, t: TFunction, language: string) {
+  if (ttl === -1) return t('db.redisNoExpiry');
+  if (ttl < 0) return t('db.redisExpired');
+  const units = [
+    ['day', 86400],
+    ['hour', 3600],
+    ['minute', 60],
+    ['second', 1],
+  ] as const;
+  const parts: string[] = [];
+  for (const [unit, seconds] of units) {
+    const value = Math.floor(ttl / seconds);
+    if (value || (unit === 'second' && !parts.length)) {
+      parts.push(
+        new Intl.NumberFormat(language, { style: 'unit', unit, unitDisplay: 'short' }).format(value)
+      );
+      if (parts.length === 2) break;
+    }
+    ttl %= seconds;
+  }
+  return t('db.redisExpires', { time: parts.join(' ') });
 }

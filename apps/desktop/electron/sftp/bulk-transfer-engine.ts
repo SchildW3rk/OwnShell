@@ -5,6 +5,7 @@
  * transfer execution, and shared event types live in focused modules.
  */
 
+import { posix } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { BrowserWindow } from 'electron';
 import type { Kysely } from 'kysely';
@@ -238,6 +239,31 @@ class BulkTransferEngine {
   private async reselectionMessage(db: Kysely<Database>): Promise<string> {
     const language = await nativeDialogLanguage(new SettingsQueries(db));
     return (language === 'de' ? de : en).chooseTransferFileAgain;
+  }
+
+  async getRetryInput(sender: object, id: string): Promise<QueueTransferInput | null> {
+    const db = this.requireDb();
+    const item = await db.selectFrom('transfer_history').selectAll()
+      .where('id', '=', id).where('status', '=', 'failed').executeTakeFirst();
+    if (!item?.host_id) return null;
+    const sftp = sftpConnectionManager.activeTransferClient(item.host_id, item.completed_at);
+    if (!sftp) return null;
+
+    await requireLocalTransferGrant(sender, item.local_path, item.type);
+    const files = await sftp.list(posix.dirname(item.remote_path));
+    const remote = files.find(file => file.name === posix.basename(item.remote_path));
+    if (remote ? remote.type !== 'file' : item.type !== 'upload') return null;
+
+    const duplicate = await db.selectFrom('transfer_queue').select('id')
+      .where('host_id', '=', item.host_id).where('remote_path', '=', item.remote_path)
+      .where('local_path', '=', item.local_path).executeTakeFirst();
+    if (duplicate || sftpConnectionManager.activeTransferClient(item.host_id, item.completed_at) !== sftp) return null;
+    return {
+      hostId: item.host_id,
+      type: item.type,
+      localPath: item.local_path,
+      remotePath: item.remote_path,
+    };
   }
 
   async getHistory(limit = 100): Promise<any[]> {

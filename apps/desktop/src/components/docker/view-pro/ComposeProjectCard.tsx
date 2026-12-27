@@ -22,30 +22,31 @@ interface ComposeProjectCardProps {
   isMutating: boolean;
 }
 
-export const ComposeProjectCard = React.memo<ComposeProjectCardProps>(
-  function ComposeProjectCard({
-    project,
-    isExpanded,
-    onToggle,
-    onSelectContainer,
-    onStart,
-    onStop,
-    onRestart,
-    onRemove,
-    onComposeStart,
-    onComposeStop,
-    onEditCompose,
-    isMutating,
-  }) {
-    const { t } = useTranslation();
-    const allRunning = project.runningCount === project.totalCount;
-    const allStopped = project.runningCount === 0;
+export const ComposeProjectCard = React.memo<ComposeProjectCardProps>(function ComposeProjectCard({
+  project,
+  isExpanded,
+  onToggle,
+  onSelectContainer,
+  onStart,
+  onStop,
+  onRestart,
+  onRemove,
+  onComposeStart,
+  onComposeStop,
+  onEditCompose,
+  isMutating,
+}) {
+  const { t } = useTranslation();
+  const allRunning = project.runningCount === project.totalCount;
+  const allStopped = project.runningCount === 0;
 
-    return (
-      <div className="bg-surface rounded-lg border border-border overflow-hidden">
+  return (
+    <div className="bg-surface rounded-lg border border-border overflow-hidden">
+      <div className="flex items-center gap-1 pr-2">
         <button
+          aria-expanded={isExpanded}
           type="button"
-          className="flex items-center justify-between w-full px-3 py-2 cursor-pointer hover:bg-secondary text-left"
+          className="flex items-center min-w-0 flex-1 px-3 py-2 cursor-pointer hover:bg-secondary text-left"
           onClick={onToggle}
         >
           <div className="flex items-center gap-2">
@@ -55,70 +56,68 @@ export const ComposeProjectCard = React.memo<ComposeProjectCardProps>(
               <ChevronRight className="w-4 h-4 text-muted-foreground" />
             )}
             <Layers className="w-4 h-4 text-primary" />
-            <span className="text-sm font-medium text-foreground">{project.name}</span>
+            <span className="truncate text-sm font-medium text-foreground">{project.name}</span>
             <span className="text-xs text-muted-foreground">
               ({project.runningCount}/{project.totalCount})
             </span>
           </div>
-
-          {/* biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: keyboard handled by child buttons */}
-          <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-            {onEditCompose && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={onEditCompose}
-                title={t('docker.editCompose', 'Edit Compose')}
-              >
-                <FileCode className="w-3.5 h-3.5 text-primary" />
-              </Button>
-            )}
-            {!allRunning && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={onComposeStart}
-                disabled={isMutating}
-                title={t('docker.startAll', 'Start all')}
-              >
-                <Play className="w-3.5 h-3.5 text-success" />
-              </Button>
-            )}
-            {!allStopped && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={onComposeStop}
-                disabled={isMutating}
-                title={t('docker.stopAll', 'Stop all')}
-              >
-                <Square className="w-3.5 h-3.5 text-destructive" />
-              </Button>
-            )}
-          </div>
         </button>
-
-        {isExpanded && (
-          <div className="border-t border-border p-2 space-y-1">
-            {project.containers.map((container) => (
-              <ContainerRow
-                key={container.id}
-                container={container}
-                compact
-                onSelect={() => onSelectContainer(container)}
-                onStart={() => onStart(container.id)}
-                onStop={() => onStop(container.id)}
-                onRestart={() => onRestart(container.id)}
-                onRemove={() => onRemove(container.id, formatName(container.names))}
-                isMutating={isMutating}
-              />
-            ))}
-          </div>
-        )}
+        <div className="flex items-center gap-1">
+          {onEditCompose && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={onEditCompose}
+              title={t('docker.editCompose', 'Edit Compose')}
+            >
+              <FileCode className="w-3.5 h-3.5 text-primary" />
+            </Button>
+          )}
+          {!allRunning && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={onComposeStart}
+              disabled={isMutating}
+              title={t('docker.startAll', 'Start all')}
+            >
+              <Play className="w-3.5 h-3.5 text-success" />
+            </Button>
+          )}
+          {!allStopped && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={onComposeStop}
+              disabled={isMutating}
+              title={t('docker.stopAll', 'Stop all')}
+            >
+              <Square className="w-3.5 h-3.5 text-destructive" />
+            </Button>
+          )}
+        </div>
       </div>
-    );
-  }
-);
+
+      {isExpanded && (
+        <div className="border-t border-border p-2 space-y-1">
+          {project.containers.map((container) => (
+            <ContainerRow
+              key={container.id}
+              container={container}
+              compact
+              onSelect={() => onSelectContainer(container)}
+              onStart={() => onStart(container.id)}
+              onStop={() => onStop(container.id)}
+              onRestart={() => onRestart(container.id)}
+              onRemove={() => onRemove(container.id, formatName(container.names))}
+              isMutating={isMutating}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+});

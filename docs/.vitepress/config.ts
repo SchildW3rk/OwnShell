@@ -1,15 +1,14 @@
-import { defineConfig, type DefaultTheme } from 'vitepress';
+import { defineConfig } from 'vitepress';
 
 const GITHUB_URL = 'https://github.com/SchildW3rk/OwnShell';
 
-function sidebar(prefix: string, t: Record<string, string>): DefaultTheme.SidebarItem[] {
-  return [
+function navigation(prefix: string, t: typeof en) {
+  const install = { text: t.gettingStarted, link: `${prefix}/getting-started` };
+  const privacy = { text: t.privacy, link: `${prefix}/privacy` };
+  const sidebar = [
     {
       text: t.start,
-      items: [
-        { text: t.gettingStarted, link: `${prefix}/getting-started` },
-        { text: t.privacy, link: `${prefix}/privacy` },
-      ],
+      items: [install, privacy],
     },
     {
       text: t.features,
@@ -38,9 +37,28 @@ function sidebar(prefix: string, t: Record<string, string>): DefaultTheme.Sideba
       ],
     },
   ];
+  const [, features, reference] = sidebar;
+  return {
+    sidebar,
+    nav: [
+      { text: t.install, link: install.link },
+      features,
+      {
+        ...reference,
+        items: [
+          ...reference.items,
+          privacy,
+          { text: t.download, link: 'https://ownshell.app/#download' },
+        ],
+      },
+      { text: 'ownshell.app', link: 'https://ownshell.app/' },
+    ],
+  };
 }
 
 const en = {
+  install: 'Install',
+  download: 'Download OwnShell',
   start: 'Getting Started',
   gettingStarted: 'Install & first launch',
   privacy: 'Privacy & network',
@@ -63,6 +81,8 @@ const en = {
 };
 
 const de = {
+  install: 'Installation',
+  download: 'OwnShell herunterladen',
   start: 'Erste Schritte',
   gettingStarted: 'Installation & erster Start',
   privacy: 'Datenschutz & Netzwerk',
@@ -92,11 +112,40 @@ export default defineConfig({
   lastUpdated: true,
   // Keeps the page hash map out of inline <script> tags so the CSP only needs hashes for VitePress' tiny inline scripts.
   metaChunk: true,
-  head: [['link', { rel: 'icon', type: 'image/png', href: '/docs/favicon.png' }]],
+  head: [
+    ['link', { rel: 'icon', type: 'image/png', href: '/docs/favicon.png' }],
+    ['script', { src: '/docs/appearance.js' }],
+  ],
 
   themeConfig: {
     logo: '/logo.svg',
-    search: { provider: 'local' },
+    search: {
+      provider: 'local',
+      options: {
+        locales: {
+          de: {
+            translations: {
+              button: { buttonText: 'Suchen', buttonAriaLabel: 'Doku durchsuchen' },
+              modal: {
+                displayDetails: 'Details anzeigen',
+                resetButtonTitle: 'Suche löschen',
+                backButtonTitle: 'Zurück',
+                noResultsText: 'Keine Ergebnisse für',
+                footer: {
+                  selectText: 'Auswählen',
+                  selectKeyAriaLabel: 'Eingabetaste',
+                  navigateText: 'Navigieren',
+                  navigateUpKeyAriaLabel: 'Pfeil nach oben',
+                  navigateDownKeyAriaLabel: 'Pfeil nach unten',
+                  closeText: 'Schließen',
+                  closeKeyAriaLabel: 'Escape',
+                },
+              },
+            },
+          },
+        },
+      },
+    },
     socialLinks: [{ icon: 'github', link: GITHUB_URL }],
     footer: {
       message: `Free software under the <a href="${GITHUB_URL}/blob/main/LICENSE">GNU GPL v3.0</a>.`,
@@ -109,14 +158,12 @@ export default defineConfig({
       label: 'English',
       lang: 'en',
       themeConfig: {
-        nav: [
-          { text: 'Guide', link: '/getting-started' },
-          { text: 'API client', link: '/features/api-client' },
-          { text: 'FAQ', link: '/faq' },
-          { text: 'ownshell.app', link: 'https://ownshell.app/' },
-        ],
-        sidebar: sidebar('', en),
-        editLink: { pattern: `${GITHUB_URL}/edit/main/docs/:path`, text: 'Edit this page on GitHub' },
+        siteTitle: 'OwnShell <span>Docs</span>',
+        ...navigation('', en),
+        editLink: {
+          pattern: `${GITHUB_URL}/edit/main/docs/:path`,
+          text: 'Edit this page on GitHub',
+        },
       },
     },
     de: {
@@ -125,14 +172,12 @@ export default defineConfig({
       link: '/de/',
       description: 'Deine Server, Datenbanken und APIs. Ein lokaler Workspace.',
       themeConfig: {
-        nav: [
-          { text: 'Handbuch', link: '/de/getting-started' },
-          { text: 'API-Client', link: '/de/features/api-client' },
-          { text: 'FAQ', link: '/de/faq' },
-          { text: 'ownshell.app', link: 'https://ownshell.app/' },
-        ],
-        sidebar: sidebar('/de', de),
-        editLink: { pattern: `${GITHUB_URL}/edit/main/docs/:path`, text: 'Diese Seite auf GitHub bearbeiten' },
+        siteTitle: 'OwnShell <span>Doku</span>',
+        ...navigation('/de', de),
+        editLink: {
+          pattern: `${GITHUB_URL}/edit/main/docs/:path`,
+          text: 'Diese Seite auf GitHub bearbeiten',
+        },
         footer: {
           message: `Freie Software unter der <a href="${GITHUB_URL}/blob/main/LICENSE">GNU GPL v3.0</a>.`,
           copyright: '© 2026 OwnShell',
@@ -143,6 +188,9 @@ export default defineConfig({
         returnToTopLabel: 'Nach oben',
         sidebarMenuLabel: 'Menü',
         darkModeSwitchLabel: 'Darstellung',
+        lightModeSwitchTitle: 'Zur hellen Ansicht wechseln',
+        darkModeSwitchTitle: 'Zur dunklen Ansicht wechseln',
+        skipToContentLabel: 'Zum Inhalt',
         langMenuLabel: 'Sprache ändern',
       },
     },

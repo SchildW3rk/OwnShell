@@ -1,3 +1,4 @@
+import { useConfirmation } from '../../hooks/useConfirmation';
 /**
  * Compose Projects Tab
  *
@@ -18,6 +19,7 @@ import {
   ArrowDown,
   ArrowUp,
 } from 'lucide-react';
+import type { DockerComposeProject, DockerContainerExtended } from '@ownshell/core';
 import { Button } from '@ownshell/ui';
 import { useComposeProjects } from '../../hooks/docker/useDockerQueries';
 import { useComposeCommand, useRemoveComposeProject } from '../../hooks/docker/useDockerMutations';
@@ -27,6 +29,8 @@ import toast from 'react-hot-toast';
 
 interface ComposeProjectsTabProps {
   sessionId: string;
+  groups: DockerComposeProject[];
+  onOpenContainer: (container: DockerContainerExtended) => void;
 }
 
 interface ComposeProject {
@@ -37,7 +41,12 @@ interface ComposeProject {
   containerCount: number;
 }
 
-export const ComposeProjectsTab: React.FC<ComposeProjectsTabProps> = ({ sessionId }) => {
+export const ComposeProjectsTab: React.FC<ComposeProjectsTabProps> = ({
+  sessionId,
+  groups,
+  onOpenContainer,
+}) => {
+  const { ask, confirmation } = useConfirmation();
   const { t } = useTranslation();
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingProject, setEditingProject] = useState<string | null>(null);
@@ -77,8 +86,9 @@ export const ComposeProjectsTab: React.FC<ComposeProjectsTabProps> = ({ sessionI
   };
 
   const handleComposeDown = async (project: ComposeProject) => {
-    const confirmed = confirm(
-      t('docker.compose.stopConfirm', 'Stop all containers in "{{name}}"?', { name: project.name })
+    const confirmed = await ask(
+      t('docker.compose.stopConfirm', { name: project.name }),
+      t('common.stopContainers')
     );
     if (!confirmed) return;
 
@@ -118,7 +128,7 @@ export const ComposeProjectsTab: React.FC<ComposeProjectsTabProps> = ({ sessionI
   };
 
   const handleRemoveProject = async (project: ComposeProject) => {
-    const confirmed = confirm(
+    const confirmed = await ask(
       t(
         'docker.compose.deleteConfirm',
         'Delete project "{{name}}" and all its containers? This will also remove the project directory.',
@@ -127,7 +137,12 @@ export const ComposeProjectsTab: React.FC<ComposeProjectsTabProps> = ({ sessionI
     );
     if (!confirmed) return;
 
-    const removeVolumes = confirm(t('docker.compose.deleteVolumes', 'Also remove volumes?'));
+    const removeVolumes = await ask(
+      project.name + '\n' + t('docker.compose.deleteVolumes'),
+      t('common.deleteVolumes'),
+      t('common.keepVolumes')
+    );
+    if (removeVolumes === null) return;
 
     removeProjectMutation.mutate(
       {
@@ -154,6 +169,7 @@ export const ComposeProjectsTab: React.FC<ComposeProjectsTabProps> = ({ sessionI
 
   return (
     <div className="flex flex-col h-full">
+      {confirmation}
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 bg-surface border-b border-border">
         <div className="flex items-center gap-2">
@@ -265,7 +281,9 @@ export const ComposeProjectsTab: React.FC<ComposeProjectsTabProps> = ({ sessionI
                       </div>
                     </td>
                     <td className="px-4 py-3">
-                      <span className="text-muted-foreground text-xs font-mono">{project.path}</span>
+                      <span className="text-muted-foreground text-xs font-mono">
+                        {project.path}
+                      </span>
                     </td>
                     <td className="px-4 py-3">
                       <span className={`text-xs ${getStatusColor(project.status)}`}>
@@ -273,10 +291,24 @@ export const ComposeProjectsTab: React.FC<ComposeProjectsTabProps> = ({ sessionI
                       </span>
                     </td>
                     <td className="px-4 py-3">
-                      <span className="text-foreground">{project.containerCount}</span>
+                      <div className="flex flex-wrap gap-1">
+                        {groups
+                          .find((group) => group.name === project.name)
+                          ?.containers.map((container) => (
+                            <button
+                              key={container.id}
+                              type="button"
+                              className="rounded border border-border px-1.5 py-0.5 text-xs hover:text-primary"
+                              title={container.names}
+                              onClick={() => onOpenContainer(container)}
+                            >
+                              {container.composeService || container.names}
+                            </button>
+                          )) ?? project.containerCount}
+                      </div>
                     </td>
                     <td className="px-4 py-3">
-                      <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <div className="flex items-center justify-end gap-1 opacity-80 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                         <button
                           onClick={() => setEditingProject(project.name)}
                           className="p-1.5 hover:bg-secondary rounded transition-colors"
@@ -310,7 +342,7 @@ export const ComposeProjectsTab: React.FC<ComposeProjectsTabProps> = ({ sessionI
                         </button>
                         <button
                           onClick={() => handleRemoveProject(project)}
-                          className="p-1.5 hover:bg-secondary rounded transition-colors"
+                          className="ml-3 p-1.5 hover:bg-secondary rounded transition-colors"
                           title={t('docker.compose.delete', 'Delete')}
                           disabled={removeProjectMutation.isPending}
                         >

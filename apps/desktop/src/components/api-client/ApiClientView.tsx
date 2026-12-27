@@ -9,7 +9,17 @@
  */
 
 import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef } from 'react';
-import { Columns, Rows, Globe, ChevronDown, FileJson, Terminal, ShieldAlert, Save, Cookie } from 'lucide-react';
+import {
+  Columns,
+  Rows,
+  Globe,
+  ChevronDown,
+  FileJson,
+  Terminal,
+  ShieldAlert,
+  Save,
+  Cookie,
+} from 'lucide-react';
 import { Panel, Group, Separator } from 'react-resizable-panels';
 import { ConfirmDialog, cn } from '@ownshell/ui';
 import { useTranslation } from 'react-i18next';
@@ -114,7 +124,9 @@ interface RequestExecution {
 function settingsColumns(settings: RequestSettings) {
   return {
     timeout_seconds:
-      settings.timeoutSeconds === DEFAULT_REQUEST_SETTINGS.timeoutSeconds ? null : settings.timeoutSeconds,
+      settings.timeoutSeconds === DEFAULT_REQUEST_SETTINGS.timeoutSeconds
+        ? null
+        : settings.timeoutSeconds,
     follow_redirects: settings.followRedirects ? null : (0 as const),
     verify_tls: settings.verifyTls ? null : (0 as const),
     cookie_jar: settings.useCookieJar ? null : (0 as const),
@@ -128,7 +140,8 @@ function settingsColumns(settings: RequestSettings) {
 export const ApiClientView: React.FC = () => {
   const { t } = useTranslation();
   const { hosts, loadHosts } = useHostStore();
-  const { selectedRequestId } = useApiStore();
+  const { selectedRequestId, pendingAssertionId } = useApiStore();
+  const checks = useRef<HTMLDivElement>(null);
   const { data: selectedRequest } = useApiRequest(selectedRequestId);
   const { data: environments = [] } = useVaultEnvironments();
   const { data: collections = [] } = useApiCollections();
@@ -167,31 +180,49 @@ export const ApiClientView: React.FC = () => {
   const [editorMemory, setEditorMemory] = useState<BodyEditorMemory>(() => ({}));
   const [draftRequestId, setDraftRequestId] = useState<string | null>(null);
   const draftsRef = useRef<Map<string, RequestDraft> | null>(null);
-  const drafts = draftsRef.current ??= new Map<string, RequestDraft>();
-  const currentDraft = useMemo<RequestDraft>(() => ({
-    kind: draftKind,
-    method: draftMethod,
-    url: draftUrl,
-    networkHostId: draftNetworkHostId,
-    environmentId: draftEnvironmentId,
-    params: draftParams,
-    headers: draftHeaders,
-    variables: draftVariables,
-    body: draftBody,
-    bodyType: draftBodyType,
-    rawContentType: draftRawContentType,
-    authType: draftAuthType,
-    authConfig: draftAuthConfig,
-    settings: draftSettings,
-    assertions: draftAssertions,
-    captures: draftCaptures,
-    activeTab,
-    editorMemory,
-  }), [
-    draftKind, draftAssertions, draftCaptures, draftMethod, draftUrl, draftNetworkHostId, draftEnvironmentId, draftParams,
-    draftHeaders, draftVariables, draftBody, draftBodyType, draftRawContentType, draftAuthType, draftAuthConfig,
-    draftSettings, activeTab, editorMemory,
-  ]);
+  const drafts = (draftsRef.current ??= new Map<string, RequestDraft>());
+  const currentDraft = useMemo<RequestDraft>(
+    () => ({
+      kind: draftKind,
+      method: draftMethod,
+      url: draftUrl,
+      networkHostId: draftNetworkHostId,
+      environmentId: draftEnvironmentId,
+      params: draftParams,
+      headers: draftHeaders,
+      variables: draftVariables,
+      body: draftBody,
+      bodyType: draftBodyType,
+      rawContentType: draftRawContentType,
+      authType: draftAuthType,
+      authConfig: draftAuthConfig,
+      settings: draftSettings,
+      assertions: draftAssertions,
+      captures: draftCaptures,
+      activeTab,
+      editorMemory,
+    }),
+    [
+      draftKind,
+      draftAssertions,
+      draftCaptures,
+      draftMethod,
+      draftUrl,
+      draftNetworkHostId,
+      draftEnvironmentId,
+      draftParams,
+      draftHeaders,
+      draftVariables,
+      draftBody,
+      draftBodyType,
+      draftRawContentType,
+      draftAuthType,
+      draftAuthConfig,
+      draftSettings,
+      activeTab,
+      editorMemory,
+    ]
+  );
 
   // Environment dropdown
   const [showEnvDropdown, setShowEnvDropdown] = useState(false);
@@ -201,7 +232,7 @@ export const ApiClientView: React.FC = () => {
   const [executions, setExecutions] = useState<Record<string, RequestExecution>>({});
   const executionSequence = useRef(0);
   const sendFlowRef = useRef<ReturnType<typeof createSendFlow> | null>(null);
-  const sendFlow = sendFlowRef.current ??= createSendFlow();
+  const sendFlow = (sendFlowRef.current ??= createSendFlow());
   const execution = selectedRequestId ? executions[selectedRequestId] : undefined;
   const isLoading = execution?.loading ?? false;
   const response = execution?.response ?? null;
@@ -211,7 +242,10 @@ export const ApiClientView: React.FC = () => {
   useEffect(
     () =>
       window.electronAPI.apiClient.requests.onStream((message) =>
-        setStreams((current) => ({ ...current, [message.executionId]: applyStreamMessage(current[message.executionId], message) }))
+        setStreams((current) => ({
+          ...current,
+          [message.executionId]: applyStreamMessage(current[message.executionId], message),
+        }))
       ),
     []
   );
@@ -224,7 +258,9 @@ export const ApiClientView: React.FC = () => {
   useEffect(() => {
     const unsubscribe = window.electronAPI.apiClient.webSocket.onEvent((event) =>
       setWsSessions((current) => {
-        const entry = Object.entries(current).find(([, session]) => session.connectionId === event.connectionId);
+        const entry = Object.entries(current).find(
+          ([, session]) => session.connectionId === event.connectionId
+        );
         return entry ? { ...current, [entry[0]]: applyWsEvent(entry[1], event) } : current;
       })
     );
@@ -232,17 +268,27 @@ export const ApiClientView: React.FC = () => {
       unsubscribe();
       // Leaving the API client closes its connections.
       for (const session of Object.values(wsSessionsRef.current)) {
-        if (session.state !== 'closed') void window.electronAPI.apiClient.webSocket.close(session.connectionId).catch(() => undefined);
+        if (session.state !== 'closed')
+          void window.electronAPI.apiClient.webSocket
+            .close(session.connectionId)
+            .catch(() => undefined);
       }
     };
   }, []);
   const wsSession = selectedRequestId ? wsSessions[selectedRequestId] : undefined;
+  const [collapsedConnection, setCollapsedConnection] = useState<string>();
+  const hideConfig =
+    wsSession?.state === 'open' &&
+    wsSession.connectionId === collapsedConnection &&
+    draftKind === 'websocket';
   const wsActive = wsSession?.state === 'connecting' || wsSession?.state === 'open';
   const updateWsSession = useCallback(
     (requestId: string, connectionId: string, update: (session: WsSession) => WsSession) =>
       setWsSessions((current) => {
         const session = current[requestId];
-        return session?.connectionId === connectionId ? { ...current, [requestId]: update(session) } : current;
+        return session?.connectionId === connectionId
+          ? { ...current, [requestId]: update(session) }
+          : current;
       }),
     []
   );
@@ -260,33 +306,36 @@ export const ApiClientView: React.FC = () => {
       setDraftRequestId(null);
       return;
     }
-    const draft = drafts.get(selectedRequestId) ?? (
-      selectedRequest?.id === selectedRequestId ? {
-        kind: selectedRequest.kind ?? 'http',
-        method: selectedRequest.method,
-        url: selectedRequest.url,
-        networkHostId: selectedRequest.network_host_id,
-        environmentId: selectedRequest.environment_id,
-        params: parseKeyValueItems(selectedRequest.params),
-        headers: parseKeyValueItems(selectedRequest.headers),
-        variables: parseKeyValueItems(selectedRequest.variables ?? '[]'),
-        body: selectedRequest.body,
-        bodyType: selectedRequest.body_type,
-        rawContentType: selectedRequest.raw_content_type ?? 'text',
-        authType: selectedRequest.auth_type,
-        authConfig: selectedRequest.auth_config,
-        settings: {
-          timeoutSeconds: selectedRequest.timeout_seconds ?? DEFAULT_REQUEST_SETTINGS.timeoutSeconds,
-          followRedirects: selectedRequest.follow_redirects !== 0,
-          verifyTls: selectedRequest.verify_tls !== 0,
-          useCookieJar: selectedRequest.cookie_jar !== 0,
-        },
-        assertions: parseChecks<Assertion>(selectedRequest.assertions),
-        captures: parseChecks<Capture>(selectedRequest.captures),
-        activeTab: 'params' as RequestTab,
-        editorMemory: {},
-      } : undefined
-    );
+    const draft =
+      drafts.get(selectedRequestId) ??
+      (selectedRequest?.id === selectedRequestId
+        ? {
+            kind: selectedRequest.kind ?? 'http',
+            method: selectedRequest.method,
+            url: selectedRequest.url,
+            networkHostId: selectedRequest.network_host_id,
+            environmentId: selectedRequest.environment_id,
+            params: parseKeyValueItems(selectedRequest.params),
+            headers: parseKeyValueItems(selectedRequest.headers),
+            variables: parseKeyValueItems(selectedRequest.variables ?? '[]'),
+            body: selectedRequest.body,
+            bodyType: selectedRequest.body_type,
+            rawContentType: selectedRequest.raw_content_type ?? 'text',
+            authType: selectedRequest.auth_type,
+            authConfig: selectedRequest.auth_config,
+            settings: {
+              timeoutSeconds:
+                selectedRequest.timeout_seconds ?? DEFAULT_REQUEST_SETTINGS.timeoutSeconds,
+              followRedirects: selectedRequest.follow_redirects !== 0,
+              verifyTls: selectedRequest.verify_tls !== 0,
+              useCookieJar: selectedRequest.cookie_jar !== 0,
+            },
+            assertions: parseChecks<Assertion>(selectedRequest.assertions),
+            captures: parseChecks<Capture>(selectedRequest.captures),
+            activeTab: 'params' as RequestTab,
+            editorMemory: {},
+          }
+        : undefined);
     if (!draft) return;
     setDraftKind(draft.kind);
     setDraftAssertions(draft.assertions);
@@ -308,6 +357,20 @@ export const ApiClientView: React.FC = () => {
     setEditorMemory(draft.editorMemory);
     setDraftRequestId(selectedRequestId);
   }, [selectedRequestId, selectedRequest, draftRequestId, currentDraft, drafts]);
+
+  useLayoutEffect(() => {
+    if (!pendingAssertionId || !selectedRequestId || draftRequestId !== selectedRequestId) return;
+    if (activeTab !== 'tests') {
+      setActiveTab('tests');
+      return;
+    }
+    const field = checks.current?.querySelector<HTMLElement>(
+      'div[data-assertion-id="' + CSS.escape(pendingAssertionId) + '"] select'
+    );
+    field?.scrollIntoView({ block: 'center' });
+    field?.focus();
+    useApiStore.setState({ pendingAssertionId: undefined });
+  }, [pendingAssertionId, selectedRequestId, draftRequestId, activeTab]);
 
   // Filter SSH hosts (not SFTP-only)
   const sshHosts = useMemo(() => hosts.filter((h) => h.connection_type !== 'sftp_only'), [hosts]);
@@ -335,7 +398,7 @@ export const ApiClientView: React.FC = () => {
   );
 
   // `{{` autocomplete: every name this request can resolve, with the scope that wins.
-  const variableSuggestions = useMemo(() => {
+  const folders = useMemo(() => {
     const chain: typeof collections = [];
     const seen = new Set<string>();
     let id = selectedRequest?.collection_id ?? null;
@@ -346,13 +409,19 @@ export const ApiClientView: React.FC = () => {
       chain.push(folder);
       id = folder.parent_id;
     }
-    return collectVariableSuggestions({
-      request: draftVariables,
-      chain,
-      environmentVariables: environments.find((env) => env.id === draftEnvironmentId)?.variables,
-      globals: globalVariables,
-    });
-  }, [selectedRequest?.collection_id, collections, draftVariables, environments, draftEnvironmentId, globalVariables]);
+    return chain;
+  }, [selectedRequest?.collection_id, collections]);
+  const authSource = folders.find((folder) => folder.auth_type !== 'inherit');
+  const variableSuggestions = useMemo(
+    () =>
+      collectVariableSuggestions({
+        request: draftVariables,
+        chain: folders,
+        environmentVariables: environments.find((env) => env.id === draftEnvironmentId)?.variables,
+        globals: globalVariables,
+      }),
+    [folders, draftVariables, environments, draftEnvironmentId, globalVariables]
+  );
 
   const hasBody = draftBodyType !== 'none' && hasBodyContent(draftBody);
   const hasAuth = draftAuthType !== 'none';
@@ -460,7 +529,9 @@ export const ApiClientView: React.FC = () => {
     if (!draftUrl.trim()) return null;
     try {
       const result = await window.electronAPI.apiClient.requests.execute({
-        ...buildConfig(serializeGraphqlBody({ query: INTROSPECTION_QUERY, variables: '', operationName: '' })),
+        ...buildConfig(
+          serializeGraphqlBody({ query: INTROSPECTION_QUERY, variables: '', operationName: '' })
+        ),
         method: 'POST',
         bodyType: 'graphql',
       });
@@ -470,7 +541,11 @@ export const ApiClientView: React.FC = () => {
       }
       return result.body;
     } catch (error) {
-      toast.error(t('api.errors.requestFailed', { error: error instanceof Error ? error.message : String(error) }));
+      toast.error(
+        t('api.errors.requestFailed', {
+          error: error instanceof Error ? error.message : String(error),
+        })
+      );
       return null;
     }
   }, [buildConfig, draftUrl, t]);
@@ -485,13 +560,25 @@ export const ApiClientView: React.FC = () => {
     }));
     try {
       const { body } = await handleSave();
-      const result = await window.electronAPI.apiClient.webSocket.connect(connectionId, buildConfig(body));
+      const result = await window.electronAPI.apiClient.webSocket.connect(
+        connectionId,
+        buildConfig(body)
+      );
       void invalidateHistory();
       updateWsSession(requestId, connectionId, (session) =>
         result.ok
           ? // A close that arrived before this answer wins.
-            { ...session, state: session.state === 'closed' ? 'closed' : 'open', status: result.status }
-          : { ...session, state: 'closed', status: result.status, error: result.errorCode ? sendErrorMessage(result, t) : result.message }
+            {
+              ...session,
+              state: session.state === 'closed' ? 'closed' : 'open',
+              status: result.status,
+            }
+          : {
+              ...session,
+              state: 'closed',
+              status: result.status,
+              error: result.errorCode ? sendErrorMessage(result, t) : result.message,
+            }
       );
     } catch (error) {
       updateWsSession(requestId, connectionId, (session) => ({
@@ -500,14 +587,28 @@ export const ApiClientView: React.FC = () => {
         error: error instanceof Error ? error.message : String(error),
       }));
     }
-  }, [selectedRequestId, draftUrl, wsActive, handleSave, buildConfig, invalidateHistory, updateWsSession, t]);
+  }, [
+    selectedRequestId,
+    draftUrl,
+    wsActive,
+    handleSave,
+    buildConfig,
+    invalidateHistory,
+    updateWsSession,
+    t,
+  ]);
 
   const handleWsDisconnect = useCallback(() => {
     if (!selectedRequestId || !wsSession || wsSession.state === 'closed') return;
-    void window.electronAPI.apiClient.webSocket.close(wsSession.connectionId).catch(() => undefined);
+    void window.electronAPI.apiClient.webSocket
+      .close(wsSession.connectionId)
+      .catch(() => undefined);
     // A pending connect is aborted; an open connection reports its close through the event.
     if (wsSession.state === 'connecting') {
-      updateWsSession(selectedRequestId, wsSession.connectionId, (session) => ({ ...session, state: 'closed' }));
+      updateWsSession(selectedRequestId, wsSession.connectionId, (session) => ({
+        ...session,
+        state: 'closed',
+      }));
     }
   }, [selectedRequestId, wsSession, updateWsSession]);
 
@@ -528,7 +629,9 @@ export const ApiClientView: React.FC = () => {
         );
         return true;
       } catch (error) {
-        toast.error(t('api.ws.sendFailed', { error: error instanceof Error ? error.message : String(error) }));
+        toast.error(
+          t('api.ws.sendFailed', { error: error instanceof Error ? error.message : String(error) })
+        );
         return false;
       }
     },
@@ -555,9 +658,15 @@ export const ApiClientView: React.FC = () => {
           return;
         }
         await navigator.clipboard.writeText(result.command);
-        toast.success(t(resolveVariables ? 'api.curl.copiedResolved' : 'api.curl.copiedPlaceholders'));
+        toast.success(
+          t(resolveVariables ? 'api.curl.copiedResolved' : 'api.curl.copiedPlaceholders')
+        );
       } catch (error) {
-        toast.error(t('api.curl.copyFailed', { error: error instanceof Error ? error.message : String(error) }));
+        toast.error(
+          t('api.curl.copyFailed', {
+            error: error instanceof Error ? error.message : String(error),
+          })
+        );
       }
     },
     [buildConfig, draftBody, draftUrl, t]
@@ -600,12 +709,12 @@ export const ApiClientView: React.FC = () => {
     const previous = execution?.executionId;
     // Only the latest execution of a request keeps its stream events.
     if (previous) setStreams(({ [previous]: _dropped, ...rest }) => rest);
-    setExecutions(current => ({
+    setExecutions((current) => ({
       ...current,
       [requestId]: { generation, executionId, loading: true, response: null },
     }));
     const publish = (response: HttpResponse | null) => {
-      setExecutions(current => {
+      setExecutions((current) => {
         const execution = current[requestId];
         if (!execution || execution.generation !== generation) return current;
         return { ...current, [requestId]: { ...execution, response } };
@@ -646,24 +755,39 @@ export const ApiClientView: React.FC = () => {
     } catch (error) {
       console.error('Request failed:', error);
       toast.error(
-        t('api.errors.requestFailed', { error: error instanceof Error ? error.message : String(error) })
+        t('api.errors.requestFailed', {
+          error: error instanceof Error ? error.message : String(error),
+        })
       );
       publish({
         status: 0,
         statusText: t('common.error'),
         headers: {},
-        body: JSON.stringify({ error: error instanceof Error ? error.message : t('common.unknownError') }),
+        body: JSON.stringify({
+          error: error instanceof Error ? error.message : t('common.unknownError'),
+        }),
         time: 0,
         size: 0,
       });
     } finally {
-      setExecutions(current => {
+      setExecutions((current) => {
         const execution = current[requestId];
         if (!execution || execution.generation !== generation) return current;
         return { ...current, [requestId]: { ...execution, loading: false } };
       });
     }
-  }, [draftUrl, execution?.loading, execution?.executionId, selectedRequestId, buildConfig, handleSave, sendFlow, t, updateRequestMutation, invalidateHistory]);
+  }, [
+    draftUrl,
+    execution?.loading,
+    execution?.executionId,
+    selectedRequestId,
+    buildConfig,
+    handleSave,
+    sendFlow,
+    t,
+    updateRequestMutation,
+    invalidateHistory,
+  ]);
 
   // Only while focus is inside this view; capture phase so editors (CodeMirror) do not act on them first.
   const handleShortcut = useCallback(
@@ -682,17 +806,35 @@ export const ApiClientView: React.FC = () => {
       event.preventDefault();
       event.stopPropagation();
       if (action === 'send') void (webSocket ? handleWsConnect() : handleSend());
-      else if (action === 'save') void handleSave().then(({ saved }) => saved && toast.success(t('api.saved')));
+      else if (action === 'save')
+        void handleSave().then(({ saved }) => saved && toast.success(t('api.saved')));
       else if (webSocket) handleWsDisconnect();
       else handleCancel();
     },
-    [handleSend, handleSave, handleCancel, handleWsConnect, handleWsDisconnect, draftKind, wsActive, execution?.loading, showEnvDropdown, showCurlMenu, confirmResolvedCurl, t]
+    [
+      handleSend,
+      handleSave,
+      handleCancel,
+      handleWsConnect,
+      handleWsDisconnect,
+      draftKind,
+      wsActive,
+      execution?.loading,
+      showEnvDropdown,
+      showCurlMenu,
+      confirmResolvedCurl,
+      t,
+    ]
   );
 
   if (selectedRequestId && draftRequestId !== selectedRequestId) {
     return (
       <div className="h-full flex items-center justify-center">
-        <div className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin" role="status" aria-label={t('common.loading')} />
+        <div
+          className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin"
+          role="status"
+          aria-label={t('common.loading')}
+        />
       </div>
     );
   }
@@ -705,9 +847,7 @@ export const ApiClientView: React.FC = () => {
           <div className="w-20 h-20 bg-secondary rounded-full flex items-center justify-center mx-auto mb-4">
             <FileJson className="w-10 h-10 text-muted-foreground" />
           </div>
-          <h3 className="text-lg font-medium text-foreground mb-2">
-            {t('api.selectRequest')}
-          </h3>
+          <h3 className="text-lg font-medium text-foreground mb-2">{t('api.selectRequest')}</h3>
           <p className="text-sm text-muted-foreground max-w-xs">
             {t(
               'api.selectRequestHint',
@@ -723,16 +863,19 @@ export const ApiClientView: React.FC = () => {
     <VariableSuggestionsContext.Provider value={variableSuggestions}>
       <div className="h-full flex flex-col min-h-0" onKeyDownCapture={handleShortcut}>
         {/* Header Bar */}
-        <div className="flex items-center justify-between px-4 h-10 border-b border-border bg-background">
+        <div className="flex shrink-0 flex-wrap gap-2 items-center justify-between px-3 py-1 min-h-10 border-b border-border bg-background">
           {/* Left: Request Name */}
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             <h2 className="text-sm font-medium text-foreground truncate max-w-[300px]">
               {selectedRequest?.name}
             </h2>
             {!draftSettings.verifyTls && (
               <button
                 type="button"
-                onClick={() => setActiveTab('settings')}
+                onClick={() => {
+                  setCollapsedConnection(undefined);
+                  setActiveTab('settings');
+                }}
                 className="flex items-center gap-1 px-1.5 py-0.5 rounded border border-amber-500/40 bg-amber-500/10 text-[11px] font-medium text-amber-600 dark:text-amber-400"
                 title={t('api.settings.tlsOffWarning')}
               >
@@ -742,11 +885,13 @@ export const ApiClientView: React.FC = () => {
             )}
           </div>
 
-          {/* Right: Save + Copy as curl + Environment + Layout Toggle */}
+          {/* Right: Save + Copy as curl + Layout Toggle */}
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => void handleSave().then(({ saved }) => saved && toast.success(t('api.saved')))}
+              onClick={() =>
+                void handleSave().then(({ saved }) => saved && toast.success(t('api.saved')))
+              }
               className="p-1.5 rounded-md border border-border bg-secondary text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
               title={`${t('common.save')} (${SHORTCUT_LABELS.save})`}
               aria-label={t('common.save')}
@@ -763,7 +908,10 @@ export const ApiClientView: React.FC = () => {
               <Cookie className="w-4 h-4" />
             </button>
             {showCookies && <CookieManagerDialog onClose={() => setShowCookies(false)} />}
-            <div className="relative" onKeyDown={(e) => e.key === 'Escape' && setShowCurlMenu(false)}>
+            <div
+              className="relative"
+              onKeyDown={(e) => e.key === 'Escape' && setShowCurlMenu(false)}
+            >
               <button
                 type="button"
                 onClick={() => setShowCurlMenu(!showCurlMenu)}
@@ -812,16 +960,67 @@ export const ApiClientView: React.FC = () => {
               )}
             </div>
 
-            {/* Environment Selector */}
-            <div className="relative" onKeyDown={(e) => e.key === 'Escape' && setShowEnvDropdown(false)}>
+            {draftKind === 'websocket' && wsSession?.state === 'open' && (
+              <button
+                type="button"
+                className="rounded border border-border px-2 py-1 text-xs hover:bg-secondary"
+                aria-expanded={!hideConfig}
+                onClick={() =>
+                  setCollapsedConnection(hideConfig ? undefined : wsSession.connectionId)
+                }
+              >
+                {t(hideConfig ? 'api.showConfig' : 'api.hideConfig')}
+              </button>
+            )}
+            {/* Layout Toggle */}
+            <div className="flex items-center border border-border rounded-md">
+              <button
+                type="button"
+                onClick={() => setLayout('horizontal')}
+                className={cn(
+                  'p-1.5 transition-colors',
+                  layout === 'horizontal'
+                    ? 'bg-primary text-primary-foreground'
+                    : 'text-muted-foreground hover:text-foreground'
+                )}
+                title={t('api.layoutHorizontal')}
+              >
+                <Columns className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setLayout('vertical')}
+                className={cn(
+                  'p-1.5 transition-colors',
+                  layout === 'vertical'
+                    ? 'bg-primary text-primary-foreground'
+                    : 'text-muted-foreground hover:text-foreground'
+                )}
+                title={t('api.layoutVertical')}
+              >
+                <Rows className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* URL Bar */}
+        <RequestUrlBar
+          environment={
+            <div
+              className="relative"
+              onKeyDown={(e) => e.key === 'Escape' && setShowEnvDropdown(false)}
+            >
               <button
                 type="button"
                 onClick={() => setShowEnvDropdown(!showEnvDropdown)}
                 aria-expanded={showEnvDropdown}
-                className="flex items-center gap-2 px-3 py-1.5 rounded-md border border-border bg-secondary text-sm hover:bg-accent transition-colors"
+                className="flex items-center gap-2 px-2 py-2 rounded-md border border-border bg-secondary text-sm hover:bg-accent transition-colors"
               >
                 <Globe className="w-4 h-4 text-muted-foreground" />
-                <span className="max-w-[150px] truncate">{envLabel}</span>
+                <span title={envLabel} className="max-w-[125px] truncate">
+                  {envLabel}
+                </span>
                 <ChevronDown className="w-4 h-4 text-muted-foreground" />
               </button>
 
@@ -834,7 +1033,7 @@ export const ApiClientView: React.FC = () => {
                     tabIndex={-1}
                     aria-label={t('common.closeMenu')}
                   />
-                  <div className="absolute right-0 top-full mt-1 bg-popover border border-border rounded-md shadow-lg py-1 z-50 min-w-[200px] max-h-[300px] overflow-y-auto">
+                  <div className="absolute left-0 top-full mt-1 bg-popover border border-border rounded-md shadow-lg py-1 z-50 min-w-[200px] max-h-[300px] overflow-y-auto">
                     {/* No Environment */}
                     <button
                       type="button"
@@ -889,41 +1088,7 @@ export const ApiClientView: React.FC = () => {
                 </>
               )}
             </div>
-
-            {/* Layout Toggle */}
-            <div className="flex items-center border border-border rounded-md">
-              <button
-                type="button"
-                onClick={() => setLayout('horizontal')}
-                className={cn(
-                  'p-1.5 transition-colors',
-                  layout === 'horizontal'
-                    ? 'bg-primary text-primary-foreground'
-                    : 'text-muted-foreground hover:text-foreground'
-                )}
-                title={t('api.layoutHorizontal')}
-              >
-                <Columns className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setLayout('vertical')}
-                className={cn(
-                  'p-1.5 transition-colors',
-                  layout === 'vertical'
-                    ? 'bg-primary text-primary-foreground'
-                    : 'text-muted-foreground hover:text-foreground'
-                )}
-                title={t('api.layoutVertical')}
-              >
-                <Rows className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* URL Bar */}
-        <RequestUrlBar
+          }
           kind={draftKind}
           method={draftKind === 'http' && draftBodyType === 'graphql' ? 'POST' : draftMethod}
           methodLocked={draftKind === 'http' && draftBodyType === 'graphql'}
@@ -964,110 +1129,123 @@ export const ApiClientView: React.FC = () => {
           orientation={layout === 'horizontal' ? 'horizontal' : 'vertical'}
           className="flex-1 min-h-0 h-full"
         >
-          {/* Request Editor Panel */}
-          <Panel defaultSize={50} minSize={20} className="flex flex-col min-h-0 bg-background">
-            {/* Tabs */}
-            <RequestTabs
-              activeTab={activeTab}
-              onTabChange={setActiveTab}
-              paramCount={paramCount}
-              headerCount={headerCount}
-              hasBody={hasBody}
-              hasAuth={hasAuth}
-              variableCount={variableCount}
-              settingsWarning={!draftSettings.verifyTls}
-              kind={draftKind}
-              testCount={draftAssertions.length + draftCaptures.length}
-            />
+          {!hideConfig && (
+            <>
+              <Panel
+                defaultSize="50%"
+                minSize={layout === 'horizontal' ? '210px' : '120px'}
+                className="flex flex-col min-h-0 bg-background"
+              >
+                {/* Tabs */}
+                <RequestTabs
+                  activeTab={activeTab}
+                  onTabChange={setActiveTab}
+                  paramCount={paramCount}
+                  headerCount={headerCount}
+                  hasBody={hasBody}
+                  hasAuth={hasAuth}
+                  variableCount={variableCount}
+                  settingsWarning={!draftSettings.verifyTls}
+                  kind={draftKind}
+                  testCount={draftAssertions.length + draftCaptures.length}
+                />
 
-            {/* Tab Content */}
-            <div className="flex-1 min-h-0 overflow-hidden">
-              {activeTab === 'params' && (
-                <KeyValueEditor
-                  items={draftParams}
-                  onChange={setDraftParams}
-                  keyPlaceholder={t('api.params.key')}
-                  valuePlaceholder={t('api.params.value')}
-                />
-              )}
-              {activeTab === 'auth' && (
-                <AuthEditor
-                  authType={draftAuthType}
-                  authConfig={draftAuthConfig}
-                  onAuthTypeChange={setDraftAuthType}
-                  onAuthConfigChange={setDraftAuthConfig}
-                  oauthOwner={selectedRequestId ? { type: 'request', id: selectedRequestId } : null}
-                  // The URL does not matter for a token request, but the IPC schema requires one.
-                  buildOAuthConfig={() => ({
-                    ...buildConfig(draftBody.toString()),
-                    url: draftUrl.trim() || 'http://localhost',
-                  })}
-                />
-              )}
-              {activeTab === 'headers' && (
-                <KeyValueEditor
-                  items={draftHeaders}
-                  onChange={setDraftHeaders}
-                  keyPlaceholder={t('api.headers.key')}
-                  valuePlaceholder={t('api.headers.value')}
-                />
-              )}
-              {activeTab === 'body' && draftKind === 'http' && (
-                <BodyEditor
-                  bodyType={draftBodyType}
-                  body={draftBody}
-                  memory={editorMemory}
-                  rawContentType={draftRawContentType}
-                  onRawContentTypeChange={setDraftRawContentType}
-                  onBodyTypeChange={(type) => {
-                    setDraftBodyType(type);
-                    // GraphQL over HTTP is a POST with a JSON body (also enforced in prepare-request).
-                    if (type === 'graphql') setDraftMethod('POST');
-                  }}
-                  onBodyChange={setDraftBody}
-                  onFetchGraphqlSchema={handleFetchGraphqlSchema}
-                />
-              )}
-              {activeTab === 'variables' && (
-                <div className="flex h-full min-h-0 flex-col">
-                  <p className="flex-shrink-0 px-4 pt-3 text-xs text-muted-foreground">
-                    {t('api.variables.precedenceHint', BUILT_IN_NAMES)}
-                  </p>
-                  <div className="min-h-0 flex-1">
+                {/* Tab Content */}
+                <div ref={checks} className="flex-1 min-h-0 overflow-hidden">
+                  {activeTab === 'params' && (
                     <KeyValueEditor
-                      items={draftVariables}
-                      onChange={setDraftVariables}
-                      keyPlaceholder={t('api.variables.name')}
+                      items={draftParams}
+                      onChange={setDraftParams}
+                      keyPlaceholder={t('api.params.key')}
                       valuePlaceholder={t('api.params.value')}
                     />
-                  </div>
+                  )}
+                  {activeTab === 'auth' && (
+                    <AuthEditor
+                      inheritedFrom={authSource?.name}
+                      authType={draftAuthType}
+                      authConfig={draftAuthConfig}
+                      onAuthTypeChange={setDraftAuthType}
+                      onAuthConfigChange={setDraftAuthConfig}
+                      oauthOwner={
+                        selectedRequestId ? { type: 'request', id: selectedRequestId } : null
+                      }
+                      // The URL does not matter for a token request, but the IPC schema requires one.
+                      buildOAuthConfig={() => ({
+                        ...buildConfig(draftBody.toString()),
+                        url: draftUrl.trim() || 'http://localhost',
+                      })}
+                    />
+                  )}
+                  {activeTab === 'headers' && (
+                    <KeyValueEditor
+                      items={draftHeaders}
+                      onChange={setDraftHeaders}
+                      keyPlaceholder={t('api.headers.key')}
+                      valuePlaceholder={t('api.headers.value')}
+                    />
+                  )}
+                  {activeTab === 'body' && draftKind === 'http' && (
+                    <BodyEditor
+                      bodyType={draftBodyType}
+                      body={draftBody}
+                      memory={editorMemory}
+                      rawContentType={draftRawContentType}
+                      onRawContentTypeChange={setDraftRawContentType}
+                      onBodyTypeChange={(type) => {
+                        setDraftBodyType(type);
+                        // GraphQL over HTTP is a POST with a JSON body (also enforced in prepare-request).
+                        if (type === 'graphql') setDraftMethod('POST');
+                      }}
+                      onBodyChange={setDraftBody}
+                      onFetchGraphqlSchema={handleFetchGraphqlSchema}
+                    />
+                  )}
+                  {activeTab === 'variables' && (
+                    <div className="flex h-full min-h-0 flex-col">
+                      <p className="flex-shrink-0 px-4 pt-3 text-xs text-muted-foreground">
+                        {t('api.variables.precedenceHint', BUILT_IN_NAMES)}
+                      </p>
+                      <div className="min-h-0 flex-1">
+                        <KeyValueEditor
+                          items={draftVariables}
+                          onChange={setDraftVariables}
+                          keyPlaceholder={t('api.variables.name')}
+                          valuePlaceholder={t('api.params.value')}
+                        />
+                      </div>
+                    </div>
+                  )}
+                  {activeTab === 'tests' && draftKind === 'http' && (
+                    <RunnerChecksEditor
+                      assertions={draftAssertions}
+                      captures={draftCaptures}
+                      onAssertionsChange={setDraftAssertions}
+                      onCapturesChange={setDraftCaptures}
+                    />
+                  )}
+                  {activeTab === 'settings' && (
+                    <RequestSettingsEditor settings={draftSettings} onChange={setDraftSettings} />
+                  )}
                 </div>
-              )}
-              {activeTab === 'tests' && draftKind === 'http' && (
-                <RunnerChecksEditor
-                  assertions={draftAssertions}
-                  captures={draftCaptures}
-                  onAssertionsChange={setDraftAssertions}
-                  onCapturesChange={setDraftCaptures}
-                />
-              )}
-              {activeTab === 'settings' && (
-                <RequestSettingsEditor settings={draftSettings} onChange={setDraftSettings} />
-              )}
-            </div>
-          </Panel>
+              </Panel>
 
-          {/* Resize Handle */}
-          <Separator
-            className={
-              layout === 'horizontal'
-                ? 'w-1 bg-border hover:bg-primary transition-colors cursor-col-resize'
-                : 'h-1 bg-border hover:bg-primary transition-colors cursor-row-resize'
-            }
-          />
-
+              {/* Resize Handle */}
+              <Separator
+                className={
+                  layout === 'horizontal'
+                    ? 'w-1 bg-border hover:bg-primary transition-colors cursor-col-resize'
+                    : 'h-1 bg-border hover:bg-primary transition-colors cursor-row-resize'
+                }
+              />
+            </>
+          )}{' '}
           {/* Response Viewer Panel */}
-          <Panel defaultSize={50} minSize={20} className="flex flex-col min-h-0 bg-background">
+          <Panel
+            defaultSize="50%"
+            minSize={layout === 'horizontal' ? '210px' : '120px'}
+            className="flex flex-col min-h-0 bg-background"
+          >
             {draftKind === 'websocket' ? (
               <WebSocketPanel session={wsSession} onSend={handleWsSend} />
             ) : (

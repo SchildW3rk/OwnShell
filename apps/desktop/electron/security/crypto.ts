@@ -464,6 +464,9 @@ export async function clearEncryptedData(
   // Operational notes are encrypted as a whole; without the old key they are unreadable.
   await db.deleteFrom('operational_notes').execute();
 
+  // Saved MongoDB drafts and their name indexes also require the old master key.
+  await db.deleteFrom('app_settings').where('key', 'like', 'mongoQueries.v1.%').execute();
+
   logger.info('Cleared all encrypted data from database');
   return profiles;
 }

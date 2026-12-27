@@ -3,6 +3,7 @@ import { Button, cn, formatBytes } from '@ownshell/ui';
 import { AlertCircle, FileJson, FolderOpen, Plus, RefreshCw, Server, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { CollectionInfo, MongoServerStats } from './types';
+import { MongoPanelHeader } from './MongoPanelHeader';
 
 interface CollectionsPanelProps {
   collections: CollectionInfo[];
@@ -33,24 +34,28 @@ export const CollectionsPanel: React.FC<CollectionsPanelProps> = ({
 
   return (
     <div className="w-64 flex-shrink-0 border-r border-border flex flex-col">
-      {serverStats && (
-        <div className="px-3 py-2 bg-surface/50 border-b border-border flex items-center gap-3 text-xs">
-          <div className="flex items-center gap-1 text-muted-foreground">
-            <FolderOpen className="w-3.5 h-3.5" />
-            <span>{serverStats.collections}</span>
-          </div>
-          <div className="flex items-center gap-1 text-muted-foreground">
-            <FileJson className="w-3.5 h-3.5" />
-            <span>{serverStats.documents.toLocaleString()}</span>
-          </div>
-          <div className="flex items-center gap-1 text-muted-foreground">
-            <Server className="w-3.5 h-3.5" />
-            <span>{formatBytes(serverStats.dataSize)}</span>
-          </div>
-        </div>
-      )}
-
-      <div className="px-3 py-2 border-b border-border flex items-center justify-between">
+      <MongoPanelHeader
+        details={
+          <>
+            <div className="flex items-center gap-1 text-muted-foreground">
+              <FolderOpen className="w-3.5 h-3.5" />
+              <span>{serverStats?.collections ?? collections.length}</span>
+            </div>
+            {serverStats && (
+              <>
+                <span className="flex items-center gap-1">
+                  <FileJson className="size-3.5" />
+                  {serverStats.documents.toLocaleString()}
+                </span>
+                <span className="flex items-center gap-1">
+                  <Server className="size-3.5" />
+                  {formatBytes(serverStats.dataSize)}
+                </span>
+              </>
+            )}
+          </>
+        }
+      >
         <span className="text-sm font-medium text-foreground">
           {t('db.collections', 'Collections')}
         </span>
@@ -78,7 +83,7 @@ export const CollectionsPanel: React.FC<CollectionsPanelProps> = ({
             <RefreshCw className={cn('w-4 h-4', isLoading && 'animate-spin')} />
           </Button>
         </div>
-      </div>
+      </MongoPanelHeader>
 
       <div className="flex-1 overflow-y-auto">
         {error && !isLoading ? (
@@ -103,7 +108,7 @@ export const CollectionsPanel: React.FC<CollectionsPanelProps> = ({
                   selectedCollection === collection.name && 'bg-secondary/70'
                 )}
               >
-                <div className="flex items-center gap-2">
+                <div className="flex h-5 items-center gap-2">
                   <FolderOpen
                     className={cn(
                       'w-4 h-4',

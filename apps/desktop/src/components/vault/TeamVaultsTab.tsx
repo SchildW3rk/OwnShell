@@ -215,16 +215,28 @@ export const TeamVaultsTab: React.FC = () => {
     <div className="h-full overflow-y-auto p-4">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <p className="max-w-2xl text-sm text-muted-foreground">{t('teamVaults.description')}</p>
-        <div className="flex gap-2">
+        {teams.length > 0 && <div className="flex gap-2">
           <Button variant="secondary" onClick={() => setForm('join')}>{t('teamVaults.join')}</Button>
           <Button onClick={() => setForm('create')}>{t('teamVaults.create')}</Button>
-        </div>
+        </div>}
       </div>
 
       {teams.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 py-16 text-sm text-muted-foreground">
-          <Users className="h-6 w-6" />
-          {t('teamVaults.empty')}
+        <div className="max-w-3xl divide-y divide-border border-y border-border text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-4 py-4">
+            <div className="min-w-52 flex-1">
+              <h3 className="font-medium">{t('teamVaults.firstMac')}</h3>
+              <p className="mt-1 text-xs text-muted-foreground">{t('teamVaults.createHint')}</p>
+            </div>
+            <Button size="sm" onClick={() => setForm('create')}>{t('teamVaults.setupFolder')}</Button>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-4 py-4">
+            <div className="min-w-52 flex-1">
+              <h3 className="font-medium">{t('teamVaults.nextMac')}</h3>
+              <p className="mt-1 text-xs text-muted-foreground">{t('teamVaults.joinHint')}</p>
+            </div>
+            <Button size="sm" variant="secondary" onClick={() => setForm('join')}>{t('teamVaults.connectFolder')}</Button>
+          </div>
         </div>
       ) : (
         <ul className="space-y-3">

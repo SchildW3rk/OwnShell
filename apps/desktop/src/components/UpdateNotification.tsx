@@ -1,62 +1,23 @@
-/**
- * Update Notification Component
- *
- * Shows a banner when an update is available/downloaded
- * Allows user to see what's new and install the update
- */
-
-import React, { useEffect, useState } from 'react';
-import { X, Download, RefreshCw, Sparkles, CheckCircle, AlertCircle } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { X } from 'lucide-react';
 import { Button } from '@ownshell/ui';
 import { useTranslation } from 'react-i18next';
 import { WhatsNewModal } from './changelog/WhatsNewModal';
 import { useUpdaterState } from '../hooks/useUpdaterState';
-import type { UpdateStatus } from '../../electron/preload/updates';
-
 
 interface UpdateNotificationProps {
   suppress?: boolean;
 }
 
-/** Status icon with colored background circle */
-function StatusIcon({ status }: { status: UpdateStatus }): React.ReactElement {
-  if (status === 'ready') {
-    return (
-      <div className="w-8 h-8 rounded-full bg-success/20 flex items-center justify-center">
-        <CheckCircle className="w-4 h-4 text-success" />
-      </div>
-    );
-  }
-
-  if (status === 'downloading') {
-    return (
-      <div className="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center">
-        <Download className="w-4 h-4 text-primary animate-bounce" />
-      </div>
-    );
-  }
-
-  return (
-    <div className="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center">
-      <Sparkles className="w-4 h-4 text-primary" />
-    </div>
-  );
-}
-
-export const UpdateNotification: React.FC<UpdateNotificationProps> = ({ suppress = false }) => {
-  const { t } = useTranslation();
+export function UpdateNotification({ suppress = false }: UpdateNotificationProps) {
+  const { t, i18n } = useTranslation();
   const { status, setStatus, updateInfo, progress, error, setError } = useUpdaterState();
   const [dismissed, setDismissed] = useState(false);
   const [showWhatsNew, setShowWhatsNew] = useState(false);
 
-  // Re-show the banner whenever there is something new to report.
   useEffect(() => {
     setDismissed(false);
   }, [status, updateInfo?.version, error]);
-
-  const handleInstall = () => {
-    window.electronAPI.updater.installUpdate();
-  };
 
   const handleDownload = async () => {
     setStatus('downloading');
@@ -65,152 +26,100 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({ suppress
       await window.electronAPI.updater.downloadUpdate();
     } catch (err) {
       setStatus('error');
-      setError(err instanceof Error ? err.message : 'Download failed');
+      setError(err instanceof Error ? err.message : t('common.unknownError'));
     }
   };
 
-  const handleDismiss = () => {
-    setDismissed(true);
-  };
-
-  const handleShowWhatsNew = () => {
-    setShowWhatsNew(true);
-  };
-
-  // Don't show anything if dismissed or no update
-  if (suppress || dismissed || status === 'idle' || status === 'checking') {
-    return (
-      <>
-        {/* WhatsNewModal */}
-        {showWhatsNew && updateInfo && (
-          <WhatsNewModal
-            isOpen={showWhatsNew}
-            onClose={() => setShowWhatsNew(false)}
-            version={updateInfo.version}
-          />
-        )}
-      </>
-    );
-  }
-
-  // Error state - show error banner
-  if (status === 'error') {
-    return (
-      <div className="fixed bottom-4 right-4 z-50 animate-in slide-in-from-bottom-4 duration-300">
-        <div className="bg-background border border-destructive rounded-lg shadow-lg p-4 max-w-sm">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <AlertCircle className="w-5 h-5 text-destructive flex-shrink-0" />
-              <div>
-                <h4 className="text-sm font-semibold text-foreground">
-                  {t('update.error', 'Update-Fehler')}
-                </h4>
-                <p className="text-xs text-muted-foreground mt-1">
-                  {error || 'Unbekannter Fehler'}
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={handleDismiss}
-              className="text-muted-foreground hover:text-foreground transition-colors"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const visible = !suppress && !dismissed && status !== 'idle' && status !== 'checking';
+  const downloading = status === 'downloading';
+  const percent = progress ? Math.max(0, Math.min(100, Math.round(progress.percent))) : 0;
+  const formatSize = (bytes: number) =>
+    (bytes / 1024 / 1024).toLocaleString(i18n.language, { maximumFractionDigits: 1 });
 
   return (
     <>
-      {/* Update Banner */}
-      <div className="fixed bottom-4 right-4 z-50 animate-in slide-in-from-bottom-4 duration-300">
-        <div className="bg-background border border-border rounded-lg shadow-lg p-4 max-w-sm">
-          {/* Header */}
-          <div className="flex items-start justify-between gap-3 mb-3">
-            <div className="flex items-center gap-2">
-              <StatusIcon status={status} />
-              <div>
-                <h4 className="text-sm font-semibold text-foreground">
-                  {status === 'ready' && t('update.ready', 'Update bereit!')}
-                  {status === 'downloading' && t('update.downloading', 'Wird heruntergeladen...')}
-                  {status === 'available' && t('update.available', 'Update verfügbar')}
-                </h4>
-                {updateInfo && (
-                  <p className="text-xs text-muted-foreground">Version {updateInfo.version}</p>
-                )}
-              </div>
+      {visible && (
+        <section
+          aria-labelledby="update-heading"
+          className="fixed bottom-4 right-4 z-50 w-[21rem] max-w-[calc(100%-2rem)] rounded-lg border border-border bg-popover p-4 text-popover-foreground shadow-lg"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <h4 id="update-heading" aria-live="polite" className="text-sm font-bold">
+                {t(`update.${status}`)}
+              </h4>
+              {status === 'error' ? (
+                <p role="alert" className="mt-1 max-h-40 overflow-auto text-xs break-words">
+                  {error || t('common.unknownError')}
+                </p>
+              ) : (
+                <p className="mt-0.5 h-4 truncate text-xs text-muted-foreground tabular-nums">
+                  {updateInfo && t('changelog.version', { version: updateInfo.version })}
+                </p>
+              )}
             </div>
             <button
               type="button"
-              onClick={handleDismiss}
-              className="text-muted-foreground hover:text-foreground transition-colors"
+              onClick={() => setDismissed(true)}
+              aria-label={t('common.close')}
+              className="-mr-1 -mt-1 flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground"
             >
-              <X className="w-4 h-4" />
+              <X aria-hidden className="size-4" />
             </button>
           </div>
 
-          {/* Download Progress */}
-          {status === 'downloading' && progress && (
-            <div className="mb-3">
-              <div className="flex justify-between text-xs text-muted-foreground mb-1">
-                <span>{Math.round(progress.percent)}%</span>
-                <span>
-                  {(progress.transferred / 1024 / 1024).toFixed(1)} /{' '}
-                  {(progress.total / 1024 / 1024).toFixed(1)} MB
-                </span>
+          {status !== 'error' && (
+            <>
+              <div className="my-3 h-0.5 overflow-hidden bg-border">
+                {downloading && (
+                  <div
+                    role="progressbar"
+                    aria-labelledby="update-heading"
+                    aria-valuenow={progress ? percent : undefined}
+                    className="h-full bg-primary motion-safe:transition-[width]"
+                    style={{ width: `${percent}%` }}
+                  />
+                )}
               </div>
-              <div className="h-1.5 bg-secondary rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-primary transition-all duration-300"
-                  style={{ width: `${progress.percent}%` }}
-                />
+              <div className="flex h-8 items-center justify-between gap-2 text-xs">
+                {updateInfo && (
+                  <button
+                    type="button"
+                    className="h-full font-semibold whitespace-nowrap hover:underline underline-offset-4"
+                    onClick={() => setShowWhatsNew(true)}
+                  >
+                    {t('update.whatsNew')}
+                  </button>
+                )}
+                {downloading ? (
+                  <div className="ml-auto flex items-center gap-2 whitespace-nowrap tabular-nums">
+                    {progress && progress.total > 0 && (
+                      <span className="text-muted-foreground">
+                        {formatSize(progress.transferred)} / {formatSize(progress.total)} MB
+                      </span>
+                    )}
+                    <strong>{progress ? `${percent}%` : '…'}</strong>
+                  </div>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    className="ml-auto w-36 whitespace-nowrap text-xs"
+                    onClick={
+                      status === 'ready'
+                        ? () => window.electronAPI.updater.installUpdate()
+                        : handleDownload
+                    }
+                  >
+                    {t(status === 'ready' ? 'update.installNow' : 'update.download')}
+                  </Button>
+                )}
               </div>
-            </div>
+            </>
           )}
+        </section>
+      )}
 
-          {/* Actions */}
-          <div className="flex gap-2">
-            {updateInfo && (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={handleShowWhatsNew}
-                className="flex-1 text-xs"
-              >
-                <Sparkles className="w-3 h-3 mr-1" />
-                {t('update.whatsNew', 'Was ist neu?')}
-              </Button>
-            )}
-            {status === 'ready' && (
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={handleInstall}
-                className="flex-1 text-xs"
-              >
-                <RefreshCw className="w-3 h-3 mr-1" />
-                {t('update.installNow', 'Jetzt installieren')}
-              </Button>
-            )}
-            {status === 'available' && (
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={handleDownload}
-                className="flex-1 text-xs"
-              >
-                <Download className="w-3 h-3 mr-1" />
-                {t('update.download', 'Herunterladen')}
-              </Button>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* What's New Modal */}
       {showWhatsNew && updateInfo && (
         <WhatsNewModal
           version={updateInfo.version}
@@ -220,6 +129,6 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({ suppress
       )}
     </>
   );
-};
+}
 
 export default UpdateNotification;

@@ -26,12 +26,19 @@ export const ContainerDetailHeader: React.FC<ContainerDetailHeaderProps> = ({
   const { t } = useTranslation();
 
   return (
-    <div className="flex items-center justify-between px-4 py-3 bg-surface border-b border-border">
-      <div className="flex items-center gap-3">
+    <div className="flex items-center justify-between shrink-0 gap-2 px-3 py-2 bg-surface border-b border-border">
+      <div className="flex min-w-0 items-center gap-2">
         <StatusDot variant={isRunning ? 'success' : 'error'} size="lg" title={container.state} />
-        <div>
-          <h2 className="text-sm font-semibold text-foreground">{formatName(container.names)}</h2>
-          <p className="text-xs text-muted-foreground font-mono">{container.image}</p>
+        <div className="min-w-0">
+          <h2
+            title={formatName(container.names)}
+            className="truncate text-sm font-semibold text-foreground"
+          >
+            {formatName(container.names)}
+          </h2>
+          <p title={container.image} className="truncate text-xs text-muted-foreground font-mono">
+            {container.image}
+          </p>
         </div>
         <span
           className={`px-2 py-0.5 text-xs rounded ${
@@ -42,7 +49,7 @@ export const ContainerDetailHeader: React.FC<ContainerDetailHeaderProps> = ({
         </span>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex shrink-0 items-center gap-1 [&>button]:size-7 [&>button]:p-0">
         {!isRunning && onStart && (
           <Button variant="ghost" size="sm" onClick={onStart} title={t('docker.start')}>
             <Play className="w-4 h-4 text-success" />
@@ -58,7 +65,13 @@ export const ContainerDetailHeader: React.FC<ContainerDetailHeaderProps> = ({
             <RotateCcw className="w-4 h-4 text-warning" />
           </Button>
         )}
-        <Button variant="ghost" size="sm" onClick={onClose}>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={onClose}
+          aria-label={t('common.close')}
+          title={t('common.close')}
+        >
           <X className="w-4 h-4" />
         </Button>
       </div>

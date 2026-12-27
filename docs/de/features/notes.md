@@ -18,7 +18,7 @@ Notizen werden mit deinem Master-Passwort verschlüsselt (AES-256-GCM), zusammen
 
 ## Gelöschte Hosts und Projekte
 
-Wenn du einen Host oder ein Projekt löschst, bleibt seine Notiz erhalten. Sie landet unter **Tresor → Verwaiste Notizen**. Dort kannst du sie
+Wenn du einen Host oder ein Projekt löschst, bleibt seine Notiz erhalten. Sie landet unter **Sicherheit → Verwaiste Notizen**. Dort kannst du sie
 
 - lesen,
 - einem anderen Host oder Projekt (derselben Art) ohne Notiz zuordnen,

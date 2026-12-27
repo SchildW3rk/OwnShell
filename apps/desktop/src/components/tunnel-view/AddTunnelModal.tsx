@@ -22,9 +22,13 @@ export const AddTunnelModal: React.FC<AddTunnelModalProps> = ({
   const { t } = useTranslation();
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-      <div className="bg-surface border border-border rounded-lg p-6 w-[420px]">
-        <h3 className="text-lg font-semibold text-foreground mb-4 flex items-center gap-2">
+    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50">
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="shell-dialog bg-surface border border-border rounded-lg p-5 w-[420px] max-w-[90vw]"
+      >
+        <h3 className="text-base font-semibold text-foreground mb-4 flex items-center gap-2">
           <Cable className="w-5 h-5 text-primary" />
           {t('tunnels.addPortForward')}
         </h3>

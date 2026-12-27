@@ -1,3 +1,4 @@
+import { ProjectFilePath } from './ProjectFilePath';
 import React from 'react';
 import type { GitChangedFile, GitDiffFileStat, GitRepositoryStatus } from '@ownshell/core';
 import { AlertCircle, CheckCircle2, FileCode2, GitCommitHorizontal, Loader2 } from 'lucide-react';
@@ -175,13 +176,7 @@ export const RepositoryChanges: React.FC<RepositoryChangesProps> = ({
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-2">
               <div className="min-w-0">
                 <h3 className="text-sm font-medium text-foreground">{t('projects.fileDiff')}</h3>
-                <p
-                  className="mt-0.5 truncate font-mono text-xs text-muted-foreground"
-                  translate="no"
-                  title={selectedFile.path}
-                >
-                  {selectedFile.path}
-                </p>
+                <ProjectFilePath path={selectedFile.path} originalPath={selectedFile.originalPath} />
               </div>
               <div className="flex items-center gap-1 rounded-md bg-secondary/50 p-1">
                 {selectedFile.unstaged && (
@@ -295,9 +290,7 @@ const ChangedFileButton = React.memo<ChangedFileButtonProps>(function ChangedFil
       >
         <span className="w-5 shrink-0 font-semibold text-warning">{file.status}</span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-foreground" translate="no">
-            {file.originalPath ? `${file.originalPath} → ${file.path}` : file.path}
-          </span>
+          <ProjectFilePath path={file.path} originalPath={file.originalPath} />
           <span className="mt-1 flex items-center gap-1 font-sans">
             {file.unstaged && (
               <span className="rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-warning">

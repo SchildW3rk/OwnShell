@@ -151,6 +151,15 @@ export function DBExplorerDialogs(props: DBExplorerDialogsProps) {
     importDatabase,
   } = props;
 
+  const databaseTarget = [selectedConnection?.name, selectedConnection?.database]
+    .filter(Boolean)
+    .join(' · ');
+  const schemaTarget = [
+    databaseTarget,
+    selectedConnection?.type === 'postgres' && (selectedSchema || 'public'),
+  ]
+    .filter(Boolean)
+    .join(' · ');
   return (
     <>
       {showConnectionModal && (
@@ -165,6 +174,7 @@ export function DBExplorerDialogs(props: DBExplorerDialogsProps) {
 
       {showCreateDBDialog && createDBForConfig && (
         <CreateDatabaseDialog
+          targetLabel={connections?.find((c) => c.id === createDBForConfig)?.name}
           isOpen={showCreateDBDialog}
           onClose={() => {
             setShowCreateDBDialog(false);
@@ -185,6 +195,7 @@ export function DBExplorerDialogs(props: DBExplorerDialogsProps) {
           selectedConnection.type === 'mongodb' ||
           selectedConnection.type === 'redis') && (
           <CreateDatabaseUserDialog
+            targetLabel={schemaTarget}
             isOpen={showCreateUserDialog}
             onClose={() => setShowCreateUserDialog(false)}
             onConfirm={handleCreateUser}
@@ -199,6 +210,7 @@ export function DBExplorerDialogs(props: DBExplorerDialogsProps) {
 
       {showCreateSchemaDialog && (
         <CreateSchemaDialog
+          targetLabel={databaseTarget}
           isOpen={showCreateSchemaDialog}
           onClose={() => setShowCreateSchemaDialog(false)}
           onConfirm={handleCreateSchema}
@@ -208,6 +220,7 @@ export function DBExplorerDialogs(props: DBExplorerDialogsProps) {
 
       {showDeleteSchemaDialog && selectedSchemaToManage && (
         <DeleteConfirmDialog
+          targetLabel={databaseTarget}
           isOpen={showDeleteSchemaDialog}
           onClose={() => {
             setShowDeleteSchemaDialog(false);
@@ -226,6 +239,7 @@ export function DBExplorerDialogs(props: DBExplorerDialogsProps) {
 
       {showDeleteTableDialog && selectedTableToDelete && (
         <DeleteConfirmDialog
+          targetLabel={schemaTarget}
           isOpen={showDeleteTableDialog}
           onClose={() => {
             setShowDeleteTableDialog(false);
@@ -240,6 +254,7 @@ export function DBExplorerDialogs(props: DBExplorerDialogsProps) {
 
       {showCreateTableDialog && selectedConnection && (
         <CreateTableDialog
+          targetLabel={schemaTarget}
           isOpen={showCreateTableDialog}
           onClose={() => setShowCreateTableDialog(false)}
           onConfirm={handleCreateTable}
@@ -254,6 +269,7 @@ export function DBExplorerDialogs(props: DBExplorerDialogsProps) {
 
       {showDeleteDBDialog && selectedConnection?.database && (
         <DeleteConfirmDialog
+          targetLabel={selectedConnection.name}
           isOpen={showDeleteDBDialog}
           onClose={() => setShowDeleteDBDialog(false)}
           onConfirm={handleDropDatabase}
@@ -283,7 +299,7 @@ export function DBExplorerDialogs(props: DBExplorerDialogsProps) {
             setShowExportModal(false);
           }}
           isExporting={isOperationInProgress}
-          databaseName={selectedConnection?.database || selectedConnection?.name}
+          databaseName={databaseTarget}
           databaseType={selectedConnection?.type}
         />
       )}
@@ -307,7 +323,7 @@ export function DBExplorerDialogs(props: DBExplorerDialogsProps) {
           }}
           isImporting={isImporting}
           progress={transferProgress}
-          databaseName={selectedConnection?.database || selectedConnection?.name}
+          databaseName={databaseTarget}
           databaseType={selectedConnection?.type}
         />
       )}

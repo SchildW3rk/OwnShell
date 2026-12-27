@@ -1,3 +1,4 @@
+import { useConfirmation } from '../../hooks/useConfirmation';
 /**
  * SQLite File Picker Component
  *
@@ -63,6 +64,7 @@ export const SQLiteFilePicker: React.FC<SQLiteFilePickerProps> = ({
   onChange,
   error,
 }) => {
+  const { ask, confirmation } = useConfirmation();
   const { t } = useTranslation();
   const hosts = useHostStore((state) => state.hosts);
 
@@ -73,7 +75,8 @@ export const SQLiteFilePicker: React.FC<SQLiteFilePickerProps> = ({
   const sshSessionId = useTerminalStore((state) => {
     if (!selectedHostId) return undefined;
     const active = state.sessions.find(
-      (session) => session.kind === 'ssh' && session.host?.id === selectedHostId && session.sessionId
+      (session) =>
+        session.kind === 'ssh' && session.host?.id === selectedHostId && session.sessionId
     );
     if (active?.sessionId) return active.sessionId;
     const background = state.backgroundSessions.get(selectedHostId)?.sshSessionId;
@@ -146,7 +149,7 @@ export const SQLiteFilePicker: React.FC<SQLiteFilePickerProps> = ({
   /**
    * Handle clicking on a file/directory in the browser
    */
-  const handleFileClick = (file: RemoteFileEntry) => {
+  const handleFileClick = async (file: RemoteFileEntry) => {
     const fullPath = currentPath === '/' ? `/${file.name}` : `${currentPath}/${file.name}`;
 
     if (file.type === 'd') {
@@ -159,7 +162,10 @@ export const SQLiteFilePicker: React.FC<SQLiteFilePickerProps> = ({
 
       if (!ext || !sqliteExtensions.includes(ext)) {
         // Allow selecting anyway but warn
-        const confirm = window.confirm(t('database.sqliteExtensionConfirm', { name: file.name }));
+        const confirm = await ask(
+          t('database.sqliteExtensionConfirm', { name: file.name }),
+          t('common.chooseFile')
+        );
         if (!confirm) return;
       }
 
@@ -196,6 +202,7 @@ export const SQLiteFilePicker: React.FC<SQLiteFilePickerProps> = ({
 
   return (
     <div className="space-y-3">
+      {confirmation}
       {/* Mode Toggle */}
       <div>
         <span className="block text-sm font-medium text-foreground mb-2">
@@ -240,7 +247,9 @@ export const SQLiteFilePicker: React.FC<SQLiteFilePickerProps> = ({
             )}
           >
             <Database className="w-4 h-4 text-muted-foreground" />
-            <span className={cn('flex-1 text-sm', value ? 'text-foreground' : 'text-muted-foreground')}>
+            <span
+              className={cn('flex-1 text-sm', value ? 'text-foreground' : 'text-muted-foreground')}
+            >
               {value || t('database.noFileSelected', 'No file selected')}
             </span>
             <Button type="button" variant="ghost" size="sm" onClick={handleLocalSelect}>
@@ -384,13 +393,15 @@ export const SQLiteFilePicker: React.FC<SQLiteFilePickerProps> = ({
                         ) : (
                           <File className="w-4 h-4 text-muted-foreground" />
                         )}
-                        <span className="flex-1 text-sm text-foreground truncate">
-                          {file.name}
-                        </span>
+                        <span className="flex-1 text-sm text-foreground truncate">{file.name}</span>
                         {file.type !== 'd' && (
-                          <span className="text-xs text-muted-foreground">{formatBytes(file.size)}</span>
+                          <span className="text-xs text-muted-foreground">
+                            {formatBytes(file.size)}
+                          </span>
                         )}
-                        {file.type === 'd' && <ChevronRight className="w-4 h-4 text-muted-foreground" />}
+                        {file.type === 'd' && (
+                          <ChevronRight className="w-4 h-4 text-muted-foreground" />
+                        )}
                       </button>
                     ))}
                   </div>
@@ -399,9 +410,7 @@ export const SQLiteFilePicker: React.FC<SQLiteFilePickerProps> = ({
             </div>
           )}
 
-          <p className="text-xs text-muted-foreground">
-            {t('database.remoteFileReadOnlyHint')}
-          </p>
+          <p className="text-xs text-muted-foreground">{t('database.remoteFileReadOnlyHint')}</p>
         </div>
       )}
 

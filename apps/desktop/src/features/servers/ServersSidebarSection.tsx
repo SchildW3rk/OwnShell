@@ -1,7 +1,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { FileInput, SquareTerminal } from 'lucide-react';
-import { Button } from '@ownshell/ui';
+import { ChevronDown, FileInput, SquareTerminal } from 'lucide-react';
+import { DropdownMenu } from '@ownshell/ui';
 
 import { HostItem } from '../../components/HostItem';
 import { useNoteStore } from '../operational-notes/useNoteStore';
@@ -55,30 +55,29 @@ export const ServersSidebarSection: React.FC<ServersSidebarSectionProps> = ({
       addTitle={t('sidebar.addHost', 'New host')}
       onAddItem={() => onAddHost('ssh')}
       extraHeaderActions={
-        <>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => useBroadcastStore.getState().open()}
-            className="no-drag h-6 w-6 p-0 text-shell-panel-muted hover:text-shell-panel-foreground"
-            title={t('broadcast.open')}
-            aria-label={t('broadcast.open')}
-          >
-            <SquareTerminal className="w-3.5 h-3.5" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => useSshImportStore.getState().open()}
-            className="no-drag h-6 w-6 p-0 text-shell-panel-muted hover:text-shell-panel-foreground"
-            title={t('sshImport.open')}
-            aria-label={t('sshImport.open')}
-          >
-            <FileInput className="w-3.5 h-3.5" />
-          </Button>
-        </>
+        <DropdownMenu
+          triggerClassName="no-drag flex h-6 items-center gap-1 rounded px-1 text-xs text-shell-panel-muted hover:bg-shell-panel-hover hover:text-shell-panel-foreground"
+          trigger={
+            <>
+              {t('sidebar.tools')}
+              <ChevronDown className="size-3" aria-hidden />
+            </>
+          }
+          items={[
+            {
+              id: 'import',
+              label: t('sshImport.open'),
+              icon: <FileInput className="size-4" />,
+              onClick: () => useSshImportStore.getState().open(),
+            },
+            {
+              id: 'broadcast',
+              label: t('broadcast.open'),
+              icon: <SquareTerminal className="size-4" />,
+              onClick: () => useBroadcastStore.getState().open(),
+            },
+          ]}
+        />
       }
       onUpdateItemOrganization={onUpdateHostOrganization}
       getItemMeta={(host) => ({

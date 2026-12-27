@@ -8,6 +8,7 @@ import type {
 } from '../../hooks/db-explorer/useDBDDLMutations';
 
 interface CreateDatabaseUserDialogProps {
+  targetLabel?: string;
   isOpen: boolean;
   onClose: () => void;
   onConfirm: (username: string, options: CreateDatabaseUserOptions) => void;
@@ -18,6 +19,7 @@ interface CreateDatabaseUserDialogProps {
 }
 
 export const CreateDatabaseUserDialog: React.FC<CreateDatabaseUserDialogProps> = ({
+  targetLabel,
   isOpen,
   onClose,
   onConfirm,
@@ -35,7 +37,7 @@ export const CreateDatabaseUserDialog: React.FC<CreateDatabaseUserDialogProps> =
   const maxUsernameLength = dbType === 'mysql' ? 32 : dbType === 'postgres' ? 63 : 128;
   const trimmedUsername = username.trim();
   const trimmedHost = host.trim();
-  const targetLabel =
+  const databaseLabel =
     dbType === 'redis' ? t('db.redisAclTarget', 'Redis ACL') : databaseName || '-';
   const schemaLabel = dbType === 'postgres' ? ` / ${schemaName || 'public'}` : '';
   const isUsernameValid =
@@ -88,6 +90,9 @@ export const CreateDatabaseUserDialog: React.FC<CreateDatabaseUserDialogProps> =
   return (
     <Modal isOpen={isOpen} onClose={resetAndClose} title={t('db.createUser', 'Create User')}>
       <form onSubmit={handleSubmit} className="space-y-4">
+        {targetLabel && (
+          <p className="break-all font-mono text-xs text-muted-foreground">{targetLabel}</p>
+        )}
         <div>
           <label htmlFor="db-user-name" className="mb-1 block text-sm font-medium text-foreground">
             {t('db.databaseUserName', 'User Name')} *
@@ -169,7 +174,7 @@ export const CreateDatabaseUserDialog: React.FC<CreateDatabaseUserDialogProps> =
           </select>
           <p className="mt-1 text-xs text-muted-foreground">
             {t('db.createUserContext', 'Target: {{database}}{{schema}}', {
-              database: targetLabel,
+              database: databaseLabel,
               schema: schemaLabel,
             })}
           </p>

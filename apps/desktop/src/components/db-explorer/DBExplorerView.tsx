@@ -87,9 +87,7 @@ export const DBExplorerView: React.FC<DBExplorerViewProps> = ({
   const [selectedSchema, setSelectedSchema] = useState<string | undefined>(
     persistedViewState?.selectedSchema
   );
-  const [mainTab, setMainTab] = useState<MainTab>(
-    persistedViewState?.mainTab ?? 'data'
-  );
+  const [mainTab, setMainTab] = useState<MainTab>(persistedViewState?.mainTab ?? 'data');
   const [page, setPage] = useState(persistedViewState?.page ?? 0);
   const [showConnectionModal, setShowConnectionModal] = useState(false);
   const [showCreateDBDialog, setShowCreateDBDialog] = useState(false);
@@ -210,11 +208,7 @@ export const DBExplorerView: React.FC<DBExplorerViewProps> = ({
     data: tableSchema,
     isLoading: loadingSchema,
     isFetching: fetchingSchema,
-  } = useDBTableSchema(
-    activeConnectionId,
-    selectedTable,
-    selectedSchema
-  );
+  } = useDBTableSchema(activeConnectionId, selectedTable, selectedSchema);
   const {
     data: tableData,
     isLoading: loadingData,
@@ -441,7 +435,9 @@ export const DBExplorerView: React.FC<DBExplorerViewProps> = ({
     }
 
     if (selectedConnection.read_only === 1) {
-      toast.error(t('db.openShellReadOnlyUnsupported', 'Shell is disabled for read-only connections'));
+      toast.error(
+        t('db.openShellReadOnlyUnsupported', 'Shell is disabled for read-only connections')
+      );
       return;
     }
 
@@ -543,82 +539,98 @@ export const DBExplorerView: React.FC<DBExplorerViewProps> = ({
         onImportDatabase={() => setShowImportModal(true)}
         onDropDatabase={() => setShowDeleteDBDialog(true)}
         onOpenShell={handleOpenShell}
-        canCreateDatabase={!!(
-          selectedConnection &&
-          (selectedConnection.type === 'postgres' || selectedConnection.type === 'mysql') &&
-          selectedConfigId &&
-          !isReadOnlyConnection &&
-          !isConnecting &&
-          !isDisconnecting
-        )}
-        canCreateUser={!!(
-          isConnected &&
-          activeConnectionId &&
-          selectedConnection &&
-          ['postgres', 'mysql', 'mongodb', 'redis'].includes(selectedConnection.type) &&
-          !isReadOnlyConnection &&
-          !isConnecting &&
-          !isDisconnecting &&
-          !isOperationInProgress
-        )}
-        canCreateSchema={!!(
-          isConnected &&
-          isPostgres &&
-          !isReadOnlyConnection &&
-          !isConnecting &&
-          !isDisconnecting
-        )}
-        canDropSchema={!!(
-          isConnected &&
-          isPostgres &&
-          selectedSchema &&
-          !isReadOnlyConnection &&
-          !['public', 'information_schema', 'pg_catalog'].includes(selectedSchema.toLowerCase()) &&
-          !isConnecting &&
-          !isDisconnecting &&
-          !dropSchemaMutation.isPending
-        )}
-        canCreateTable={!!(
-          isConnected &&
-          ['postgres', 'mysql', 'sqlite'].includes(selectedConnection?.type ?? '') &&
-          !isReadOnlyConnection &&
-          !isConnecting &&
-          !isDisconnecting
-        )}
-        canDropTable={!!(
-          isConnected &&
-          selectedTable &&
-          !isReadOnlyConnection &&
-          !isConnecting &&
-          !isDisconnecting
-        )}
-        canExportDatabase={!!(
-          isConnected &&
-          activeConnectionId &&
-          selectedConfigId &&
-          !isOperationInProgress
-        )}
-        canImportDatabase={!!(
-          isConnected &&
-          activeConnectionId &&
-          selectedConfigId &&
-          !isReadOnlyConnection &&
-          !isRedisConnection && // an RDB snapshot can only be restored on the server
-          !isOperationInProgress
-        )}
-        canDropDatabase={!!(
-          isConnected &&
-          selectedConnection?.database &&
-          !isReadOnlyConnection &&
-          !isConnecting &&
-          !isDisconnecting &&
-          !isOperationInProgress
-        )}
+        canCreateDatabase={
+          !!(
+            selectedConnection &&
+            (selectedConnection.type === 'postgres' || selectedConnection.type === 'mysql') &&
+            selectedConfigId &&
+            !isReadOnlyConnection &&
+            !isConnecting &&
+            !isDisconnecting
+          )
+        }
+        canCreateUser={
+          !!(
+            isConnected &&
+            activeConnectionId &&
+            selectedConnection &&
+            ['postgres', 'mysql', 'mongodb', 'redis'].includes(selectedConnection.type) &&
+            !isReadOnlyConnection &&
+            !isConnecting &&
+            !isDisconnecting &&
+            !isOperationInProgress
+          )
+        }
+        canCreateSchema={
+          !!(
+            isConnected &&
+            isPostgres &&
+            !isReadOnlyConnection &&
+            !isConnecting &&
+            !isDisconnecting
+          )
+        }
+        canDropSchema={
+          !!(
+            isConnected &&
+            isPostgres &&
+            selectedSchema &&
+            !isReadOnlyConnection &&
+            !['public', 'information_schema', 'pg_catalog'].includes(
+              selectedSchema.toLowerCase()
+            ) &&
+            !isConnecting &&
+            !isDisconnecting &&
+            !dropSchemaMutation.isPending
+          )
+        }
+        canCreateTable={
+          !!(
+            isConnected &&
+            ['postgres', 'mysql', 'sqlite'].includes(selectedConnection?.type ?? '') &&
+            !isReadOnlyConnection &&
+            !isConnecting &&
+            !isDisconnecting
+          )
+        }
+        canDropTable={
+          !!(
+            isConnected &&
+            selectedTable &&
+            !isReadOnlyConnection &&
+            !isConnecting &&
+            !isDisconnecting
+          )
+        }
+        canExportDatabase={
+          !!(isConnected && activeConnectionId && selectedConfigId && !isOperationInProgress)
+        }
+        canImportDatabase={
+          !!(
+            isConnected &&
+            activeConnectionId &&
+            selectedConfigId &&
+            !isReadOnlyConnection &&
+            !isRedisConnection && // an RDB snapshot can only be restored on the server
+            !isOperationInProgress
+          )
+        }
+        canDropDatabase={
+          !!(
+            isConnected &&
+            selectedConnection?.database &&
+            !isReadOnlyConnection &&
+            !isConnecting &&
+            !isDisconnecting &&
+            !isOperationInProgress
+          )
+        }
         canOpenShell={canOpenShell}
         isReadOnly={isReadOnlyConnection}
       />
 
       <DBExplorerContent
+        database={selectedConnection?.database}
         isConnected={isConnected}
         isRedisConnection={isRedisConnection}
         isMongoDBConnection={isMongoDBConnection}

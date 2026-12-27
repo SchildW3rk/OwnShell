@@ -30,7 +30,6 @@ export function useMainNavItems({
         databases: databaseCount,
         fileTransfers: sftpHostCount,
         storage: s3ConnectionCount,
-        securityItems: 1,
       } satisfies FeatureCounts;
 
       const countFor = (countKey?: FeatureCountKey) =>

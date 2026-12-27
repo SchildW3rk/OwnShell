@@ -1,40 +1,32 @@
-/**
- * Settings View (v1.18.0)
- *
- * Inline settings view with tabbed navigation.
- */
-
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { PageHeader, Tabs } from '@ownshell/ui';
 import { useHostStore } from '../stores/useHostStore';
 import { useSnippetStore } from '../stores/useSnippetStore';
 import { useQueryClient } from '@tanstack/react-query';
-import { getCurrentLanguage } from '../i18n/config';
 import { useUpdaterState } from '../hooks/useUpdaterState';
-import { Database, FileText, Info, Settings as SettingsIcon, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 import { AboutTab } from './settings-view/AboutTab';
 import { DataTab } from './settings-view/DataTab';
 import { GeneralTab } from './settings-view/GeneralTab';
-import { LicensesTab } from './settings-view/LicensesTab';
+import { UpdatesTab } from './settings-view/UpdatesTab';
+import { AppearanceSettings } from './settings-view/AppearanceSettings';
 import { WhatsNewModal } from '../components/changelog/WhatsNewModal';
-import type { BackupMode, LanguageCode, SettingsTab } from './settings-view/types';
+import type { BackupMode, SettingsTab } from './settings-view/types';
 
 interface SettingsViewProps {
-  onClose?: () => void;
+  activeTab: SettingsTab;
 }
 
 const QUERY_HISTORY_ENABLED_SETTING = 'dbExplorer.queryHistory.enabled';
 
-export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
+export const SettingsView: React.FC<SettingsViewProps> = ({ activeTab }) => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState<SettingsTab>('general');
-  const [currentLang, setCurrentLang] = useState<LanguageCode>(getCurrentLanguage());
   const [autoLockTimeout, setAutoLockTimeout] = useState('5');
+  const [savedTimeout, setSavedTimeout] = useState('5');
 
+  const [lockSaved, setLockSaved] = useState(false);
   const [backupMode, setBackupMode] = useState<BackupMode>('none');
   const [backupPassword, setBackupPassword] = useState('');
   const [backupPasswordConfirm, setBackupPasswordConfirm] = useState('');
@@ -46,6 +38,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
   const [appVersion, setAppVersion] = useState<string>('...');
   const {
     status: updateStatus,
+    lastChecked,
     setStatus: setUpdateStatus,
     updateInfo,
     progress,
@@ -72,7 +65,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
 
     window.electronAPI.crypto
       .getAutoLockTimeout()
-      .then((minutes) => setAutoLockTimeout(String(minutes)))
+      .then((minutes) => {
+        setAutoLockTimeout(String(minutes));
+        setSavedTimeout(String(minutes));
+      })
       .catch(() => {
         // Keep the default shown; the main process still enforces its stored value.
       });
@@ -87,7 +83,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
     try {
       const result = await window.electronAPI.crypto.setAutoLockTimeout(minutes);
       if (result.success) {
-        toast.success(t('settings.saved'));
+        setSavedTimeout(autoLockTimeout);
+        setLockSaved(true);
       } else {
         toast.error(result.error || t('settings.autoLockSaveFailed'));
       }
@@ -114,10 +111,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
     setUpdateStatus('checking');
     setUpdateError(null);
     try {
-      await window.electronAPI.updater.checkForUpdates();
+      const result: unknown = await window.electronAPI.updater.checkForUpdates();
+      if (result && typeof result === 'object' && 'success' in result && result.success === false) {
+        setUpdateStatus('error');
+        setUpdateError(
+          'error' in result && typeof result.error === 'string' ? result.error : t('update.error')
+        );
+      }
     } catch (error) {
       setUpdateStatus('error');
-      setUpdateError(error instanceof Error ? error.message : 'Check failed');
+      setUpdateError(error instanceof Error ? error.message : t('update.error'));
     }
   };
 
@@ -126,7 +129,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
       await window.electronAPI.updater.downloadUpdate();
     } catch (error) {
       setUpdateStatus('error');
-      setUpdateError(error instanceof Error ? error.message : 'Download failed');
+      setUpdateError(error instanceof Error ? error.message : t('update.error'));
     }
   };
 
@@ -151,6 +154,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
     setBackupSuccess('');
   };
 
+  // Leave neither passwords nor old status messages in a hidden form.
+  useEffect(() => {
+    if (activeTab !== 'data' && !backupLoading) resetBackupState();
+  }, [activeTab, backupLoading]);
+
   const handleExportBackup = async () => {
     if (backupPassword.length < 4) {
       setBackupError(t('backup.passwordLength'));
@@ -172,9 +180,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
         setBackupMode('none');
         setBackupPassword('');
         setBackupPasswordConfirm('');
-      } else {
+      } else if (result.error !== 'Export canceled') {
         setBackupError(
-          result.i18nKey ? t(result.i18nKey, result.i18nParams) : result.error || t('backup.exportFailed')
+          result.i18nKey
+            ? t(result.i18nKey, result.i18nParams)
+            : result.error || t('backup.exportFailed')
         );
       }
     } catch (err) {
@@ -189,8 +199,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
       setBackupError(t('backup.passwordRequired'));
       return;
     }
-
-    if (!confirm(t('backup.importWarning'))) return;
 
     setBackupLoading(true);
     setBackupError('');
@@ -209,9 +217,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
         setBackupSuccess(t('backup.importSuccess', { ...result.counts }));
         setBackupMode('none');
         setBackupPassword('');
-      } else {
+      } else if (result.error !== 'Import canceled') {
         setBackupError(
-          result.i18nKey ? t(result.i18nKey, result.i18nParams) : result.error || t('backup.importFailed')
+          result.i18nKey
+            ? t(result.i18nKey, result.i18nParams)
+            : result.error || t('backup.importFailed')
         );
       }
     } catch (err) {
@@ -221,83 +231,61 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
     }
   };
 
-  const tabs = [
-    { id: 'general', label: t('settings.general'), icon: <SettingsIcon className="w-4 h-4" /> },
-    { id: 'data', label: t('settings.dataStorage'), icon: <Database className="w-4 h-4" /> },
-    { id: 'about', label: t('settings.about'), icon: <Info className="w-4 h-4" /> },
-    { id: 'licenses', label: t('settings.licenses.title'), icon: <FileText className="w-4 h-4" /> },
-  ];
-
   return (
-    <div className="flex h-full flex-col bg-background">
-      <PageHeader
-        icon={SettingsIcon}
-        title={t('settings.title')}
-        actions={
-          onClose ? (
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
-              aria-label={t('settings.close')}
-            >
-              <X className="w-5 h-5" />
-            </button>
-          ) : undefined
-        }
-        tabs={
-          <Tabs
-            tabs={tabs}
-            activeTab={activeTab}
-            className="flex-wrap gap-x-1 [&>button]:gap-1.5 [&>button]:px-2"
-            onChange={(tabId) => setActiveTab(tabId as SettingsTab)}
-          />
-        }
-      />
+    <>
+      <div key={activeTab} className="h-full overflow-y-auto">
+        <div className="@container w-full max-w-[52rem] px-5 py-5 sm:px-7">
+          {activeTab === 'general' && (
+            <GeneralTab
+              autoLockTimeout={autoLockTimeout}
+              saved={lockSaved}
+              onAutoLockTimeoutChange={(value) => {
+                setLockSaved(false);
+                setAutoLockTimeout(value);
+              }}
+              changed={autoLockTimeout !== savedTimeout}
+              onSave={handleSaveAutoLock}
+            />
+          )}
+          {activeTab === 'appearance' && <AppearanceSettings />}
+          {activeTab === 'updates' && (
+            <UpdatesTab
+              appVersion={appVersion}
+              autoUpdateEnabled={autoUpdateEnabled}
+              updateStatus={updateStatus}
+              lastChecked={lastChecked}
+              availableVersion={availableVersion}
+              downloadProgress={downloadProgress}
+              updateError={updateError}
+              onToggleAutoUpdate={handleToggleAutoUpdate}
+              onCheckForUpdates={handleCheckForUpdates}
+              onDownloadUpdate={handleDownloadUpdate}
+              onInstallUpdate={() => window.electronAPI.updater.installUpdate()}
+              onShowUpdateDetails={() => setShowUpdateDetails(true)}
+            />
+          )}
 
-      <div className="flex-1 overflow-y-auto p-6">
-        {activeTab === 'general' && (
-          <GeneralTab
-            currentLang={currentLang}
-            autoLockTimeout={autoLockTimeout}
-            appVersion={appVersion}
-            autoUpdateEnabled={autoUpdateEnabled}
-            updateStatus={updateStatus}
-            availableVersion={availableVersion}
-            downloadProgress={downloadProgress}
-            updateError={updateError}
-            onLanguageChange={setCurrentLang}
-            onAutoLockTimeoutChange={setAutoLockTimeout}
-            onToggleAutoUpdate={handleToggleAutoUpdate}
-            onCheckForUpdates={handleCheckForUpdates}
-            onDownloadUpdate={handleDownloadUpdate}
-            onInstallUpdate={() => window.electronAPI.updater.installUpdate()}
-            onShowUpdateDetails={() => setShowUpdateDetails(true)}
-            onSave={handleSaveAutoLock}
-          />
-        )}
+          {activeTab === 'data' && (
+            <DataTab
+              backupMode={backupMode}
+              backupPassword={backupPassword}
+              backupPasswordConfirm={backupPasswordConfirm}
+              backupLoading={backupLoading}
+              backupError={backupError}
+              backupSuccess={backupSuccess}
+              queryHistoryEnabled={queryHistoryEnabled}
+              onBackupModeChange={setBackupMode}
+              onBackupPasswordChange={setBackupPassword}
+              onBackupPasswordConfirmChange={setBackupPasswordConfirm}
+              onResetBackupState={resetBackupState}
+              onExportBackup={handleExportBackup}
+              onImportBackup={handleImportBackup}
+              onToggleQueryHistory={handleToggleQueryHistory}
+            />
+          )}
 
-        {activeTab === 'data' && (
-          <DataTab
-            backupMode={backupMode}
-            backupPassword={backupPassword}
-            backupPasswordConfirm={backupPasswordConfirm}
-            backupLoading={backupLoading}
-            backupError={backupError}
-            backupSuccess={backupSuccess}
-            queryHistoryEnabled={queryHistoryEnabled}
-            onBackupModeChange={setBackupMode}
-            onBackupPasswordChange={setBackupPassword}
-            onBackupPasswordConfirmChange={setBackupPasswordConfirm}
-            onResetBackupState={resetBackupState}
-            onExportBackup={handleExportBackup}
-            onImportBackup={handleImportBackup}
-            onToggleQueryHistory={handleToggleQueryHistory}
-          />
-        )}
-
-        {activeTab === 'about' && <AboutTab appVersion={appVersion} />}
-        {activeTab === 'licenses' && <LicensesTab />}
+          {activeTab === 'about' && <AboutTab appVersion={appVersion} />}
+        </div>
       </div>
 
       {showUpdateDetails && availableVersion && (
@@ -307,6 +295,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
           onClose={() => setShowUpdateDetails(false)}
         />
       )}
-    </div>
+    </>
   );
 };

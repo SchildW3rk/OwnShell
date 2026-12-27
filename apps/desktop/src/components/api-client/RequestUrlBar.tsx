@@ -48,6 +48,7 @@ const methods: HttpMethod[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 
 // ============================================
 
 interface RequestUrlBarProps {
+  environment: React.ReactNode;
   /** WebSocket: the button connects/disconnects instead of sending. */
   kind?: ApiRequestKind;
   onKindChange?: (kind: ApiRequestKind) => void;
@@ -68,6 +69,7 @@ interface RequestUrlBarProps {
 }
 
 export const RequestUrlBar: React.FC<RequestUrlBarProps> = ({
+  environment,
   kind = 'http',
   onKindChange,
   method,
@@ -90,7 +92,11 @@ export const RequestUrlBar: React.FC<RequestUrlBarProps> = ({
 
   // Get selected host name
   const selectedHost = hosts.find((h) => h.id === networkHostId);
-  const networkLabel = selectedHost ? selectedHost.label : t('api.direct', 'Direct');
+  const networkLabel = selectedHost
+    ? 'SSH · ' + selectedHost.label
+    : networkHostId
+      ? t('api.missingRoute')
+      : t('api.direct');
 
   // Handle Enter key to send
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -101,9 +107,12 @@ export const RequestUrlBar: React.FC<RequestUrlBarProps> = ({
   };
 
   return (
-    <div className="flex items-center gap-2 p-3 bg-background border-b border-border">
+    <div className="flex shrink-0 flex-wrap items-center gap-2 p-2 bg-background border-b border-border">
       {/* Method Selector */}
-      <div className="relative" onKeyDown={(e) => e.key === 'Escape' && setShowMethodDropdown(false)}>
+      <div
+        className="relative"
+        onKeyDown={(e) => e.key === 'Escape' && setShowMethodDropdown(false)}
+      >
         <button
           type="button"
           onClick={() => setShowMethodDropdown(!showMethodDropdown)}
@@ -119,10 +128,7 @@ export const RequestUrlBar: React.FC<RequestUrlBarProps> = ({
 
         {showMethodDropdown && (
           <>
-            <div
-              className="fixed inset-0 z-40"
-              onClick={() => setShowMethodDropdown(false)}
-            />
+            <div className="fixed inset-0 z-40" onClick={() => setShowMethodDropdown(false)} />
             <div className="absolute left-0 top-full mt-1 bg-popover border border-border rounded-md shadow-lg py-1 z-50 min-w-[100px]">
               {methods.map((m) => (
                 <button
@@ -168,7 +174,7 @@ export const RequestUrlBar: React.FC<RequestUrlBarProps> = ({
       </div>
 
       {/* URL Input */}
-      <div className="flex-1 relative">
+      <div className="min-w-[155px] flex-1 relative">
         <VariableInput
           type="text"
           value={url}
@@ -186,100 +192,105 @@ export const RequestUrlBar: React.FC<RequestUrlBarProps> = ({
         />
       </div>
 
-      {/* Via Network Selector */}
-      <div className="relative" onKeyDown={(e) => e.key === 'Escape' && setShowNetworkDropdown(false)}>
-        <button
-          type="button"
-          onClick={() => setShowNetworkDropdown(!showNetworkDropdown)}
-          aria-expanded={showNetworkDropdown}
-          className={cn(
-            'flex items-center gap-2 px-3 py-2 rounded-md border border-border bg-secondary text-sm transition-colors hover:bg-accent',
-            networkHostId ? 'text-primary' : 'text-muted-foreground'
-          )}
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+        {environment}
+        {/* Via Network Selector */}
+        <div
+          className="relative"
+          onKeyDown={(e) => e.key === 'Escape' && setShowNetworkDropdown(false)}
         >
-          {networkHostId ? <Server className="w-4 h-4" /> : <Wifi className="w-4 h-4" />}
-          <span className="max-w-[100px] truncate">{networkLabel}</span>
-          <ChevronDown className="w-4 h-4 text-muted-foreground" />
-        </button>
+          <button
+            type="button"
+            onClick={() => setShowNetworkDropdown(!showNetworkDropdown)}
+            aria-expanded={showNetworkDropdown}
+            className={cn(
+              'flex items-center gap-2 px-3 py-2 rounded-md border border-border bg-secondary text-sm transition-colors hover:bg-accent',
+              networkHostId ? 'text-primary' : 'text-muted-foreground'
+            )}
+          >
+            {networkHostId ? <Server className="w-4 h-4" /> : <Wifi className="w-4 h-4" />}
+            <span title={networkLabel} className="max-w-[110px] truncate">
+              {networkLabel}
+            </span>
+            <ChevronDown className="w-4 h-4 text-muted-foreground" />
+          </button>
 
-        {showNetworkDropdown && (
-          <>
-            <div
-              className="fixed inset-0 z-40"
-              onClick={() => setShowNetworkDropdown(false)}
-            />
-            <div className="absolute right-0 top-full mt-1 bg-popover border border-border rounded-md shadow-lg py-1 z-50 min-w-[180px]">
-              {/* Direct option */}
-              <button
-                type="button"
-                onClick={() => {
-                  onNetworkHostChange(null);
-                  setShowNetworkDropdown(false);
-                }}
-                className={cn(
-                  'w-full flex items-center gap-2 px-3 py-1.5 text-sm text-left hover:bg-primary/10 transition-colors',
-                  !networkHostId && 'bg-primary/20'
-                )}
-              >
-                <Wifi className="w-4 h-4 text-muted-foreground" />
-                {t('api.direct', 'Direct')}
-              </button>
-
-              {/* Divider */}
-              {hosts.length > 0 && <div className="my-1 border-t border-border" />}
-
-              {/* SSH Hosts */}
-              {hosts.map((host) => (
+          {showNetworkDropdown && (
+            <>
+              <div className="fixed inset-0 z-40" onClick={() => setShowNetworkDropdown(false)} />
+              <div className="absolute right-0 top-full mt-1 bg-popover border border-border rounded-md shadow-lg py-1 z-50 min-w-[180px]">
+                {/* Direct option */}
                 <button
-                  key={host.id}
                   type="button"
                   onClick={() => {
-                    onNetworkHostChange(host.id);
+                    onNetworkHostChange(null);
                     setShowNetworkDropdown(false);
                   }}
                   className={cn(
                     'w-full flex items-center gap-2 px-3 py-1.5 text-sm text-left hover:bg-primary/10 transition-colors',
-                    networkHostId === host.id && 'bg-primary/20'
+                    !networkHostId && 'bg-primary/20'
                   )}
                 >
-                  <Server className="w-4 h-4 text-primary" />
-                  <span className="truncate">{host.label}</span>
+                  <Wifi className="w-4 h-4 text-muted-foreground" />
+                  {t('api.direct', 'Direct')}
                 </button>
-              ))}
 
-              {hosts.length === 0 && (
-                <div className="px-3 py-2 text-xs text-muted-foreground">
-                  {t('api.noHosts', 'No SSH hosts configured')}
-                </div>
-              )}
-            </div>
-          </>
+                {/* Divider */}
+                {hosts.length > 0 && <div className="my-1 border-t border-border" />}
+
+                {/* SSH Hosts */}
+                {hosts.map((host) => (
+                  <button
+                    key={host.id}
+                    type="button"
+                    onClick={() => {
+                      onNetworkHostChange(host.id);
+                      setShowNetworkDropdown(false);
+                    }}
+                    className={cn(
+                      'w-full flex items-center gap-2 px-3 py-1.5 text-sm text-left hover:bg-primary/10 transition-colors',
+                      networkHostId === host.id && 'bg-primary/20'
+                    )}
+                  >
+                    <Server className="w-4 h-4 text-primary" />
+                    <span className="truncate">{host.label}</span>
+                  </button>
+                ))}
+
+                {hosts.length === 0 && (
+                  <div className="px-3 py-2 text-xs text-muted-foreground">
+                    {t('api.noHosts', 'No SSH hosts configured')}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Send / Cancel */}
+        {isLoading ? (
+          <Button
+            variant="secondary"
+            onClick={onCancel}
+            className="px-4"
+            title={`${t(webSocket ? 'api.ws.disconnect' : 'api.cancelRequest')} (${SHORTCUT_LABELS.cancel})`}
+          >
+            <Square className="w-4 h-4 mr-2" />
+            {t(webSocket ? 'api.ws.disconnect' : 'api.cancelRequest')}
+          </Button>
+        ) : (
+          <Button
+            variant="primary"
+            onClick={onSend}
+            disabled={!url.trim()}
+            className={cn('px-4', webSocket ? 'bg-teal-600' : methodBgColors[method])}
+            title={`${t(webSocket ? 'api.ws.connect' : 'api.send')} (${SHORTCUT_LABELS.send})`}
+          >
+            <Send className="w-4 h-4 mr-2" />
+            {t(webSocket ? 'api.ws.connect' : 'api.send')}
+          </Button>
         )}
       </div>
-
-      {/* Send / Cancel */}
-      {isLoading ? (
-        <Button
-          variant="secondary"
-          onClick={onCancel}
-          className="px-4"
-          title={`${t(webSocket ? 'api.ws.disconnect' : 'api.cancelRequest')} (${SHORTCUT_LABELS.cancel})`}
-        >
-          <Square className="w-4 h-4 mr-2" />
-          {t(webSocket ? 'api.ws.disconnect' : 'api.cancelRequest')}
-        </Button>
-      ) : (
-        <Button
-          variant="primary"
-          onClick={onSend}
-          disabled={!url.trim()}
-          className={cn('px-4', webSocket ? 'bg-teal-600' : methodBgColors[method])}
-          title={`${t(webSocket ? 'api.ws.connect' : 'api.send')} (${SHORTCUT_LABELS.send})`}
-        >
-          <Send className="w-4 h-4 mr-2" />
-          {t(webSocket ? 'api.ws.connect' : 'api.send')}
-        </Button>
-      )}
     </div>
   );
 };

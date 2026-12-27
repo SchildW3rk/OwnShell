@@ -161,9 +161,9 @@ export const SnippetsSidebar: React.FC<SnippetsSidebarProps> = ({
 
   return (
     <>
-      <div className="flex h-full w-72 flex-col border-l border-shell-panel-border bg-shell-panel text-shell-panel-foreground shadow-[-12px_0_24px_rgba(0,0,0,0.18)]">
+      <div className="flex h-full w-72 max-w-[65%] shrink-0 flex-col border-l border-shell-panel-border bg-shell-panel text-shell-panel-foreground shadow-[-12px_0_24px_rgba(0,0,0,0.18)]">
         {/* Header */}
-        <div className="flex h-16 items-center justify-between border-b border-shell-panel-border px-3">
+        <div className="flex h-11 shrink-0 items-center justify-between border-b border-shell-panel-border px-3">
           <div className="flex items-center gap-2">
             <Zap className="h-4 w-4 text-shell-panel-active" />
             <span className="text-sm font-semibold text-shell-panel-foreground">

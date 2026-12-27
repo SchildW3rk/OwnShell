@@ -17,9 +17,12 @@ import { EditorState, Compartment } from '@codemirror/state';
 import { getLanguageExtension, hasLanguageSupport } from '../../lib/codemirror-languages';
 import { useAppearanceStore } from '../../stores/useAppearanceStore';
 import { useThemeStore } from '../../stores/useThemeStore';
+import { useConfirmation } from '../../hooks/useConfirmation';
+import { displayRemotePath } from './pane/utils';
 import { getCodeMirrorTheme } from '../../utils/codemirror-theme';
 
 interface FileEditorProps {
+  host: string;
   file: SFTPFileEntry;
   isOpen: boolean;
   onClose: () => void;
@@ -31,16 +34,17 @@ interface FileEditorProps {
   loadError?: string | null;
 }
 
-function getFileLanguageLabel(filename: string): string {
+function getFileLanguageLabel(filename: string): string | null {
   const ext = filename.split('.').pop()?.toLowerCase() || '';
   const baseName = filename.toLowerCase();
 
   if (baseName === 'caddyfile') return 'Caddyfile';
-  if (!ext || ext === filename.toLowerCase()) return 'Plain Text';
-  return hasLanguageSupport(filename) ? ext.toUpperCase() : 'Plain Text';
+  if (!ext || ext === filename.toLowerCase()) return null;
+  return hasLanguageSupport(filename) ? ext.toUpperCase() : null;
 }
 
 export const FileEditor: React.FC<FileEditorProps> = ({
+  host,
   file,
   isOpen,
   onClose,
@@ -51,7 +55,10 @@ export const FileEditor: React.FC<FileEditorProps> = ({
   isSaving = false,
   loadError = null,
 }) => {
+  const { ask, confirmation } = useConfirmation();
   const { t } = useTranslation();
+  const displayPath = displayRemotePath(file.path);
+  const target = host + ' · ' + displayPath;
   const editorRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const themeCompartment = useRef(new Compartment());
@@ -147,13 +154,13 @@ export const FileEditor: React.FC<FileEditorProps> = ({
     if (view) onSave(view.state.doc.toString());
   }, [onSave]);
 
-  const handleClose = useCallback(() => {
+  const handleClose = useCallback(async () => {
     if (isModified) {
-      const confirmed = window.confirm(t('editor.unsavedChanges'));
+      const confirmed = await ask(t('editor.unsavedChanges'), t('common.discardChanges'));
       if (!confirmed) return;
     }
     onClose();
-  }, [isModified, onClose, t]);
+  }, [isModified, onClose, t, ask]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -163,7 +170,7 @@ export const FileEditor: React.FC<FileEditorProps> = ({
       // Cmd/Ctrl + S to save
       if ((e.metaKey || e.ctrlKey) && e.key === 's') {
         e.preventDefault();
-        if (!isSaving && isModified) {
+        if (!isSaving && !isLoading && !loadError && isModified) {
           handleSave();
         }
       }
@@ -175,34 +182,43 @@ export const FileEditor: React.FC<FileEditorProps> = ({
 
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isSaving, isModified, handleSave, handleClose]);
+  }, [isOpen, isSaving, isLoading, loadError, isModified, handleSave, handleClose]);
 
   if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50">
-      <div className="bg-background border border-border rounded-lg shadow-2xl w-[90vw] h-[85vh] max-w-6xl flex flex-col">
+      {confirmation}
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="shell-dialog bg-background border border-border rounded-lg shadow-2xl w-[90vw] h-[85vh] max-w-6xl flex flex-col"
+      >
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-surface">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded bg-primary/20 flex items-center justify-center">
-              <FileCode className="w-4 h-4 text-primary" />
-            </div>
-            <div>
-              <h3 className="text-sm font-medium text-foreground">{file.name}</h3>
-              <p className="text-xs text-muted-foreground">
-                {file.path}
-                {isModified && <span className="ml-2 text-accent">({t('editor.modified')})</span>}
+          <div className="flex min-w-0 items-center gap-3 pr-4">
+            <FileCode className="size-5 shrink-0 text-primary" />
+            <div className="min-w-0">
+              <h3 className="flex items-center gap-2 text-sm font-medium">
+                <span className="truncate" title={file.name}>
+                  {file.name}
+                </span>
+                {isModified && (
+                  <span className="shrink-0 text-xs text-primary">{t('editor.modified')}</span>
+                )}
+              </h3>
+              <p title={target} className="truncate font-mono text-xs text-muted-foreground">
+                {target}
               </p>
             </div>
           </div>
-
           <div className="flex items-center gap-2">
             <Button
               variant="primary"
               size="sm"
+              title={t('editor.saveTo', { host }) + ' · ' + displayPath}
               onClick={handleSave}
-              disabled={isSaving || !isModified}
+              disabled={isSaving || !isModified || isLoading || !!loadError}
               className="no-drag"
             >
               {isSaving ? (
@@ -217,7 +233,13 @@ export const FileEditor: React.FC<FileEditorProps> = ({
                 </>
               )}
             </Button>
-            <Button variant="ghost" size="sm" onClick={handleClose} className="no-drag">
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={t('common.close')}
+              onClick={handleClose}
+              className="no-drag"
+            >
               <X className="w-4 h-4" />
             </Button>
           </div>
@@ -248,12 +270,12 @@ export const FileEditor: React.FC<FileEditorProps> = ({
         {/* Footer Status Bar */}
         <div className="flex items-center justify-between px-4 py-2 border-t border-border bg-surface text-xs text-muted-foreground">
           <div className="flex items-center gap-4">
-            <span>{getFileLanguageLabel(file.name)}</span>
+            <span>{getFileLanguageLabel(file.name) ?? t('editor.plainText')}</span>
             <span>{encoding === 'latin1' ? 'ISO-8859-1' : 'UTF-8'}</span>
           </div>
           <div className="flex items-center gap-4">
-            <span>Cmd+S to save</span>
-            <span>Esc to close</span>
+            <span>⌘S · {t('editor.save')}</span>
+            <span>Esc · {t('common.close')}</span>
           </div>
         </div>
       </div>

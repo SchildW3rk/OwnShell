@@ -20,6 +20,7 @@ import {
   FolderOpen,
   FolderGit2,
   Loader2,
+  NotebookPen,
   Shield,
   Terminal as TerminalIcon,
   WifiOff,
@@ -28,6 +29,7 @@ import {
 } from 'lucide-react';
 import { Button, cn, StatusDot } from '@ownshell/ui';
 import { WorkspacePane, useWorkspaceStore } from '../../stores/useWorkspaceStore';
+import { useNoteStore } from '../../features/operational-notes/useNoteStore';
 import { useHostStore } from '../../stores/useHostStore';
 import { type TerminalSession, useTerminalStore } from '../../stores/useTerminalStore';
 import { useTerminalChromeStore } from '../../stores/useTerminalChromeStore';
@@ -289,6 +291,7 @@ export const PaneContent = React.memo<PaneContentProps>(function PaneContent({ p
   const isActive = activePaneId === pane.id;
   const showTerminalShortcuts =
     pane.type === 'terminal' && terminalSession?.activeFeatureTab === 'terminal';
+  const host = terminalSession?.host;
   const terminalStatusTitle = getTerminalStatusTitle(terminalSession);
   const sftpConnection =
     pane.type === 'sftp'
@@ -320,16 +323,18 @@ export const PaneContent = React.memo<PaneContentProps>(function PaneContent({ p
   return (
     <div
       className={cn(
-        'relative h-full w-full flex flex-col overflow-hidden bg-background transition-colors'
+        'relative h-full w-full flex flex-col overflow-hidden bg-background transition-colors',
+        isActive && 'after:pointer-events-none after:absolute after:inset-0 after:z-10 after:border after:border-shell-panel-active/65'
       )}
       onMouseDown={handleActivate}
+      onFocus={handleActivate}
     >
       {/* Pane Header */}
       <div
         className={cn(
-          'flex h-8 items-center justify-between border-b px-2.5 text-xs',
+          'flex h-8 shrink-0 items-center justify-between border-b px-2.5 text-xs',
           isActive
-            ? 'border-primary/60 bg-background-secondary text-foreground'
+            ? 'border-shell-panel-border bg-shell-panel-active/10 text-foreground shadow-[inset_0_2px_hsl(var(--shell-panel-active))]'
             : 'border-border bg-surface/70 text-muted-foreground'
         )}
       >
@@ -339,10 +344,24 @@ export const PaneContent = React.memo<PaneContentProps>(function PaneContent({ p
           </span>
           {pane.type === 'terminal' && <TerminalPaneStatus session={terminalSession} />}
           {pane.type === 'sftp' && <SFTPPaneStatus connection={sftpConnection} />}
-          <span className="truncate font-medium">{pane.title}</span>
+          {terminalSession?.kind === 'ssh' && <span className="shrink-0 text-muted-foreground">{t('sidebar.remoteBadge')} ·</span>}
+          <span className="truncate font-medium">
+            {terminalSession?.kind === 'local' ? t('welcome.terminal') : pane.title}
+          </span>
         </div>
 
         <div className="flex items-center gap-1">
+          {showTerminalShortcuts && host && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="size-6 p-0 text-muted-foreground hover:text-foreground"
+              title={t('notes.dialogTitle', { name: host.label })}
+              onClick={() => useNoteStore.getState().open({ kind: 'host', id: host.id, name: host.label, docked: true })}
+            >
+              <NotebookPen className="size-3.5" />
+            </Button>
+          )}
           {showTerminalShortcuts && (
             <Button
               variant="ghost"
@@ -378,10 +397,6 @@ export const PaneContent = React.memo<PaneContentProps>(function PaneContent({ p
       <div className="flex-1 min-h-0 overflow-hidden">
         <PaneInnerContent pane={pane} isVisible={isVisible} />
       </div>
-
-      {isActive && (
-        <div className="pointer-events-none absolute inset-0 z-20 border border-primary/60" />
-      )}
     </div>
   );
 });

@@ -10,7 +10,7 @@ Create a project with a name, a host, the repository path and optionally the com
 
 ## How it works
 
-All Git commands run **on the server** over SSH (`git -C <path> …`). Nothing is cloned to your Mac, and you need `git` on the server. The **Overview** shows ready-to-copy `git clone ssh://…` and `git remote add` commands if you want a local copy.
+All Git commands run **on the server** over SSH (`git -C <path> …`). Nothing is cloned to your Mac, and you need `git` on the server. **Overview → Repository access** shows ready-to-copy `git clone ssh://…` and `git remote add` commands if you want a local copy.
 
 ## Sections
 
@@ -20,7 +20,7 @@ All Git commands run **on the server** over SSH (`git -C <path> …`). Nothing i
 - **History**: commits, 50 per page, searchable by message or author. Open a commit to see the changed files and its diff.
 - **Branches**: local and remote branches with ahead/behind counts. Create, switch and delete branches. Checking out a remote branch creates a local tracking branch. Switching needs a clean working tree.
 
-![Split diff with word-level highlighting](/screenshots/projects-diff.png)
+![File changes with the parent folder and a highlighted diff](/screenshots/projects-diff.png)
 
 OwnShell does not push, pull, fetch or merge. Run those in the terminal.
 

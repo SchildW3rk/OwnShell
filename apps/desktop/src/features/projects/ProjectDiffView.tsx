@@ -1,3 +1,4 @@
+import { ProjectFilePath } from './ProjectFilePath';
 import React from 'react';
 import type { GitDiffFileStat } from '@ownshell/core';
 import { AlertTriangle, ChevronDown, ChevronRight, Columns2, FileCode2, Rows3 } from 'lucide-react';
@@ -152,9 +153,7 @@ export const ProjectDiffView: React.FC<ProjectDiffViewProps> = ({
                     className="flex w-full items-center gap-2 px-3 py-0.5 text-left hover:bg-secondary/50 disabled:cursor-default disabled:opacity-60 disabled:hover:bg-transparent"
                   >
                     <FileCode2 aria-hidden className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                    <span className="min-w-0 flex-1 truncate font-mono text-foreground" translate="no">
-                      {stat.originalPath ? `${stat.originalPath} → ${stat.path}` : stat.path}
-                    </span>
+                    <ProjectFilePath path={stat.path} originalPath={stat.originalPath} />
                     <DiffCounts additions={stat.additions} deletions={stat.deletions} />
                   </button>
                 </li>
@@ -209,11 +208,7 @@ const DiffFileSection = React.memo(
           <span className="w-3 shrink-0 font-mono font-semibold text-warning">
             {STATUS_LETTER[file.status]}
           </span>
-          <span className="min-w-0 flex-1 truncate font-mono text-foreground" translate="no" title={path}>
-            {file.status === 'renamed' || file.status === 'copied'
-              ? `${file.oldPath} → ${file.newPath}`
-              : path}
-          </span>
+          <ProjectFilePath path={path} originalPath={file.status === 'renamed' || file.status === 'copied' ? file.oldPath : undefined} />
           {!file.binary && <DiffCounts additions={file.additions} deletions={file.deletions} />}
         </button>
         {!collapsed &&

@@ -1,3 +1,4 @@
+import { useConfirmation } from '../../hooks/useConfirmation';
 /**
  * Docker Networks View
  *
@@ -28,6 +29,7 @@ interface DockerNetworksViewProps {
 }
 
 export const DockerNetworksView: React.FC<DockerNetworksViewProps> = ({ sessionId }) => {
+  const { ask, confirmation } = useConfirmation();
   const { t } = useTranslation();
   const [showCreateModal, setShowCreateModal] = useState(false);
 
@@ -54,16 +56,16 @@ export const DockerNetworksView: React.FC<DockerNetworksViewProps> = ({ sessionI
     }
 
     if (network.containers > 0) {
-      const confirmed = confirm(
+      const confirmed = await ask(
         t(
           'docker.network.deleteWithContainers',
           'This network has {{count}} connected containers. Delete anyway?',
-          { count: network.containers }
+          { count: network.containers, name: network.name }
         )
       );
       if (!confirmed) return;
     } else {
-      const confirmed = confirm(
+      const confirmed = await ask(
         t('docker.network.deleteConfirm', 'Delete network "{{name}}"?', { name: network.name })
       );
       if (!confirmed) return;
@@ -74,6 +76,7 @@ export const DockerNetworksView: React.FC<DockerNetworksViewProps> = ({ sessionI
 
   return (
     <div className="flex flex-col h-full">
+      {confirmation}
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 bg-surface border-b border-border">
         <div className="flex items-center gap-2">
@@ -224,7 +227,9 @@ const NetworkRow: React.FC<NetworkRowProps> = ({ network, onDelete }) => {
         <span className="text-xs text-muted-foreground font-mono">{network.gateway || '-'}</span>
       </td>
       <td className="px-4 py-3 text-right">
-        <span className={`text-sm ${network.containers > 0 ? 'text-accent' : 'text-muted-foreground'}`}>
+        <span
+          className={`text-sm ${network.containers > 0 ? 'text-accent' : 'text-muted-foreground'}`}
+        >
           {network.containers}
         </span>
       </td>

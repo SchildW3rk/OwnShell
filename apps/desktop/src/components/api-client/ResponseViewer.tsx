@@ -99,7 +99,7 @@ export const ResponseViewer: React.FC<ResponseViewerProps> = ({ response, isLoad
   );
   // Raw is only different from pretty when the body was reformatted (JSON).
   const canShowRaw = Boolean(response?.body) && preparation.body !== response?.body;
-  const formattedBody = showRaw && canShowRaw ? response?.body ?? '' : preparation.body;
+  const formattedBody = showRaw && canShowRaw ? (response?.body ?? '') : preparation.body;
   const canPreview = contentType === 'html';
   const bodyBytes = response?.bodyBytes;
   const binaryType = headerContentType(response).split(';')[0].trim().toLowerCase();
@@ -149,14 +149,17 @@ export const ResponseViewer: React.FC<ResponseViewerProps> = ({ response, isLoad
     URL.revokeObjectURL(url);
   }, [hasBody, bodyBytes, binaryType, formattedBody, contentType]);
 
-  if (stream && ((isLoading && stream.status !== undefined) || (!isLoading && response?.streamEnd))) {
+  if (
+    stream &&
+    ((isLoading && stream.status !== undefined) || (!isLoading && response?.streamEnd))
+  ) {
     return <EventStreamView stream={stream} response={isLoading ? null : response} />;
   }
 
   if (isLoading) {
     return (
       <div className="flex flex-col h-full min-h-0">
-        <div className="flex-shrink-0 flex items-center justify-between px-4 h-10 border-b border-border">
+        <div className="flex-shrink-0 flex flex-wrap items-center justify-between px-3 min-h-10 border-b border-border">
           <span className="text-sm font-medium text-foreground">
             {t('api.responseTitle', 'Response')}
           </span>
@@ -176,7 +179,7 @@ export const ResponseViewer: React.FC<ResponseViewerProps> = ({ response, isLoad
   if (!response) {
     return (
       <div className="flex flex-col h-full min-h-0">
-        <div className="flex-shrink-0 flex items-center justify-between px-4 h-10 border-b border-border">
+        <div className="flex-shrink-0 flex flex-wrap items-center justify-between px-3 min-h-10 border-b border-border">
           <span className="text-sm font-medium text-foreground">
             {t('api.responseTitle', 'Response')}
           </span>
@@ -224,12 +227,12 @@ export const ResponseViewer: React.FC<ResponseViewerProps> = ({ response, isLoad
       data-api-parse-ms={preparation.parseMs}
       data-api-format-ms={preparation.formatMs}
     >
-      <div className="flex-shrink-0 flex items-center justify-between px-4 h-10 border-b border-border">
+      <div className="flex-shrink-0 flex flex-wrap items-center justify-between px-3 min-h-10 border-b border-border">
         <span className="text-sm font-medium text-foreground">
           {t('api.responseTitle', 'Response')}
         </span>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <StatusBadge status={response.status} statusText={response.statusText} />
 
           {response.time > 0 && (
@@ -367,15 +370,21 @@ export const ResponseViewer: React.FC<ResponseViewerProps> = ({ response, isLoad
                 {timingRows.map((row, index) => (
                   <tr
                     key={row.label}
-                    className={cn(index === timingRows.length - 1 && 'border-t border-border font-medium')}
+                    className={cn(
+                      index === timingRows.length - 1 && 'border-t border-border font-medium'
+                    )}
                   >
                     <td className="py-1 pr-8 text-muted-foreground">{row.label}</td>
-                    <td className="py-1 text-right tabular-nums text-foreground">{formatMs(row.ms)}</td>
+                    <td className="py-1 text-right tabular-nums text-foreground">
+                      {formatMs(row.ms)}
+                    </td>
                   </tr>
                 ))}
                 <tr>
                   <td className="py-1 pr-8 text-muted-foreground">{t('api.response.size')}</td>
-                  <td className="py-1 text-right tabular-nums text-foreground">{formatBytes(response.size)}</td>
+                  <td className="py-1 text-right tabular-nums text-foreground">
+                    {formatBytes(response.size)}
+                  </td>
                 </tr>
               </tbody>
             </table>

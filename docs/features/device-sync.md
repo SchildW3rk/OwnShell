@@ -13,13 +13,13 @@ Device sync is made for **your own Macs**: everyone with the folder and the sync
 
 ## Set up a sync folder
 
-1. On your first Mac, open **Vault → Device sync** and click **Set up sync folder**.
+1. On your first Mac, open **Security → Device sync** and click **Set up sync folder**.
 2. Enter a name, choose an empty folder that your sync tool copies to your other Macs, and set a sync password (at least 8 characters).
 3. Click **Choose synced items** and tick the hosts, keys, snippets and logins to sync.
 
 ## Connect another Mac
 
-Wait until your sync tool has copied the folder, then open **Vault → Device sync → Connect sync folder**, choose the folder and enter the sync password. The synced items appear in your sidebar and vault next to your personal ones.
+Wait until your sync tool has copied the folder, then open **Security → Device sync → Connect sync folder**, choose the folder and enter the sync password. The synced items appear in your sidebar and vault next to your personal ones.
 
 ## How syncing works
 

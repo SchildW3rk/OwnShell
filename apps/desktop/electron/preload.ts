@@ -69,6 +69,18 @@ const api = {
   teamHub: createTeamHubApi(ipcRenderer),
 };
 
-contextBridge.exposeInMainWorld('electronAPI', api);
+const mongoPrompt = {
+  request: (): Promise<{ destination: string; language: 'de' | 'en' }> =>
+    ipcRenderer.invoke('mongodb:destination'),
+  ready: (height: number) => ipcRenderer.send('mongodb:destination-ready', height),
+  answer: (allow: boolean) => ipcRenderer.send('mongodb:destination-answer', allow),
+};
+
+if (process.argv.includes('--ownshell-mongo-prompt')) {
+  contextBridge.exposeInMainWorld('mongoPrompt', mongoPrompt);
+} else {
+  contextBridge.exposeInMainWorld('electronAPI', api);
+}
 
 export type ElectronAPI = typeof api;
+export type MongoPrompt = typeof mongoPrompt;

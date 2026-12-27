@@ -103,7 +103,11 @@ export const SnippetModal: React.FC<SnippetModalProps> = ({ isOpen, onClose, sni
       />
 
       {/* Modal */}
-      <div className="relative w-full max-w-md rounded-lg border border-shell-panel-border bg-shell-panel text-shell-panel-foreground shadow-xl">
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="shell-dialog relative w-full max-w-md rounded-lg border border-shell-panel-border bg-shell-panel text-shell-panel-foreground shadow-xl"
+      >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-shell-panel-border px-4 py-3">
           <h2 className="text-base font-semibold text-shell-panel-foreground">

@@ -8,24 +8,19 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { Button, Input, cn } from '@ownshell/ui';
+import { Button, Input, Select, cn } from '@ownshell/ui';
 import {
   Search,
   RefreshCw,
-  Trash2,
   Clock,
   Key,
-  Hash,
-  List,
-  Layers,
-  BarChart3,
-  ChevronRight,
   Loader2,
   AlertCircle,
   Server,
   Database,
 } from 'lucide-react';
-import { RedisKeyInfo, RedisDataType } from '@ownshell/core';
+import { TYPE_ICONS, TYPE_LABELS, formatTTL } from './redis-value-viewer/meta';
+import { RedisKeyInfo } from '@ownshell/core';
 import { RedisValueViewer } from './RedisValueViewer';
 
 /** Type filter for scanKeys API (excludes stream/none which are display-only) */
@@ -36,43 +31,13 @@ interface RedisKeyBrowserProps {
   readOnly: boolean;
 }
 
-/** Type icons */
-const TYPE_ICONS: Record<RedisDataType, React.ReactNode> = {
-  string: <Key className="w-4 h-4 text-success" />,
-  hash: <Hash className="w-4 h-4 text-primary" />,
-  list: <List className="w-4 h-4 text-purple-400" />,
-  set: <Layers className="w-4 h-4 text-accent" />,
-  zset: <BarChart3 className="w-4 h-4 text-accent" />,
-  stream: <ChevronRight className="w-4 h-4 text-cyan-400" />,
-  none: <Key className="w-4 h-4 text-muted-foreground" />,
-};
-
-/** Type labels */
-const TYPE_LABELS: Record<RedisDataType, string> = {
-  string: 'String',
-  hash: 'Hash',
-  list: 'List',
-  set: 'Set',
-  zset: 'Sorted Set',
-  stream: 'Stream',
-  none: 'None',
-};
-
-/** Format TTL for display */
-function formatTTL(ttl: number): string {
-  if (ttl === -1) return 'No expiry';
-  if (ttl === -2) return 'Expired';
-  if (ttl < 60) return `${ttl}s`;
-  if (ttl < 3600) return `${Math.floor(ttl / 60)}m ${ttl % 60}s`;
-  if (ttl < 86400) return `${Math.floor(ttl / 3600)}h ${Math.floor((ttl % 3600) / 60)}m`;
-  return `${Math.floor(ttl / 86400)}d ${Math.floor((ttl % 86400) / 3600)}h`;
-}
+const filterTypes: RedisScanType[] = ['string', 'hash', 'list', 'set', 'zset'];
 
 export const RedisKeyBrowser: React.FC<RedisKeyBrowserProps> = ({ connectionId, readOnly }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   // State
   const [pattern, setPattern] = useState('*');
-  const [typeFilter, setTypeFilter] = useState<RedisDataType | 'all'>('all');
+  const [typeFilter, setTypeFilter] = useState<RedisScanType | 'all'>('all');
   const [keys, setKeys] = useState<RedisKeyInfo[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -92,7 +57,7 @@ export const RedisKeyBrowser: React.FC<RedisKeyBrowserProps> = ({ connectionId, 
   patternRef.current = pattern;
   typeFilterRef.current = typeFilter;
   const submittedPatternRef = useRef('*');
-  const submittedTypeRef = useRef<RedisDataType | 'all'>('all');
+  const submittedTypeRef = useRef<RedisScanType | 'all'>('all');
   const cursorRef = useRef('0');
   const scanGenerationRef = useRef(0);
   const pendingScanRef = useRef<number | null>(null);
@@ -139,7 +104,10 @@ export const RedisKeyBrowser: React.FC<RedisKeyBrowserProps> = ({ connectionId, 
         setKeys([]);
         setHasMore(false);
         keyListRef.current?.scrollTo({ top: 0 });
-      } else if (pendingScanRef.current === scanGenerationRef.current || cursorRef.current === '0') {
+      } else if (
+        pendingScanRef.current === scanGenerationRef.current ||
+        cursorRef.current === '0'
+      ) {
         return;
       }
       const generation = scanGenerationRef.current;
@@ -152,14 +120,7 @@ export const RedisKeyBrowser: React.FC<RedisKeyBrowserProps> = ({ connectionId, 
         const currentPattern = submittedPatternRef.current;
         const currentTypeFilter = submittedTypeRef.current;
 
-        // Cast to the API type (excludes 'stream' and 'none' which are display-only)
-        const apiType =
-          currentTypeFilter === 'all' ||
-          currentTypeFilter === 'stream' ||
-          currentTypeFilter === 'none'
-            ? undefined
-            : (currentTypeFilter as RedisScanType);
-
+        const apiType = currentTypeFilter === 'all' ? undefined : currentTypeFilter;
         const result = await window.electronAPI.redis.scanKeys({
           connectionId,
           pattern: currentPattern,
@@ -167,7 +128,8 @@ export const RedisKeyBrowser: React.FC<RedisKeyBrowserProps> = ({ connectionId, 
           count: 100,
           type: apiType,
         });
-        if (generation !== scanGenerationRef.current || connectionId !== connectionRef.current) return;
+        if (generation !== scanGenerationRef.current || connectionId !== connectionRef.current)
+          return;
 
         if (result.success && result.result) {
           if (reset) {
@@ -181,7 +143,8 @@ export const RedisKeyBrowser: React.FC<RedisKeyBrowserProps> = ({ connectionId, 
           setError(result.error || 'Failed to scan keys');
         }
       } catch (err) {
-        if (generation !== scanGenerationRef.current || connectionId !== connectionRef.current) return;
+        if (generation !== scanGenerationRef.current || connectionId !== connectionRef.current)
+          return;
         setError(err instanceof Error ? err.message : 'Failed to scan keys');
       } finally {
         if (generation === scanGenerationRef.current) {
@@ -193,45 +156,22 @@ export const RedisKeyBrowser: React.FC<RedisKeyBrowserProps> = ({ connectionId, 
     [connectionId]
   );
 
-  /**
-   * Delete selected keys
-   */
-  const deleteKeys = async (keysToDelete: string[]) => {
-    if (readOnly) return;
-    if (keysToDelete.length === 0) return;
-
-    const confirmed = window.confirm(
-      `Delete ${keysToDelete.length} key(s)? This cannot be undone.`
-    );
-    if (!confirmed) return;
-
-    try {
-      const result = await window.electronAPI.redis.deleteKeys(connectionId, keysToDelete);
-      if (result.success) {
-        // Remove deleted keys from list
-        setKeys((prev) => prev.filter((k) => !keysToDelete.includes(k.key)));
-        if (selectedKey && keysToDelete.includes(selectedKey)) {
-          setSelectedKey(null);
-        }
-        // Refresh stats
-        loadServerStats();
-      }
-    } catch (err) {
-      console.error('Failed to delete keys:', err);
-    }
-  };
-
   // Scan/loading updates must not rebuild the retained value's collection rows.
   const handleKeyDeleted = useCallback(() => {
     setKeys((prev) => prev.filter((key) => key.key !== selectedKey));
-    setSelectedKey((current) => current === selectedKey ? null : current);
+    setSelectedKey((current) => (current === selectedKey ? null : current));
     loadServerStats();
   }, [selectedKey, loadServerStats]);
 
-  const handleKeyRenamed = useCallback((newKey: string) => {
-    setKeys((prev) => prev.map((key) => key.key === selectedKey ? { ...key, key: newKey } : key));
-    setSelectedKey((current) => current === selectedKey ? newKey : current);
-  }, [selectedKey]);
+  const handleKeyRenamed = useCallback(
+    (newKey: string) => {
+      setKeys((prev) =>
+        prev.map((key) => (key.key === selectedKey ? { ...key, key: newKey } : key))
+      );
+      setSelectedKey((current) => (current === selectedKey ? newKey : current));
+    },
+    [selectedKey]
+  );
 
   // Load initial data on mount or connection change
   useEffect(() => {
@@ -263,13 +203,15 @@ export const RedisKeyBrowser: React.FC<RedisKeyBrowserProps> = ({ connectionId, 
   return (
     <div className="flex h-full">
       {/* Left Panel - Key List */}
-      <div className="w-80 flex-shrink-0 border-r border-border flex flex-col">
+      <div className="w-[36%] min-w-[225px] max-w-80 flex-shrink-0 border-r border-border flex flex-col">
         {/* Server Stats Header */}
         {serverStats && (
           <div className="px-3 py-2 bg-surface/50 border-b border-border flex items-center gap-4 text-xs">
             <div className="flex items-center gap-1 text-muted-foreground">
               <Database className="w-3.5 h-3.5" />
-              <span>{serverStats.keys.toLocaleString()} keys</span>
+              <span>
+                {serverStats.keys.toLocaleString()} {t('db.redisKeys')}
+              </span>
             </div>
             <div className="flex items-center gap-1 text-muted-foreground">
               <Server className="w-3.5 h-3.5" />
@@ -288,12 +230,19 @@ export const RedisKeyBrowser: React.FC<RedisKeyBrowserProps> = ({ connectionId, 
               className="flex-1 text-sm"
               onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
             />
-            <Button variant="ghost" size="sm" onClick={handleSearch} disabled={isLoading}>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={t('common.search')}
+              onClick={handleSearch}
+              disabled={isLoading}
+            >
               <Search className="w-4 h-4" />
             </Button>
             <Button
               variant="ghost"
               size="sm"
+              aria-label={t('common.refresh')}
               onClick={() => {
                 loadServerStats();
                 scanKeys(true);
@@ -304,39 +253,25 @@ export const RedisKeyBrowser: React.FC<RedisKeyBrowserProps> = ({ connectionId, 
             </Button>
           </div>
 
-          {/* Type Filter */}
-          <div className="flex gap-1 flex-wrap">
-            <button
-              type="button"
-              onClick={() => setTypeFilter('all')}
-              className={cn(
-                'px-2 py-0.5 text-xs rounded transition-colors',
-                typeFilter === 'all'
-                  ? 'bg-primary text-foreground'
-                  : 'bg-secondary text-muted-foreground hover:bg-secondary'
-              )}
-            >
-              {t('common.all')}
-            </button>
-            {(['string', 'hash', 'list', 'set', 'zset'] as RedisDataType[]).map((type) => (
-              <button
-                key={type}
-                type="button"
-                onClick={() => setTypeFilter(type)}
-                className={cn(
-                  'px-2 py-0.5 text-xs rounded transition-colors flex items-center gap-1',
-                  typeFilter === type
-                    ? 'bg-primary text-foreground'
-                    : 'bg-secondary text-muted-foreground hover:bg-secondary'
-                )}
-              >
-                {TYPE_ICONS[type]}
-                {TYPE_LABELS[type]}
-              </button>
-            ))}
-          </div>
+          <Select
+            aria-label={t('db.redisFilterType')}
+            className="h-8 py-1! text-xs!"
+            value={typeFilter}
+            onChange={(event) => {
+              const next = filterTypes.find((item) => item === event.target.value) ?? 'all';
+              setTypeFilter(next);
+              typeFilterRef.current = next;
+              scanKeys(true);
+            }}
+            options={['all' as const, ...filterTypes].map((value) => ({
+              value,
+              label:
+                t('db.redisFilterType') +
+                ' · ' +
+                (value === 'all' ? t('common.all') : TYPE_LABELS[value]),
+            }))}
+          />
         </div>
-
         {/* Key List */}
         <div ref={keyListRef} className="flex-1 overflow-y-auto">
           {error ? (
@@ -376,10 +311,10 @@ export const RedisKeyBrowser: React.FC<RedisKeyBrowserProps> = ({ connectionId, 
                       {keyInfo.ttl !== -1 && (
                         <span className="flex items-center gap-1">
                           <Clock className="w-3 h-3" />
-                          {formatTTL(keyInfo.ttl)}
+                          {formatTTL(keyInfo.ttl, t, i18n.language)}
                         </span>
                       )}
-                      {keyInfo.length !== undefined && <span>{keyInfo.length} items</span>}
+                      {keyInfo.length !== undefined && <span>{keyInfo.length}</span>}
                     </div>
                   </button>
                 );
@@ -403,29 +338,7 @@ export const RedisKeyBrowser: React.FC<RedisKeyBrowserProps> = ({ connectionId, 
             </div>
           )}
         </div>
-
-        {/* Actions */}
-        {selectedKey && (
-          <div className="p-2 border-t border-border flex gap-2">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="flex-1 text-destructive hover:text-destructive hover:bg-destructive/20/20"
-              onClick={() => deleteKeys([selectedKey])}
-              disabled={readOnly}
-              title={
-                readOnly
-                  ? t('db.readOnlyBlocked', 'Read-only connection blocks write actions')
-                  : undefined
-              }
-            >
-              <Trash2 className="w-4 h-4 mr-1" />
-              {t('common.delete')}
-            </Button>
-          </div>
-        )}
       </div>
-
       {/* Right Panel - Value Viewer */}
       <div className="flex-1 overflow-hidden">
         {selectedKey ? (

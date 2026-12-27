@@ -13,6 +13,7 @@ import { Button, SectionHeader, StatusDot } from '@ownshell/ui';
 import {
   ArrowRight,
   CheckCircle2,
+  ChevronRight,
   Container,
   Loader2,
   Play,
@@ -474,31 +475,22 @@ export const DiscoveredServicesSection: React.FC<DiscoveredServicesSectionProps>
     emptyTitle: string,
     emptyHint: string
   ) => (
-    <div className="rounded-lg border border-border bg-surface">
-      <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-primary/30 bg-primary/10 text-primary">
-            {icon}
-          </div>
-          <div className="min-w-0">
-            <p className="text-sm font-medium text-foreground">{title}</p>
-            <p className="truncate text-xs text-muted-foreground">{description}</p>
-          </div>
-        </div>
-      </div>
-
+    <details className="group rounded border border-border bg-surface">
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 text-sm font-medium hover:bg-secondary/50">
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground group-open:rotate-90" aria-hidden />
+        <span className="text-primary">{icon}</span>
+        {title}
+        <span className="ml-auto font-mono text-xs tabular-nums text-muted-foreground">
+          {isLoading ? '…' : targets.length}
+        </span>
+      </summary>
+      <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">{description}</p>
       {targets.length === 0 ? (
-        <div className="px-4 py-7 text-center text-sm text-muted-foreground">
-          <div className="mx-auto mb-2 flex h-9 w-9 items-center justify-center rounded-md bg-secondary text-muted-foreground">
-            {icon}
-          </div>
-          <p>{isLoading ? t('tunnels.discoveringServices') : emptyTitle}</p>
-          <p className="mt-1 text-xs">{emptyHint}</p>
+        <div className="px-3 pb-3 text-xs text-muted-foreground">
+          {isLoading ? t('tunnels.discoveringServices') : <>{emptyTitle} · {emptyHint}</>}
         </div>
-      ) : (
-        renderTargetRows(targets)
-      )}
-    </div>
+      ) : renderTargetRows(targets)}
+    </details>
   );
 
   return (

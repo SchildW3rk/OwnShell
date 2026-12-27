@@ -45,9 +45,9 @@ function Countdown({ expiresAt }: { expiresAt: number }) {
           colorScheme: mode,
         } as CSSProperties
       }
-      className="fixed inset-0 m-auto w-11/12 max-w-md rounded-lg border border-border bg-card p-5 text-card-foreground shadow-xl backdrop:bg-black/40"
+      className="shell-dialog fixed inset-0 m-auto w-11/12 max-w-md rounded-lg border border-border bg-card p-5 text-card-foreground shadow-xl backdrop:bg-black/40"
     >
-      <h2 id="keep-theme-title" className="text-lg font-semibold">
+      <h2 id="keep-theme-title" className="text-base font-semibold">
         {t('settings.themeEditor.keepThemeTitle')}
       </h2>
       <p id="keep-theme-countdown" className="mt-2 text-sm text-muted-foreground">

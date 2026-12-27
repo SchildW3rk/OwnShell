@@ -79,6 +79,7 @@ export const S3View: React.FC<S3ViewProps> = ({ initialConnectionId }) => {
   // Show object browser
   return (
     <S3ObjectBrowser
+      connectionLabel={activeConnection?.label}
       connectionId={activeConnectionId}
       currentBucket={currentBucket}
       currentPrefix={currentPrefix}

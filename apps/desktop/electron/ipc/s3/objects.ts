@@ -105,7 +105,8 @@ export function registerS3ObjectHandlers(s3Queries: S3ConnectionQueries, setting
       const result = await adapter.getPresignedUrl(
         params.bucket,
         params.key,
-        params.expiresIn || 3600
+        params.expiresIn || 3600,
+        params.download
       );
 
       return { success: true, ...result };

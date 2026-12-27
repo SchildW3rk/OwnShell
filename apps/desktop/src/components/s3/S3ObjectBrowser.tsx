@@ -1,3 +1,4 @@
+import { useConfirmation } from '../../hooks/useConfirmation';
 /**
  * S3 Object Browser
  *
@@ -8,6 +9,7 @@
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  Folder,
   FolderOpen,
   File,
   Trash2,
@@ -34,17 +36,19 @@ const EMPTY_OBJECTS: S3Object[] = [];
 
 interface S3ObjectBrowserProps {
   connectionId: string;
+  connectionLabel?: string;
   currentBucket: string;
   currentPrefix: string;
   objectsQuery: S3ObjectsQuery;
   deleteMutation: UseMutationResult<{ deleted: number; errors: number }, Error, string[]>;
-  presignedUrlMutation: UseMutationResult<string, Error, string>;
+  presignedUrlMutation: UseMutationResult<string, Error, { key: string; download?: boolean }>;
   onPrefixChange: (prefix: string) => void;
   onBackToBuckets: () => void;
 }
 
 export const S3ObjectBrowser: React.FC<S3ObjectBrowserProps> = ({
   connectionId,
+  connectionLabel,
   currentBucket,
   currentPrefix,
   objectsQuery,
@@ -53,6 +57,7 @@ export const S3ObjectBrowser: React.FC<S3ObjectBrowserProps> = ({
   onPrefixChange,
   onBackToBuckets,
 }) => {
+  const { ask, confirmation } = useConfirmation();
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<S3Tab>('files');
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set());
@@ -78,9 +83,11 @@ export const S3ObjectBrowser: React.FC<S3ObjectBrowserProps> = ({
     setPreviewPosition(null);
     setPreviewLoading(false);
     setContextMenu(null);
-    setSelectedKeys((keys) => keys.size === 0 ? keys : new Set<string>());
+    setSelectedKeys((keys) => (keys.size === 0 ? keys : new Set<string>()));
     scrollRef.current?.scrollTo({ top: 0, left: 0 });
-    return () => { previewRequest.current++; };
+    return () => {
+      previewRequest.current++;
+    };
   }, [connectionId, currentBucket, currentPrefix]);
 
   // Computed breadcrumbs
@@ -94,7 +101,7 @@ export const S3ObjectBrowser: React.FC<S3ObjectBrowserProps> = ({
   const virtualizer = useVirtualizer({
     count: objects.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => 49,
+    estimateSize: () => 32,
     overscan: 10,
   });
   const virtualRows = virtualizer.getVirtualItems();
@@ -135,7 +142,7 @@ export const S3ObjectBrowser: React.FC<S3ObjectBrowserProps> = ({
     if (obj.isFolder) {
       navigateToFolder(obj.key);
     } else {
-      const url = await presignedUrlMutation.mutateAsync(obj.key);
+      const url = await presignedUrlMutation.mutateAsync({ key: obj.key });
       if (url) {
         window.open(url, '_blank');
       }
@@ -158,7 +165,7 @@ export const S3ObjectBrowser: React.FC<S3ObjectBrowserProps> = ({
     if (selectedKeys.size === 0) return;
 
     const count = selectedKeys.size;
-    if (!confirm(t('s3.deleteObjectsConfirm', { count }))) {
+    if (!(await ask(currentBucket + '\n' + t('s3.deleteObjectsConfirm', { count })))) {
       return;
     }
 
@@ -181,12 +188,15 @@ export const S3ObjectBrowser: React.FC<S3ObjectBrowserProps> = ({
     setContextMenu({ x: e.clientX, y: e.clientY, obj });
   };
 
-  const handleContextMenuAction = async (action: 'open' | 'copy') => {
+  const handleContextMenuAction = async (action: 'open' | 'copy' | 'download') => {
     if (!contextMenu) return;
 
-    const url = await presignedUrlMutation.mutateAsync(contextMenu.obj.key);
+    const url = await presignedUrlMutation.mutateAsync({
+      key: contextMenu.obj.key,
+      download: action === 'download',
+    });
     if (url) {
-      if (action === 'open') {
+      if (action !== 'copy') {
         window.open(url, '_blank');
       } else {
         await navigator.clipboard.writeText(url);
@@ -209,7 +219,7 @@ export const S3ObjectBrowser: React.FC<S3ObjectBrowserProps> = ({
     setPreviewLoading(true);
 
     try {
-      const url = await presignedUrlMutation.mutateAsync(obj.key);
+      const url = await presignedUrlMutation.mutateAsync({ key: obj.key });
       if (request === previewRequest.current) setPreviewUrl(url);
     } catch {
       // The mutation reports signing errors; an older request must not change the current preview.
@@ -237,8 +247,9 @@ export const S3ObjectBrowser: React.FC<S3ObjectBrowserProps> = ({
 
   return (
     <div className="flex flex-col h-full min-h-0 bg-background">
+      {confirmation}
       {/* Header with Breadcrumbs */}
-      <div className="flex items-center justify-between px-4 py-3 bg-surface border-b border-border">
+      <div className="flex h-11 shrink-0 items-center justify-between px-2 bg-surface border-b border-border">
         <div className="flex items-center gap-2 min-w-0 flex-1">
           <Button
             type="button"
@@ -250,36 +261,48 @@ export const S3ObjectBrowser: React.FC<S3ObjectBrowserProps> = ({
             <ArrowLeft className="w-4 h-4" />
           </Button>
 
-          <div className="flex items-center gap-1 text-sm min-w-0 overflow-hidden">
+          <div
+            title={[connectionLabel, currentBucket, currentPrefix].filter(Boolean).join(' / ')}
+            className="flex items-center gap-1 text-sm min-w-0 overflow-hidden"
+          >
+            {connectionLabel && (
+              <span className="max-w-[22%] truncate text-muted-foreground">
+                {connectionLabel} /
+              </span>
+            )}
             <button
               type="button"
               onClick={() => navigateToBreadcrumb(-1)}
-              className="text-primary hover:underline flex-shrink-0"
+              className="text-primary hover:underline flex-shrink-0 max-w-[48%] truncate"
             >
               {currentBucket}
             </button>
-            {breadcrumbs.map((crumb, idx) => (
-              <React.Fragment key={breadcrumbs.slice(0, idx + 1).join('/')}>
-                <ChevronRight className="w-4 h-4 text-muted-foreground/60 flex-shrink-0" />
-                <button
-                  type="button"
-                  onClick={() => navigateToBreadcrumb(idx)}
-                  className={cn(
-                    'truncate',
-                    idx === breadcrumbs.length - 1
-                      ? 'text-foreground'
-                      : 'text-primary hover:underline'
-                  )}
-                >
-                  {crumb}
-                </button>
-              </React.Fragment>
-            ))}
+            {breadcrumbs.length > 2 && <span className="text-muted-foreground">/ …</span>}
+            {breadcrumbs.map(
+              (crumb, idx) =>
+                idx >= breadcrumbs.length - 2 && (
+                  <React.Fragment key={breadcrumbs.slice(0, idx + 1).join('/')}>
+                    <ChevronRight className="w-4 h-4 text-muted-foreground/60 flex-shrink-0" />
+                    <button
+                      type="button"
+                      onClick={() => navigateToBreadcrumb(idx)}
+                      className={cn(
+                        'truncate',
+                        idx === breadcrumbs.length - 1
+                          ? 'text-foreground'
+                          : 'text-primary hover:underline'
+                      )}
+                    >
+                      {crumb}
+                    </button>
+                  </React.Fragment>
+                )
+            )}
           </div>
         </div>
 
         <div className="flex items-center gap-2 flex-shrink-0">
-          {selectedKeys.size > 0 && (
+          {activeTab === 'files' && selectedKeys.size > 0 && (
             <Button
               type="button"
               variant="ghost"
@@ -318,7 +341,9 @@ export const S3ObjectBrowser: React.FC<S3ObjectBrowserProps> = ({
           { id: 'settings', label: t('common.settings'), icon: <Settings className="w-4 h-4" /> },
         ]}
         activeTab={activeTab}
-        onChange={(id) => setActiveTab(id as S3Tab)}
+        onChange={(id) => {
+          if (id === 'files' || id === 'settings') setActiveTab(id);
+        }}
         className="bg-surface no-drag"
       />
 
@@ -343,27 +368,29 @@ export const S3ObjectBrowser: React.FC<S3ObjectBrowserProps> = ({
                   <th className="w-10 px-2 py-2" />
                   <th className="text-left px-4 py-2 font-medium">{t('files.name')}</th>
                   <th className="text-right px-4 py-2 font-medium w-24">{t('files.size')}</th>
-                  <th className="text-right px-4 py-2 font-medium min-w-[180px]">{t('files.modified')}</th>
+                  <th className="text-right px-4 py-2 font-medium min-w-[180px]">
+                    {t('files.modified')}
+                  </th>
                   <th className="w-20 px-2 py-2" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {currentPrefix && (
                   <tr className="hover:bg-surface cursor-pointer" onClick={() => navigateUp()}>
-                    <td className="px-2 py-2 align-middle" />
-                    <td className="px-4 py-2 align-middle">
+                    <td className="px-2 py-0 align-middle h-8" />
+                    <td className="px-4 py-0 align-middle h-8">
                       <div className="flex items-center gap-2">
-                        <FolderOpen className="w-4 h-4 text-warning" />
+                        <Folder className="w-4 h-4 shrink-0 text-accent" />
                         <span className="text-sm text-foreground">..</span>
                       </div>
                     </td>
-                    <td className="px-4 py-2 text-right text-sm text-muted-foreground/60 align-middle">
+                    <td className="px-4 h-8 py-0 text-right text-xs tabular-nums text-muted-foreground/60 align-middle">
                       -
                     </td>
-                    <td className="px-4 py-2 text-right text-sm text-muted-foreground/60 align-middle whitespace-nowrap">
+                    <td className="px-4 h-8 py-0 text-right text-xs tabular-nums text-muted-foreground/60 align-middle whitespace-nowrap">
                       -
                     </td>
-                    <td className="px-2 py-2 align-middle" />
+                    <td className="px-2 py-0 align-middle h-8" />
                   </tr>
                 )}
                 {paddingTop > 0 && (
@@ -374,91 +401,94 @@ export const S3ObjectBrowser: React.FC<S3ObjectBrowserProps> = ({
                 {virtualRows.map((row) => {
                   const obj = objects[row.index];
                   return (
-                  <tr
-                    key={obj.key}
-                    data-index={row.index}
-                    aria-rowindex={row.index + 2 + (currentPrefix ? 1 : 0)}
-                    ref={virtualizer.measureElement}
-                    className={cn(
-                      'hover:bg-surface cursor-pointer transition-colors',
-                      selectedKeys.has(obj.key) && 'bg-primary/20'
-                    )}
-                    onClick={() => handleObjectClick(obj)}
-                    onDoubleClick={() => handleObjectDoubleClick(obj)}
-                    onContextMenu={(e) => handleContextMenu(e, obj)}
-                  >
-                    <td className="px-2 py-2 align-middle">
-                      <div className="flex items-center justify-center h-full">
-                        {!obj.isFolder && (
-                          <input
-                            type="checkbox"
-                            checked={selectedKeys.has(obj.key)}
-                            onChange={(e) => {
-                              e.stopPropagation();
-                              handleSelectToggle(obj.key, obj.isFolder);
-                            }}
-                            onClick={(e) => e.stopPropagation()}
-                            className="w-4 h-4 rounded border-border bg-background text-primary focus:ring-primary"
-                          />
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-4 py-2 align-middle">
-                      <div
-                        className="flex items-center gap-2"
-                        onMouseEnter={(e) => handleImageHover(e, obj)}
-                        onMouseLeave={handleImageLeave}
-                      >
-                        {obj.isFolder ? (
-                          <FolderOpen className="w-4 h-4 text-warning" />
-                        ) : (
-                          <File className="w-4 h-4 text-muted-foreground" />
-                        )}
-                        <span
-                          className="text-sm text-foreground truncate max-w-[300px]"
-                          title={obj.name}
-                        >
-                          {obj.name}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="px-4 py-2 text-right text-sm text-muted-foreground align-middle">
-                      {obj.isFolder ? '-' : formatBytes(obj.size)}
-                    </td>
-                    <td className="px-4 py-2 text-right text-sm text-muted-foreground align-middle whitespace-nowrap">
-                      {obj.isFolder ? '-' : formatDate(obj.lastModified)}
-                    </td>
-                    <td className="px-2 py-2 align-middle">
-                      {!obj.isFolder && (
-                        <div className="flex items-center justify-end gap-1">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={async (e) => {
-                              e.stopPropagation();
-                              const url = await presignedUrlMutation.mutateAsync(obj.key);
-                              if (url) window.open(url, '_blank');
-                            }}
-                            className="no-drag"
-                            title={t('s3.openInBrowser')}
-                          >
-                            <ExternalLink className="w-4 h-4" />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={(e) => handleContextMenu(e, obj)}
-                            className="no-drag"
-                            title={t('snippets.moreActions')}
-                          >
-                            <MoreVertical className="w-4 h-4" />
-                          </Button>
-                        </div>
+                    <tr
+                      key={obj.key}
+                      data-index={row.index}
+                      aria-rowindex={row.index + 2 + (currentPrefix ? 1 : 0)}
+                      ref={virtualizer.measureElement}
+                      className={cn(
+                        'hover:bg-surface cursor-pointer transition-colors',
+                        selectedKeys.has(obj.key) && 'bg-primary/10'
                       )}
-                    </td>
-                  </tr>
+                      onClick={() => handleObjectClick(obj)}
+                      onDoubleClick={() => handleObjectDoubleClick(obj)}
+                      onContextMenu={(e) => handleContextMenu(e, obj)}
+                    >
+                      <td className="px-2 py-0 align-middle h-8">
+                        <div className="flex items-center justify-center h-full">
+                          {!obj.isFolder && (
+                            <input
+                              type="checkbox"
+                              aria-label={obj.name}
+                              checked={selectedKeys.has(obj.key)}
+                              onChange={(e) => {
+                                e.stopPropagation();
+                                handleSelectToggle(obj.key, obj.isFolder);
+                              }}
+                              onClick={(e) => e.stopPropagation()}
+                              className="w-4 h-4 rounded border-border bg-background text-primary focus:ring-primary"
+                            />
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-0 align-middle h-8">
+                        <div
+                          className="flex items-center gap-2"
+                          onMouseEnter={(e) => handleImageHover(e, obj)}
+                          onMouseLeave={handleImageLeave}
+                        >
+                          {obj.isFolder ? (
+                            <Folder className="w-4 h-4 shrink-0 text-accent" />
+                          ) : (
+                            <File className="w-4 h-4 text-muted-foreground" />
+                          )}
+                          <span
+                            className="text-sm text-foreground truncate max-w-[300px]"
+                            title={obj.name}
+                          >
+                            {obj.name}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="px-4 h-8 py-0 text-right text-xs tabular-nums text-muted-foreground align-middle">
+                        {obj.isFolder ? '-' : formatBytes(obj.size)}
+                      </td>
+                      <td className="px-4 h-8 py-0 text-right text-xs tabular-nums text-muted-foreground align-middle whitespace-nowrap">
+                        {obj.isFolder ? '-' : formatDate(obj.lastModified)}
+                      </td>
+                      <td className="px-2 py-0 align-middle h-8">
+                        {!obj.isFolder && (
+                          <div className="flex items-center justify-end gap-1">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                const url = await presignedUrlMutation.mutateAsync({
+                                  key: obj.key,
+                                });
+                                if (url) window.open(url, '_blank');
+                              }}
+                              className="no-drag w-7 h-7 px-0!"
+                              title={t('s3.openInBrowser')}
+                            >
+                              <ExternalLink className="w-4 h-4" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={(e) => handleContextMenu(e, obj)}
+                              className="no-drag w-7 h-7 px-0!"
+                              title={t('snippets.moreActions')}
+                            >
+                              <MoreVertical className="w-4 h-4" />
+                            </Button>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
                   );
                 })}
                 {paddingBottom > 0 && (
@@ -487,7 +517,9 @@ export const S3ObjectBrowser: React.FC<S3ObjectBrowserProps> = ({
           )}
           {objectsQuery.hasNextPage && (
             <div className="flex items-center justify-between px-4 py-2 border-t border-border text-sm">
-              <span className="text-muted-foreground">{t('s3.objectCount', { count: objects.length })}</span>
+              <span className="text-muted-foreground">
+                {t('s3.objectCount', { count: objects.length })}
+              </span>
               <Button
                 variant="ghost"
                 size="sm"
@@ -505,10 +537,10 @@ export const S3ObjectBrowser: React.FC<S3ObjectBrowserProps> = ({
       {contextMenu && (
         <div
           role="menu"
-          className="fixed bg-surface border border-border rounded-md shadow-xl py-1 z-50 w-48"
+          className="fixed bg-surface border border-border rounded-md shadow-xl py-1 z-50 w-56"
           style={{
-            left: Math.min(contextMenu.x, window.innerWidth - 200),
-            top: Math.min(contextMenu.y, window.innerHeight - 100),
+            left: Math.min(contextMenu.x, window.innerWidth - 226),
+            top: Math.min(contextMenu.y, window.innerHeight - 130),
           }}
           onClick={(e) => e.stopPropagation()}
           onKeyDown={(e) => e.key === 'Escape' && setContextMenu(null)}
@@ -518,8 +550,16 @@ export const S3ObjectBrowser: React.FC<S3ObjectBrowserProps> = ({
             className="w-full flex items-center gap-2 px-3 py-2 text-sm text-foreground hover:bg-primary hover:text-primary-foreground transition-colors text-left"
             onClick={() => handleContextMenuAction('open')}
           >
+            <ExternalLink className="w-4 h-4" />
+            {t('s3.openInBrowser')}
+          </button>
+          <button
+            type="button"
+            className="flex w-full items-center gap-2 px-3 py-2 text-sm text-foreground hover:bg-primary hover:text-primary-foreground"
+            onClick={() => handleContextMenuAction('download')}
+          >
             <Download className="w-4 h-4" />
-            {t('s3.downloadOpen')}
+            {t('s3.download')}
           </button>
           <button
             type="button"

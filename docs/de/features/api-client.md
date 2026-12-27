@@ -14,7 +14,7 @@ Requests liegen in Ordnern in der Seitenleiste. Ordner lassen sich verschachteln
 - **Neue Anfrage** / **Neuer Ordner** über die Seitenleiste oder das Kontextmenü eines Ordners. Umbenennen, duplizieren (`<name> (Copy)`), nach oben/unten verschieben, nach Name sortieren und löschen im selben Menü.
 - Das Filterfeld durchsucht Name, Methode oder URL. Esc leert es.
 - Methoden: GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS.
-- Der Editor hat die Bereiche **Parameter**, **Auth**, **Header**, **Body**, **Variablen**, **Tests** und **Einstellungen**. Badges zeigen, was ausgefüllt ist.
+- Der Editor hat die Bereiche **Parameter**, **Auth**, **Header**, **Body**, **Variablen**, **Tests** und **Einstellungen**. Badges zeigen, was ausgefüllt ist. In einem schmalen Bereich erreichst du die weiteren Tabs über **Mehr**.
 - **Parameter** werden an eine bereits in der URL vorhandene Query angehängt; die Kodierung der URL selbst bleibt wie eingetippt. Nur aktivierte Zeilen mit einem Key werden gesendet.
 - Header- und Parameter-Zeilen lassen sich einzeln umschalten, mit den Sammelaktionen **Alle aktivieren**, **Alle deaktivieren** und **Deaktivierte löschen**.
 - Wechsle zwischen horizontalem und vertikalem Layout; die Panels sind in der Größe veränderbar.
@@ -199,12 +199,14 @@ Wähle den Body-Typ **GraphQL**, um einen Query-Editor, **Variablen (JSON)** und
 
 Stelle einen Request im Menü der URL-Leiste auf **WebSocket** um und verbinde dich dann.
 
-![WebSocket-Sitzung mit gesendeten und empfangenen Nachrichten](/screenshots/api-websocket.png)
+![Suche in WebSocket-Nachrichten](/screenshots/api-websocket.png)
 
 - Nutzt dieselbe Auth, dieselben Variablen, Cookies, TLS-Einstellung und SSH-Route wie HTTP-Requests. Der Timeout gilt für den Handshake.
 - Sende **Text**-Nachrichten mit ⌘↩ aus dem Eingabefeld; **JSON formatieren** räumt die Nachricht auf. Empfangene Binärnachrichten erscheinen als Platzhalter mit ihrer Größe.
 - Nachrichten bis 4 MB. Das Log behält die letzten 1000 Nachrichten (oder rund 5 Millionen Zeichen).
 - Keine Komprimierung und keine Subprotokolle.
+
+Bei WebSocket und Server-Sent Events kannst du Nachrichten durchsuchen und zum Lesen hochscrollen. Klicke auf die Anzahl neuer Nachrichten, um wieder zum neuesten Eintrag zu springen.
 
 ## Server-Sent Events
 
@@ -212,7 +214,7 @@ Eine Antwort mit `Content-Type: text/event-stream` wird live als Liste von Event
 
 ## Collection-Runner und Tests
 
-**Ordner ausführen** führt jeden gespeicherten Request in einem Ordner nacheinander aus (Unterordner zuerst, in der Reihenfolge der Seitenleiste), bis zu 500 Requests. Nicht gespeicherte Änderungen werden nicht berücksichtigt und WebSocket-Requests übersprungen. Aktiviere **Beim ersten Fehler anhalten**, um früh zu stoppen.
+**Ordner ausführen** führt jeden gespeicherten Request in einem Ordner nacheinander aus (Unterordner zuerst, in der Reihenfolge der Seitenleiste), bis zu 500 Requests. Nicht gespeicherte Änderungen werden nicht berücksichtigt und WebSocket-Requests übersprungen. Aktiviere **Beim ersten Fehler anhalten**, um früh zu stoppen. Bei einer fehlgeschlagenen Prüfung öffnet **Zur Bedingung** die zugehörige Regel im Request-Editor.
 
 ### Assertions
 

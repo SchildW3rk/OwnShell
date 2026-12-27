@@ -10,7 +10,17 @@
  */
 
 import React, { useMemo, useCallback, useEffect, useState } from 'react';
-import { Key, User, Lock, Hash, ArrowDownFromLine, Eye, EyeOff, ShieldCheck, Loader2 } from 'lucide-react';
+import {
+  Key,
+  User,
+  Lock,
+  Hash,
+  ArrowDownFromLine,
+  Eye,
+  EyeOff,
+  ShieldCheck,
+  Loader2,
+} from 'lucide-react';
 import { cn } from '@ownshell/ui';
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
@@ -23,6 +33,7 @@ import { RequestAuthType } from '@ownshell/core';
 // ============================================
 
 interface AuthEditorProps {
+  inheritedFrom?: string;
   authType: RequestAuthType;
   authConfig: string;
   onAuthTypeChange: (type: RequestAuthType) => void;
@@ -170,7 +181,11 @@ const PasswordInput: React.FC<{
 
 type SecretField = 'token' | 'password' | 'value' | 'clientSecret';
 const storedFlag = (field: SecretField) =>
-  `has${field[0].toUpperCase()}${field.slice(1)}` as 'hasToken' | 'hasPassword' | 'hasValue' | 'hasClientSecret';
+  `has${field[0].toUpperCase()}${field.slice(1)}` as
+    | 'hasToken'
+    | 'hasPassword'
+    | 'hasValue'
+    | 'hasClientSecret';
 
 /**
  * A secret stored encrypted in the main process: empty keeps it, typing replaces it,
@@ -421,7 +436,9 @@ const OAuth2Editor: React.FC<{
 }> = ({ config, onChange, owner, buildConfig }) => {
   const { t } = useTranslation();
   const grantType = config.grantType ?? 'client_credentials';
-  const [status, setStatus] = useState<{ hasToken: boolean; expiresAt: number | null } | null>(null);
+  const [status, setStatus] = useState<{ hasToken: boolean; expiresAt: number | null } | null>(
+    null
+  );
   const [pending, setPending] = useState(false);
   const [resourceOrigin, setResourceOrigin] = useState('');
   const ownerType = owner?.type;
@@ -439,11 +456,19 @@ const OAuth2Editor: React.FC<{
     if (!owner || !buildConfig) return;
     setPending(true);
     try {
-      const result = await window.electronAPI.apiClient.oauth.getToken(buildConfig(), owner, resourceOrigin.trim() || undefined);
+      const result = await window.electronAPI.apiClient.oauth.getToken(
+        buildConfig(),
+        owner,
+        resourceOrigin.trim() || undefined
+      );
       if (result.ok) toast.success(t('api.auth.oauth2.tokenReceived'));
       else toast.error(sendErrorMessage(result, t));
     } catch (error) {
-      toast.error(t('api.errors.requestFailed', { error: error instanceof Error ? error.message : String(error) }));
+      toast.error(
+        t('api.errors.requestFailed', {
+          error: error instanceof Error ? error.message : String(error),
+        })
+      );
     } finally {
       setPending(false);
       void refreshStatus();
@@ -592,6 +617,7 @@ const OAuth2Editor: React.FC<{
 // ============================================
 
 export const AuthEditor: React.FC<AuthEditorProps> = ({
+  inheritedFrom,
   authType,
   authConfig,
   onAuthTypeChange,
@@ -659,7 +685,11 @@ export const AuthEditor: React.FC<AuthEditorProps> = ({
             <div className="text-center">
               <ArrowDownFromLine className="w-12 h-12 text-muted-foreground mx-auto mb-3" />
               <p className="text-sm text-muted-foreground">
-                {t(isCollection ? 'api.auth.inheritCollection' : 'api.auth.inherit')}
+                {isCollection
+                  ? t('api.auth.inheritCollection')
+                  : inheritedFrom
+                    ? t('api.inheritedFrom', { name: inheritedFrom })
+                    : t('api.noInheritedAuth')}
               </p>
             </div>
           </div>

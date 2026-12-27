@@ -11,6 +11,7 @@ import { Modal, Button, Input } from '@ownshell/ui';
 import { Database, Loader2 } from 'lucide-react';
 
 interface CreateDatabaseDialogProps {
+  targetLabel?: string;
   isOpen: boolean;
   onClose: () => void;
   onConfirm: (name: string, options?: Record<string, unknown>) => void;
@@ -19,6 +20,7 @@ interface CreateDatabaseDialogProps {
 }
 
 export const CreateDatabaseDialog: React.FC<CreateDatabaseDialogProps> = ({
+  targetLabel,
   isOpen,
   onClose,
   onConfirm,
@@ -69,6 +71,9 @@ export const CreateDatabaseDialog: React.FC<CreateDatabaseDialogProps> = ({
   return (
     <Modal isOpen={isOpen} onClose={handleClose} title={t('db.createDatabase', 'Create Database')}>
       <form onSubmit={handleSubmit} className="space-y-4">
+        {targetLabel && (
+          <p className="break-all font-mono text-xs text-muted-foreground">{targetLabel}</p>
+        )}
         {/* Database Name */}
         <div>
           <label htmlFor="db-name" className="block text-sm font-medium text-foreground mb-1">

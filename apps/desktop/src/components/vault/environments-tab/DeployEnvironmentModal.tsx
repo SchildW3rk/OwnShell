@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 
 interface DeployEnvironmentModalProps {
   environment: VaultEnvironmentsTable;
+  hostLabel: string | undefined;
   deployPath: string;
   isDeploying: boolean;
   onDeployPathChange: (deployPath: string) => void;
@@ -15,6 +16,7 @@ interface DeployEnvironmentModalProps {
 
 export const DeployEnvironmentModal: React.FC<DeployEnvironmentModalProps> = ({
   environment,
+  hostLabel,
   deployPath,
   isDeploying,
   onDeployPathChange,
@@ -25,23 +27,36 @@ export const DeployEnvironmentModal: React.FC<DeployEnvironmentModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
-      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
+      <div
+        className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+        onClick={isDeploying ? undefined : onClose}
+      />
 
       <div
-        className="relative w-full max-w-md rounded-lg border border-border bg-card p-6 shadow-2xl transition-colors duration-200"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="deploy-title"
+        className="shell-dialog relative w-full max-w-md rounded-lg border border-border bg-card p-6 shadow-2xl transition-colors duration-200"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 className="mb-4 text-xl font-semibold text-foreground">
+        <h2 id="deploy-title" className="mb-4 text-xl font-semibold text-foreground">
           {t('vault.deployModalTitle')}
         </h2>
-        <p className="mb-4 text-sm text-muted-foreground">
-          {t('vault.deployModalSubtitle', { name: environment.name })}
-        </p>
+        <dl className="mb-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 border-y border-border py-3 text-sm [overflow-wrap:anywhere]">
+          <dt className="text-muted-foreground">{t('vault.project')}</dt>
+          <dd>
+            {environment.project} / {environment.name}
+          </dd>
+          <dt className="text-muted-foreground">{t('vault.deployHost')}</dt>
+          <dd className="font-mono">{hostLabel ?? t('vault.hostNotFound')}</dd>
+        </dl>
         <div className="mb-4">
-          <label className="mb-1 block text-sm text-muted-foreground">
+          <label htmlFor="deploy-path" className="mb-1 block text-sm text-muted-foreground">
             {t('vault.remotePath')}
           </label>
           <input
+            id="deploy-path"
+            disabled={isDeploying}
             type="text"
             value={deployPath}
             onChange={(e) => onDeployPathChange(e.target.value)}
@@ -51,10 +66,10 @@ export const DeployEnvironmentModal: React.FC<DeployEnvironmentModalProps> = ({
           <p className="mt-1 text-xs text-muted-foreground">{t('vault.remotePathHint')}</p>
         </div>
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" disabled={isDeploying} onClick={onClose}>
             {t('vault.cancel')}
           </Button>
-          <Button onClick={onDeploy} disabled={isDeploying || !deployPath}>
+          <Button onClick={onDeploy} disabled={isDeploying || !deployPath.trim() || !hostLabel}>
             {isDeploying ? <Loader2 className="h-4 w-4 animate-spin" /> : t('vault.deploy')}
           </Button>
         </div>

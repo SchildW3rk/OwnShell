@@ -1,5 +1,7 @@
 import type { IpcRenderer } from 'electron';
 import type { MongoDocumentSnapshot } from '../db-explorer/adapters/mongodb-adapter-types';
+import type { QueryDraft } from '../../src/components/db-explorer/mongodb-browser/mongo-query';
+import type { QueryResult, SavedQuery } from '../ipc/database-explorer/mongo-queries';
 
 export function createRedisApi(ipcRenderer: IpcRenderer) {
   return {
@@ -80,6 +82,29 @@ export function createRedisApi(ipcRenderer: IpcRenderer) {
 
 export function createMongodbApi(ipcRenderer: IpcRenderer) {
   return {
+    listQueries: (connectionId: string, collection: string): Promise<QueryResult<SavedQuery[]>> =>
+      ipcRenderer.invoke('mongodb:list-queries', { connectionId, collection }),
+    openQuery: (
+      connectionId: string,
+      collection: string,
+      id: string
+    ): Promise<QueryResult<{ entry: SavedQuery; draft: QueryDraft }>> =>
+      ipcRenderer.invoke('mongodb:open-query', { connectionId, collection, id }),
+    saveQuery: (
+      connectionId: string,
+      collection: string,
+      name: string,
+      draft: QueryDraft,
+      previous?: SavedQuery
+    ): Promise<QueryResult<SavedQuery>> =>
+      ipcRenderer.invoke('mongodb:save-query', {
+        connectionId,
+        collection,
+        name,
+        draft: JSON.stringify(draft),
+        previous,
+      }),
+
     // Server info
     serverInfo: (connectionId: string) =>
       ipcRenderer.invoke('mongodb:server-info', { connectionId }),

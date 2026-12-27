@@ -22,7 +22,7 @@ Ein Klick auf das Lesezeichen-Symbol neben dem Filter speichert ihn als **Ansich
 
 ### Aus ~/.ssh/config importieren
 
-Klicke im Kopf der Server-Liste auf **Aus ~/.ssh/config importieren** (oder suche danach mit ⌘K). OwnShell zeigt die konkreten Hosts aus deiner SSH-Config mit Benutzer, Adresse, Port und Jump Host. Bereits vorhandene Hosts sind nicht ausgewählt.
+Wähle im Kopf der Server-Liste **Werkzeuge → Aus ~/.ssh/config importieren** (oder suche danach mit ⌘K). OwnShell zeigt die konkreten Hosts aus deiner SSH-Config mit Benutzer, Adresse, Port und Jump Host. Bereits vorhandene Hosts sind nicht ausgewählt.
 
 - Gelesen werden `HostName`, `User`, `Port`, `IdentityFile` und `ProxyJump`; `%h`, `%n`, `%r`, `%d` und `~` werden aufgelöst. Platzhalter-Einträge (`Host *`) liefern nur Standardwerte. `Include` und `Match` werden übersprungen, und OwnShell weist darauf hin.
 - Für jede Schlüsseldatei wählst du: in den verschlüsselten Vault kopieren (mit Passphrase, falls sie eine hat), einen Schlüssel aus dem Vault nehmen oder keinen Schlüssel. Hosts ohne Schlüssel nutzen Passwort-Anmeldung; das Passwort gibst du beim Verbinden ein.
@@ -34,7 +34,7 @@ OwnShell liest nur `~/.ssh/config` und die darin genannten Schlüsseldateien. Es
 
 ## SSH-Schlüssel
 
-Schlüssel verwaltest du unter **Tresor → SSH-Schlüssel**.
+Schlüssel verwaltest du unter **Sicherheit → SSH-Schlüssel**.
 
 - **Schlüssel importieren** liest eine private Schlüsseldatei im OpenSSH- oder PEM-Format ein (OwnShell erzeugt keine Schlüssel).
 - Gib die Passphrase ein, falls der Schlüssel eine hat. Schlüssel und Passphrase werden verschlüsselt gespeichert.
@@ -82,7 +82,7 @@ Verliert ein Terminal die Verbindung, zeigt es **Enter drücken, um neu zu verbi
 
 ## Befehl auf mehreren Hosts ausführen
 
-Klicke im Kopf der Server-Liste auf das Terminal-Symbol **Befehl auf mehreren Hosts ausführen** (auch über ⌘K), um einen Befehl auf bis zu 50 SSH-Hosts gleichzeitig auszuführen.
+Wähle im Kopf der Server-Liste **Werkzeuge → Befehl auf mehreren Hosts ausführen** (auch über ⌘K), um einen Befehl auf bis zu 50 SSH-Hosts gleichzeitig auszuführen.
 
 1. Hosts auswählen. Filter und gespeicherte Ansichten funktionieren auch hier; **Angezeigte auswählen** wählt alles, was der Filter zeigt.
 2. Befehl eingeben und **Auf N Hosts ausführen** oder ⌘Enter drücken. OwnShell fragt noch einmal nach, bevor etwas läuft.

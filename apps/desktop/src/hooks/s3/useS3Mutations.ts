@@ -153,7 +153,7 @@ export function useDeleteS3Objects(connectionId: string | null, bucket: string |
  */
 export function useGetPresignedUrl(connectionId: string | null, bucket: string | null) {
   return useMutation({
-    mutationFn: async (key: string): Promise<string> => {
+    mutationFn: async ({ key, download }: { key: string; download?: boolean }): Promise<string> => {
       if (!connectionId || !bucket) {
         throw new Error('Missing connection or bucket');
       }
@@ -165,6 +165,7 @@ export function useGetPresignedUrl(connectionId: string | null, bucket: string |
         bucket,
         key,
         expiresIn: 3600,
+        download,
       });
 
       if (result.success && result.url) {

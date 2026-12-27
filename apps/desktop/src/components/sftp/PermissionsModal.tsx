@@ -171,15 +171,19 @@ export const PermissionsModal: React.FC<PermissionsModalProps> = ({
   );
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-      <div className="bg-surface border border-border rounded-lg shadow-xl w-[480px] max-w-[90vw]">
+    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50">
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="shell-dialog bg-surface border border-border rounded-lg shadow-xl w-[480px] max-w-[90vw]"
+      >
         {/* Header */}
-        <div className="flex items-center gap-3 px-6 py-4 border-b border-border">
+        <div className="flex items-center gap-3 px-5 py-3.5 border-b border-border">
           <div className="w-10 h-10 rounded-lg bg-primary/20 flex items-center justify-center">
             <Shield className="w-5 h-5 text-primary" />
           </div>
           <div className="flex-1 min-w-0">
-            <h3 className="text-lg font-semibold text-foreground">{t('permissions.title')}</h3>
+            <h3 className="text-base font-semibold text-foreground">{t('permissions.title')}</h3>
             <p className="text-sm text-muted-foreground truncate">{file.name}</p>
           </div>
         </div>

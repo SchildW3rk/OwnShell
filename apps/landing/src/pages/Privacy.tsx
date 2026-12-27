@@ -43,7 +43,7 @@ export function Privacy() {
       <section className="mb-8">
         <h2 className="text-xl font-semibold text-white mb-4">{m.legal_privacy_contact_title()}</h2>
         <p className="text-[#969696] leading-relaxed">{m.legal_privacy_contact_text()}</p>
-        <p className="text-[#06b6d4] mt-2">r.schober@outlook.com</p>
+        <p className="text-flare mt-2">r.schober@outlook.com</p>
       </section>
     </LegalLayout>
   );

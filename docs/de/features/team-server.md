@@ -43,14 +43,14 @@ docker compose exec wireguard /app/show-peer phone
 
 ## Team einrichten
 
-1. Öffne in OwnShell **Vault → Team-Server**. Server in deinem Netzwerk erscheinen unter **Team-Server in deinem Netzwerk**. Hinter einem VPN gibst du die Adresse unter **Über Adresse oder Einladungslink verbinden** ein.
+1. Öffne in OwnShell **Sicherheit → Team-Server**. Server in deinem Netzwerk erscheinen unter **Team-Server in deinem Netzwerk**. Hinter einem VPN gibst du die Adresse unter **Über Adresse oder Einladungslink verbinden** ein.
 2. Klicke auf **Einrichten**, gib einen Team-Namen und den Einrichtungscode aus dem Log ein.
 3. Du bist jetzt **Admin**. Klicke auf **Geteilte Einträge wählen** und hake die Hosts, Schlüssel, Snippets und Zugangsdaten an.
 4. Erstelle gleich einen **Wiederherstellungscode** (siehe [unten](#wenn-der-admin-mac-verloren-geht)). OwnShell erinnert dich daran, bis du es tust.
 
 ## Mac hinzufügen
 
-1. Öffne auf dem neuen Mac **Vault → Team-Server** und klicke neben dem Team auf **Beitreten**, oder verbinde dich mit dem Einladungslink aus **Mitglieder**.
+1. Öffne auf dem neuen Mac **Sicherheit → Team-Server** und klicke neben dem Team auf **Beitreten**, oder verbinde dich mit dem Einladungslink aus **Mitglieder**.
 2. Der neue Mac zeigt einen **Freigabecode**, zum Beispiel `C629-8G53`.
 3. Öffne auf dem Mac eines Admins **Mitglieder**. Das neue Gerät wartet unter **Warten auf Freigabe** mit seinem Code. Vergleiche den Code (persönlich, am Telefon oder im Chat), wähle das Recht und klicke auf **Freigeben**.
 
@@ -103,7 +103,7 @@ Klicke unter **Mitglieder** auf **Entfernen**. Das Gerät verliert den Zugriff, 
 Mac kaputt oder gestohlen? Mit dem **Wiederherstellungscode** übernimmt ein neuer Mac das Team:
 
 1. Öffne auf dem Mac eines Admins **Mitglieder** und klicke auf **Wiederherstellungscode erstellen**. Bewahre den Code (8 Gruppen wie `AH3N-5ETP-…`) im Passwortmanager auf oder drucke ihn aus und lege ihn sicher ab. Er wird nur einmal angezeigt; OwnShell speichert ihn nicht. **Neuen Code erstellen** ersetzt ihn, der alte gilt dann nicht mehr.
-2. Sind alle Admin-Macs verloren: Öffne auf einem neuen Mac **Vault → Team-Server**, klicke beim Team auf **Beitreten** und dann auf **Ich habe einen Wiederherstellungscode**. Gib den Code ein und klicke auf **Wiederherstellen**. Der neue Mac wird Admin und bekommt alle geteilten Einträge.
+2. Sind alle Admin-Macs verloren: Öffne auf einem neuen Mac **Sicherheit → Team-Server**, klicke beim Team auf **Beitreten** und dann auf **Ich habe einen Wiederherstellungscode**. Gib den Code ein und klicke auf **Wiederherstellen**. Der neue Mac wird Admin und bekommt alle geteilten Einträge.
 3. Öffne **Mitglieder** und **entferne** den verlorenen Mac. Das Team bekommt einen neuen Schlüssel, der verlorene Mac kann neue Änderungen nicht mehr lesen.
 
 Wer den Wiederherstellungscode hat, kann das Team verwalten. Behandle ihn wie das Root-Passwort eines Servers. Ein zweiter Admin-Mac ist ebenfalls ein Backup.

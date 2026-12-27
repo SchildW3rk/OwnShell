@@ -33,10 +33,10 @@ export const SidebarSection: React.FC<SidebarSectionProps> = ({
   headerActions,
 }) => {
   return (
-    <div className="flex flex-col h-full">
+    <div className="@container flex flex-col h-full">
       {/* Section Header - Fixed height h-10 (40px) */}
       <div className="flex-shrink-0 h-10 flex items-center justify-between px-3 border-b border-shell-panel-border">
-        <span className="text-xs font-semibold text-shell-panel-muted uppercase tracking-wider">
+        <span className="font-mono text-[0.7rem] font-semibold uppercase tracking-[0.1em] text-shell-panel-foreground">
           {title}
         </span>
 

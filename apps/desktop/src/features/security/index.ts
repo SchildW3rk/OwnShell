@@ -7,7 +7,6 @@ export const securityFeature: OwnShellFeature = {
   labelKey: 'sidebar.security',
   fallbackLabel: 'Security',
   icon: Shield,
-  countKey: 'securityItems',
   releaseState: 'enabled',
   placement: 'primary',
   order: 50,

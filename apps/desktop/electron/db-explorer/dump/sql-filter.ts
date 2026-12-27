@@ -41,7 +41,6 @@ const reject = (reason: string): never => {
 
 // psqlscan.l: space is [ \t\n\r\f] (\v only since psql 16, so it is rejected), newline [\n\r].
 const PG_SPACE = /[ \t\n\r\f]/;
-const PG_CONTROL = /[\0-\x1f\x7f]/;
 const PG_IDENT_START = /[A-Za-z_\x80-\xff]/;
 const PG_IDENT_CHAR = /[A-Za-z0-9_$\x80-\xff]/;
 const PG_IDENT = /[A-Za-z0-9_$\x80-\xff]*/y;
@@ -235,7 +234,8 @@ class PostgresLineFilter implements LineFilter {
         lineTokens++;
         this.statementTokens++;
         if (c === '\\') reject('psql meta-command');
-        if (PG_CONTROL.test(c)) reject('control character');
+        const code = c.charCodeAt(0);
+        if (code < 0x20 || code === 0x7f) reject('control character');
         if (c === "'") {
           this.state = 'quote';
           this.quote = prefixAt === i ? prefix : 'plain';

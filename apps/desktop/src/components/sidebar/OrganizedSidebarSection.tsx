@@ -32,6 +32,7 @@ import { SidebarSection } from './SidebarSection';
 
 export interface SidebarItemOrganizationActions {
   isFavorite: boolean;
+  favoriteFolder?: string;
   onToggleFavorite: () => void;
   folderMenuItems: DropdownMenuItem[];
 }
@@ -230,6 +231,7 @@ export function OrganizedSidebarSection<TItem>({
 
     return {
       isFavorite,
+      favoriteFolder: isFavorite && itemMeta.folder_id ? folderNames.get(itemMeta.folder_id) : undefined,
       onToggleFavorite: () => runOrganizationUpdate(item, { favorite: isFavorite ? 0 : 1 }),
       folderMenuItems,
     };
@@ -261,11 +263,12 @@ export function OrganizedSidebarSection<TItem>({
         variant="ghost"
         size="sm"
         onClick={onAddItem}
-        className="no-drag h-6 w-6 p-0 text-shell-panel-muted hover:text-shell-panel-foreground"
+        className="no-drag h-6 gap-1 px-1 text-xs text-shell-panel-muted hover:text-shell-panel-foreground"
         title={addTitle}
         aria-label={addTitle}
       >
         <Plus className="w-3.5 h-3.5" />
+        {viewSection === 'hosts' && <span className="hidden @[17rem]:inline">{addTitle}</span>}
       </Button>
     </div>
   );
@@ -281,7 +284,7 @@ export function OrganizedSidebarSection<TItem>({
         {!isBusy && !hasContent ? null : (
           <>
             {items.length > 0 && (
-              <div className="space-y-1 pb-1">
+              <div className="space-y-2 pb-2">
                 <div className="flex items-center gap-1 rounded border border-shell-panel-border px-1.5">
                   <Search aria-hidden className="h-3 w-3 flex-shrink-0 text-shell-panel-muted" />
                   <input
@@ -337,7 +340,7 @@ export function OrganizedSidebarSection<TItem>({
                             }
                             title={t('sidebar.views.delete', { name: view.name })}
                             aria-label={t('sidebar.views.delete', { name: view.name })}
-                            className="no-drag pr-1.5 opacity-60 hover:opacity-100"
+                            className="no-drag pr-1.5 opacity-0 group-hover:opacity-80 group-focus-within:opacity-100 hover:opacity-100"
                           >
                             <X className="h-3 w-3" />
                           </button>
@@ -360,7 +363,7 @@ export function OrganizedSidebarSection<TItem>({
             ) : (
               <>
                 {favorites.length > 0 && (
-                  <div className="space-y-1">
+                  <div className="space-y-1 pb-2">
                     <div className="flex items-center gap-1.5 px-1 py-1 text-[10px] font-semibold uppercase tracking-wider text-shell-panel-muted">
                       <Star className="w-3 h-3 fill-yellow-400 text-yellow-400" />
                       {t('sidebar.favorites', 'Favorites')}
@@ -388,7 +391,7 @@ export function OrganizedSidebarSection<TItem>({
                   ];
 
                   return (
-                    <div key={folder.id} className="space-y-1">
+                    <div key={folder.id} className="space-y-1 pt-1">
                       <div className="group flex items-center gap-1 rounded px-1 py-1 text-shell-panel-muted hover:bg-shell-panel-hover">
                         <button
                           type="button"

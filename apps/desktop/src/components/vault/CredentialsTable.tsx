@@ -9,6 +9,7 @@
  */
 
 import React, { useState, useMemo } from 'react';
+import toast from 'react-hot-toast';
 import { Edit2, Trash2, Eye, EyeOff, Copy, ExternalLink, Check, Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { VaultCredentialsTable } from '@ownshell/core';
@@ -63,9 +64,10 @@ export const CredentialsTable: React.FC<CredentialsTableProps> = ({
       const password = revealedPasswords[id] || (await onDecrypt(id));
       await navigator.clipboard.writeText(password);
       setCopiedId(id);
+      toast.success(t('vault.passwordCopied'));
       setTimeout(() => setCopiedId(null), 2000);
-    } catch (error) {
-      console.error('Failed to copy password:', error);
+    } catch {
+      toast.error(t('vault.passwordCopyFailed'));
     }
   };
 

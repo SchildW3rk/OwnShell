@@ -6,7 +6,7 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { X, Sparkles, Loader2 } from 'lucide-react';
+import { X, Loader2 } from 'lucide-react';
 import { Button } from '@ownshell/ui';
 import { useTranslation } from 'react-i18next';
 
@@ -159,25 +159,21 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ version, isOpen, o
       <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
 
       {/* Modal */}
-      <div className="relative bg-background border border-border rounded-lg shadow-2xl w-full max-w-lg mx-4 max-h-[80vh] flex flex-col">
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="shell-dialog relative bg-background border border-border rounded-lg shadow-2xl w-full max-w-lg mx-4 max-h-[80vh] flex flex-col"
+      >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-border">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
-              <Sparkles className="w-5 h-5 text-primary" />
-            </div>
-            <div>
-              <h2 className="text-lg font-semibold text-foreground">
-                {t('changelog.whatsNew', "What's New")}
-              </h2>
-              <p className="text-sm text-muted-foreground">
-                {t('changelog.version', 'Version {{version}}', { version })}
-              </p>
-            </div>
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-border">
+          <div>
+            <h2 className="text-base font-semibold text-foreground">{t('changelog.whatsNew')}</h2>
+            <p className="text-sm text-muted-foreground">{t('changelog.version', { version })}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label={t('common.close')}
             className="p-2 rounded-md hover:bg-secondary transition-colors"
           >
             <X className="w-5 h-5 text-muted-foreground" />

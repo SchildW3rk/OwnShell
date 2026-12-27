@@ -1,8 +1,15 @@
-import React from 'react';
-import { AlertCircle, CheckCircle, Download, History, Loader2, Upload } from 'lucide-react';
-import { Button, Input, cn } from '@ownshell/ui';
+import React, { useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle,
+  ChevronRight,
+  Download,
+  LockKeyhole,
+  Upload,
+} from 'lucide-react';
+import { Button, ConfirmDialog, FormInput } from '@ownshell/ui';
 import { useTranslation } from 'react-i18next';
-
+import { SettingSwitch } from './SettingSwitch';
 import type { BackupMode } from './types';
 
 const BACKUP_INCLUDES = [
@@ -13,7 +20,10 @@ const BACKUP_INCLUDES = [
   'settings.backupIncludesS3',
   'settings.backupIncludesVault',
   'settings.backupIncludesDatabases',
+  'settings.backupIncludesMongo',
   'settings.backupIncludesProjects',
+  'settings.backupIncludesFolders',
+  'settings.backupIncludesNotes',
   'settings.backupIncludesApi',
 ] as const;
 
@@ -52,194 +62,166 @@ export const DataTab: React.FC<DataTabProps> = ({
 }) => {
   const { t } = useTranslation();
 
+  const [confirmRestore, setConfirmRestore] = useState(false);
+  const exporting = backupMode === 'export';
+  function start(mode: 'export' | 'import') {
+    onResetBackupState();
+    onBackupModeChange(mode);
+  }
+
   return (
-    <div className="max-w-2xl space-y-6">
-      <div>
-        <h3 className="text-lg font-semibold text-foreground">{t('settings.dataStorage')}</h3>
-        <p className="text-sm text-muted-foreground">{t('settings.backupDescription')}</p>
-      </div>
-
-      {backupSuccess && (
-        <div className="flex items-center gap-2 p-3 bg-success/10 border border-success rounded text-sm text-success">
-          <CheckCircle className="w-4 h-4" />
-          <span>{backupSuccess}</span>
-        </div>
-      )}
-
-      {backupError && (
-        <div className="flex items-center gap-2 p-3 bg-destructive/10 border border-destructive rounded text-sm text-destructive">
-          <AlertCircle className="w-4 h-4" />
-          <span>{backupError}</span>
-        </div>
-      )}
-
-      <div className="p-6 bg-secondary rounded border border-border space-y-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded bg-primary/20 flex items-center justify-center">
-            <History className="w-5 h-5 text-primary" />
-          </div>
-          <div>
-            <h4 className="text-sm font-semibold text-foreground">{t('settings.queryHistory')}</h4>
-            <p className="text-xs text-muted-foreground">
-              {t('settings.queryHistoryDescription')}
+    <div className="space-y-6">
+      <section className="overflow-hidden rounded-lg border border-border bg-card">
+        <div className="space-y-4 p-5">
+          <div className="space-y-1.5">
+            <h2 className="flex items-center gap-2 text-sm font-semibold">
+              <LockKeyhole className="size-4 text-primary" />
+              {t('settings.encryptedBackup')}
+            </h2>
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              {t('settings.backupDescription')}
             </p>
           </div>
-        </div>
-
-        <div className="flex items-center justify-between py-2 border-t border-border">
-          <div>
-            <p className="text-sm font-medium text-foreground">
-              {t('settings.storeQueryHistory')}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {t('settings.storeQueryHistoryDescription')}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => onToggleQueryHistory(!queryHistoryEnabled)}
-            className={cn(
-              'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors',
-              queryHistoryEnabled ? 'bg-primary' : 'bg-muted'
-            )}
-          >
-            <span
-              className={cn(
-                'inline-block h-4 w-4 transform rounded-full bg-white transition-transform',
-                queryHistoryEnabled ? 'translate-x-6' : 'translate-x-1'
+          {backupMode === 'none' ? (
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" className="gap-2" onClick={() => start('export')}>
+                <Download className="size-4" />
+                {t('settings.exportBackup')}
+              </Button>
+              <Button
+                size="sm"
+                className="gap-2"
+                variant="secondary"
+                onClick={() => start('import')}
+              >
+                <Upload className="size-4" />
+                {t('settings.importBackup')}
+              </Button>
+            </div>
+          ) : (
+            <form
+              key={backupMode}
+              className="space-y-4 border-t border-border pt-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (backupLoading || confirmRestore) return;
+                if (exporting) onExportBackup();
+                else setConfirmRestore(true);
+              }}
+            >
+              <p className="text-sm font-medium">
+                {t(exporting ? 'settings.exportDescription' : 'settings.importDescription')}
+              </p>
+              <div className="grid gap-3 @xl:grid-cols-2">
+                <div className="space-y-1">
+                  <label htmlFor="backup-password" className="block text-xs font-medium">
+                    {t('settings.backupPassword')}
+                  </label>
+                  <FormInput
+                    id="backup-password"
+                    type="password"
+                    autoComplete={exporting ? 'new-password' : 'current-password'}
+                    value={backupPassword}
+                    autoFocus
+                    disabled={backupLoading}
+                    required
+                    maxLength={1024}
+                    onChange={(e) => onBackupPasswordChange(e.target.value)}
+                  />
+                </div>
+                {exporting && (
+                  <div className="space-y-1">
+                    <label htmlFor="backup-repeat" className="block text-xs font-medium">
+                      {t('settings.confirmPassword')}
+                    </label>
+                    <FormInput
+                      id="backup-repeat"
+                      type="password"
+                      autoComplete="new-password"
+                      value={backupPasswordConfirm}
+                      disabled={backupLoading}
+                      required
+                      maxLength={1024}
+                      onChange={(e) => onBackupPasswordConfirmChange(e.target.value)}
+                    />
+                  </div>
+                )}
+              </div>
+              {!exporting && (
+                <p className="flex items-start gap-2 text-xs leading-relaxed text-destructive">
+                  <AlertCircle className="size-4 shrink-0" />
+                  {t('settings.importOverwriteWarning')}
+                </p>
               )}
-            />
-          </button>
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={backupLoading}
+                  onClick={onResetBackupState}
+                >
+                  {t('common.cancel')}
+                </Button>
+                <Button type="submit" size="sm" isLoading={backupLoading}>
+                  {t(exporting ? 'settings.exportToFile' : 'settings.importFromFile')}
+                </Button>
+              </div>
+            </form>
+          )}
+          {backupError && (
+            <p
+              role="alert"
+              className="flex gap-2 text-sm text-destructive [overflow-wrap:anywhere]"
+            >
+              <AlertCircle className="mt-0.5 size-4 shrink-0" />
+              {backupError}
+            </p>
+          )}
+          {backupSuccess && (
+            <p
+              role="status"
+              className="flex gap-2 text-sm leading-relaxed [overflow-wrap:anywhere]"
+            >
+              <CheckCircle className="mt-0.5 size-4 shrink-0 text-success" />
+              {backupSuccess}
+            </p>
+          )}
         </div>
-      </div>
-
-      <div className="p-6 bg-secondary rounded border border-border space-y-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded bg-primary/20 flex items-center justify-center">
-            <Download className="w-5 h-5 text-primary" />
+        <details className="group/details border-t border-border">
+          <summary className="flex cursor-pointer items-center justify-between gap-3 px-5 py-3 text-xs font-medium text-muted-foreground hover:bg-secondary/50 hover:text-foreground">
+            {t('settings.backupIncludesTitle')}
+            <ChevronRight className="size-4 transition-transform group-open/details:rotate-90" />
+          </summary>
+          <div className="space-y-3 px-5 pb-4 text-xs leading-relaxed text-muted-foreground">
+            <ul className="grid list-disc gap-x-6 gap-y-1 pl-4 @xl:grid-cols-2">
+              {BACKUP_INCLUDES.map((key) => (
+                <li key={key}>{t(key)}</li>
+              ))}
+            </ul>
+            <p>{t('settings.backupExcludesMaster')}</p>
           </div>
-          <div>
-            <h4 className="text-sm font-semibold text-foreground">{t('settings.exportBackup')}</h4>
-            <p className="text-xs text-muted-foreground">{t('settings.exportDescription')}</p>
-          </div>
-        </div>
-
-        <div className="space-y-1 text-xs text-muted-foreground">
-          <p className="font-medium text-foreground">{t('settings.backupIncludesTitle')}</p>
-          <ul className="list-disc space-y-0.5 pl-5">
-            {BACKUP_INCLUDES.map((key) => (
-              <li key={key}>{t(key)}</li>
-            ))}
-          </ul>
-          <p>{t('settings.backupExcludesMaster')}</p>
-        </div>
-
-        {backupMode === 'export' ? (
-          <div className="space-y-4 pt-4 border-t border-border">
-            <Input
-              label={t('settings.backupPassword')}
-              type="password"
-              value={backupPassword}
-              onChange={(e) => onBackupPasswordChange(e.target.value)}
-              autoFocus
-            />
-            <Input
-              label={t('settings.confirmPassword')}
-              type="password"
-              value={backupPasswordConfirm}
-              onChange={(e) => onBackupPasswordConfirmChange(e.target.value)}
-            />
-            <div className="flex gap-3">
-              <Button
-                variant="secondary"
-                onClick={onResetBackupState}
-                disabled={backupLoading}
-                className="flex-1"
-              >
-                {t('common.cancel')}
-              </Button>
-              <Button
-                variant="primary"
-                onClick={onExportBackup}
-                disabled={backupLoading}
-                className="flex-1"
-              >
-                {backupLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : t('settings.export')}
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <Button
-            variant="secondary"
-            onClick={() => {
-              onResetBackupState();
-              onBackupModeChange('export');
-            }}
-            className="w-full"
-          >
-            <Download className="w-4 h-4 mr-2" />
-            {t('settings.exportToFile')}
-          </Button>
-        )}
-      </div>
-
-      <div className="p-6 bg-secondary rounded border border-border space-y-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded bg-info/20 flex items-center justify-center">
-            <Upload className="w-5 h-5 text-info" />
-          </div>
-          <div>
-            <h4 className="text-sm font-semibold text-foreground">{t('settings.importBackup')}</h4>
-            <p className="text-xs text-muted-foreground">{t('settings.importDescription')}</p>
-          </div>
-        </div>
-
-        {backupMode === 'import' ? (
-          <div className="space-y-4 pt-4 border-t border-border">
-            <Input
-              label={t('settings.backupPassword')}
-              type="password"
-              value={backupPassword}
-              onChange={(e) => onBackupPasswordChange(e.target.value)}
-              autoFocus
-            />
-            <div className="p-3 bg-destructive/10 border border-destructive/30 rounded text-xs text-destructive">
-              <AlertCircle className="w-4 h-4 inline mr-2" />
-              {t('settings.importOverwriteWarning')}
-            </div>
-            <div className="flex gap-3">
-              <Button
-                variant="secondary"
-                onClick={onResetBackupState}
-                disabled={backupLoading}
-                className="flex-1"
-              >
-                {t('common.cancel')}
-              </Button>
-              <Button
-                variant="primary"
-                onClick={onImportBackup}
-                disabled={backupLoading}
-                className="flex-1"
-              >
-                {backupLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : t('settings.import')}
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <Button
-            variant="secondary"
-            onClick={() => {
-              onResetBackupState();
-              onBackupModeChange('import');
-            }}
-            className="w-full"
-          >
-            <Upload className="w-4 h-4 mr-2" />
-            {t('settings.importFromFile')}
-          </Button>
-        )}
-      </div>
+        </details>
+      </section>
+      <SettingSwitch
+        checked={queryHistoryEnabled}
+        title={t('settings.storeQueryHistory')}
+        description={t('settings.storeQueryHistoryDescription')}
+        onChange={onToggleQueryHistory}
+      />
+      <ConfirmDialog
+        isOpen={confirmRestore}
+        variant="danger"
+        title={t('settings.confirmRestore')}
+        message={t('backup.importWarning')}
+        cancelLabel={t('common.cancel')}
+        confirmLabel={t('settings.importFromFile')}
+        onCancel={() => setConfirmRestore(false)}
+        onConfirm={() => {
+          setConfirmRestore(false);
+          onImportBackup();
+        }}
+      />
     </div>
   );
 };

@@ -5,6 +5,7 @@
  */
 
 import { z } from 'zod';
+import { mongoQueryEntrySchema, savedMongoDraftSchema } from '../db-explorer/saved-mongo-queries';
 
 /**
  * Vault file format version
@@ -190,6 +191,22 @@ const vaultProjectSchema = z.object({
   updated_at: timestamp,
 });
 
+// Only the profile/database/collection digest travels in the vault, never a setting key.
+const vaultMongoQueryGroup = z.object({
+  scope: z.string().regex(/^[0-9a-f]{64}$/),
+  queries: z
+    .array(mongoQueryEntrySchema.extend({ draft: savedMongoDraftSchema }))
+    .min(1)
+    .refine(
+      (queries) =>
+        new Set(queries.map((q) => q.id)).size === queries.length &&
+        new Set(queries.map((q) => q.name.toLowerCase())).size === queries.length
+    ),
+});
+const vaultMongoQueriesSchema = z
+  .array(vaultMongoQueryGroup)
+  .refine((groups) => new Set(groups.map((group) => group.scope)).size === groups.length);
+
 // Operational notes with the Markdown decrypted (re-encrypted on restore). Added in migration 022.
 // Both owner ids null = orphan (its host/project was deleted).
 const vaultOperationalNoteSchema = z.object({
@@ -282,6 +299,7 @@ export const vaultDataSchema = z.object({
   vaultCredentials: z.array(vaultCredentialSchema).optional(),
   vaultEnvironments: z.array(vaultEnvironmentSchema).optional(),
   dbConnections: z.array(vaultDBConnectionSchema).optional(),
+  mongoQueries: vaultMongoQueriesSchema.optional(),
   projects: z.array(vaultProjectSchema).optional(),
   apiCollections: z.array(vaultApiCollectionSchema).optional(),
   apiRequests: z.array(vaultApiRequestSchema).optional(),
@@ -333,6 +351,7 @@ export interface VaultCounts {
   vaultCredentials: number;
   vaultEnvironments: number;
   dbConnections: number;
+  mongoQueries: number;
   projects: number;
   apiCollections: number;
   apiRequests: number;
@@ -349,6 +368,7 @@ export function countVaultItems(data: VaultData): VaultCounts {
     vaultCredentials: data.vaultCredentials?.length ?? 0,
     vaultEnvironments: data.vaultEnvironments?.length ?? 0,
     dbConnections: data.dbConnections?.length ?? 0,
+    mongoQueries: data.mongoQueries?.reduce((total, group) => total + group.queries.length, 0) ?? 0,
     projects: data.projects?.length ?? 0,
     apiCollections: data.apiCollections?.length ?? 0,
     apiRequests: data.apiRequests?.length ?? 0,

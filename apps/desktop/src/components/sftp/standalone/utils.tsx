@@ -1,5 +1,3 @@
-import { Folder, File } from 'lucide-react';
-
 export interface LocalFileEntry {
   name: string;
   path: string;
@@ -34,9 +32,4 @@ export const joinRemotePath = (currentPath: string, name: string): string => {
     return `/${name}`;
   }
   return currentPath.endsWith('/') ? `${currentPath}${name}` : `${currentPath}/${name}`;
-};
-
-export const getLocalFileIcon = (file: LocalFileEntry) => {
-  if (file.type === 'directory') return <Folder className="w-4 h-4 text-accent" />;
-  return <File className="w-4 h-4 text-info" />;
 };

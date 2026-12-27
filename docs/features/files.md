@@ -6,20 +6,25 @@ The **Files** tab of a session shows your Mac on the left and the server on the 
 
 ![Dual-pane SFTP browser](/screenshots/sftp.png)
 
-- **Drag** files between the panes to upload or download. In a session's Files tab, upload folders one at a time; the standalone SFTP browser uploads whole folders.
+- Choose a local transfer folder with **Choose folder**. Use the magnifying glass in either list to filter its entries. Folders appear first.
+- Select files or folders with the checkboxes, check the destination above the lists and choose **Upload** or **Download**. You can also drag files between the panes.
 - Right-click: **Download**, **Copy to other pane**, **Edit**, **Rename**, **Edit permissions**, **Delete**.
 - Toolbar: **Refresh**, **Upload**, **New file**, **New folder**.
 - **Edit permissions** shows owner/group/others checkboxes with a live octal preview.
 
 ::: warning
-Existing files with the same name are overwritten without asking.
+Existing files with the same name can be overwritten. Before retrying a failed transfer, check the path in the confirmation dialog.
 :::
 
 ### Transfer queue
 
+The transfer bar appears when you queue a transfer and hides when the queue is empty. Failure notices stay visible until you dismiss them with **×**. Open **⌘K → Transfer history** to see the last 100 transfers, including failures you dismissed.
+
+Expand a failed transfer to see both paths or copy the error. **Retry transfer** requires the original connection, a valid local selection and a suitable destination. OwnShell checks these again when you confirm. If access has expired, select the local file or folder again and queue a new transfer.
+
 Transfers run in a queue, 3 at a time. Each transfer can be paused, resumed or cancelled, and all transfers of a host can be cancelled at once. A resumed transfer starts the file again from the beginning.
 
-SFTP transfers use local files and folders you select in a dialog or drag into OwnShell from Finder. To drag files from the server into the local pane of the standalone SFTP browser, first choose the local transfer folder with the folder button. After restarting OwnShell, choose the local file or folder again and queue a new transfer. You can cancel the old entry in the queue.
+You can also grant access by dragging local files from Finder into OwnShell. After restarting OwnShell, select the local file or folder again. You can cancel the old entry in the queue.
 
 ### Editor
 
@@ -32,7 +37,7 @@ Add an S3 connection with **endpoint URL**, **region**, **access key**, **secret
 - Works with AWS S3 and S3-compatible services such as MinIO. For endpoints outside `amazonaws.com`, OwnShell uses path-style URLs automatically.
 - Browse buckets and prefixes with paging. Hover an image to preview it.
 - Select objects and **delete** them (after a confirmation).
-- Double-click a file or use **open** / **copy URL** to get a **presigned link** valid for 1 hour.
+- **Open in browser** opens the object. **Download** asks the browser to save it. Both use a signed link valid for one hour. Anyone with a copy of the link can access the object while it is valid.
 
 OwnShell's S3 browser does not upload, rename or copy objects.
 

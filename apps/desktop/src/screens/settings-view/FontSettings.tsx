@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { RotateCcw, Type } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 import { Button, Input, Select } from '@ownshell/ui';
 import { useTranslation } from 'react-i18next';
 import { useAppearanceStore } from '../../stores/useAppearanceStore';
@@ -40,16 +40,11 @@ export function FontSettings() {
   }, [terminalFontFamily, setTerminalFontFamily]);
 
   return (
-    <section className="space-y-4 rounded border border-border bg-secondary p-6">
+    <section className="space-y-4 border-t border-border pt-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded bg-primary/20">
-            <Type className="h-5 w-5 text-primary" />
-          </div>
-          <div className="min-w-0">
-            <h4 className="text-sm font-semibold text-foreground">{t('settings.fontsTab')}</h4>
-            <p className="text-xs text-muted-foreground">{t('settings.appearanceDescription')}</p>
-          </div>
+        <div className="min-w-0">
+          <h4 className="text-sm font-semibold text-foreground">{t('settings.fontsTab')}</h4>
+          <p className="text-xs text-muted-foreground">{t('settings.appearanceDescription')}</p>
         </div>
         <Button
           type="button"
@@ -64,7 +59,7 @@ export function FontSettings() {
       </div>
 
       <div className="space-y-4 border-t border-border pt-4">
-        <div className="grid gap-4 md:grid-cols-[1fr_9rem]">
+        <div className="grid gap-4 @lg:grid-cols-[1fr_9rem]">
           <div className="space-y-2">
             <label htmlFor="editor-family" className="block text-sm font-medium text-foreground">
               {t('settings.editorFont')}
@@ -131,7 +126,7 @@ export function FontSettings() {
         </div>
       </div>
 
-      <div className="grid gap-4 border-t border-border pt-4 md:grid-cols-[1fr_9rem]">
+      <div className="grid gap-4 border-t border-border pt-4 @lg:grid-cols-[1fr_9rem]">
         <div className="space-y-2">
           <label htmlFor="terminal-family" className="block text-sm font-medium text-foreground">
             {t('settings.terminalFont')}

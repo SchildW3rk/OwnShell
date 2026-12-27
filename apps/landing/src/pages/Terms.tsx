@@ -14,7 +14,7 @@ export function Terms() {
           href={LICENSE_URL}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-block mt-3 text-[#06b6d4] hover:underline"
+          className="inline-block mt-3 text-flare hover:underline"
         >
           {m.legal_terms_license_link()}
         </a>

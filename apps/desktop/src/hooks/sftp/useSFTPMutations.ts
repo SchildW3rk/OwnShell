@@ -200,8 +200,7 @@ export function useRenameFile(sessionId: string | null, currentPath: string) {
       }
 
       // Calculate new path (same directory, new name)
-      const dirPath = file.path.substring(0, file.path.lastIndexOf('/'));
-      const newPath = `${dirPath}/${newName}`;
+      const newPath = file.path.slice(0, file.path.lastIndexOf('/') + 1) + newName;
 
       const result = await window.electronAPI.sftp.rename(sessionId, file.path, newPath);
 

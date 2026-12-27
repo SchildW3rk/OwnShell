@@ -21,6 +21,7 @@ import { setupDBConnectionHandlers } from './database-explorer/connections';
 import { setupDBExplorerCoreHandlers } from './database-explorer/core';
 import { setupRedisHandlers } from './database-explorer/redis';
 import { setupMongoDBHandlers } from './database-explorer/mongodb';
+import { setupMongoQueryHandlers } from './database-explorer/mongo-queries';
 import { setupDDLHandlers } from './database-explorer/ddl';
 import { setupDatabaseImportExportHandlers } from './database-explorer/import-export';
 
@@ -51,6 +52,7 @@ export function setupDBExplorerHandlers(mainWindow: BrowserWindow, db: Kysely<Da
   setupDBExplorerCoreHandlers(context, settingsQueries);
   setupRedisHandlers();
   setupMongoDBHandlers();
+  setupMongoQueryHandlers(db);
   setupDDLHandlers();
   setupDatabaseImportExportHandlers(context);
 

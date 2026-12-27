@@ -5,6 +5,7 @@ import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { BrowserWindow, dialog } from 'electron';
+import { ConnectionString } from 'mongodb-connection-string-url';
 import { z } from 'zod';
 import { dbConnectionManager } from '../../db-explorer/connection-manager';
 import {
@@ -19,6 +20,7 @@ import { resolveDestination } from '../../s3/endpoint';
 import { cliTls, pgDatabaseArg } from '../../db-explorer/dump/command-builders';
 import {
   applyUriCredentials,
+  assertMongoDirectConnection,
   assertNoSecretUriOptions,
   connectionUriForRenderer,
   MongoUriOptionError,
@@ -167,6 +169,7 @@ function sanitizeConnectionUriForStorage(value?: string | null): string | null {
   if (!value) return null;
   const split = splitUriCredentials(value);
   assertNoSecretUriOptions(split);
+  if (/^mongodb(\+srv)?:/i.test(split.uri)) assertMongoDirectConnection(new ConnectionString(split.uri));
   return split.uri;
 }
 
@@ -770,7 +773,8 @@ export function setupDBConnectionHandlers(
           service, destination, settings, BrowserWindow.fromWebContents?.(event.sender)
         ) : undefined);
         if (!isMongo || result.success) return result;
-        if (result.code === 'MONGO_TEST_SSH_SESSION_REQUIRED' || result.code === 'MONGO_TEST_SSH_IP_REQUIRED') {
+        if (result.code === 'MONGO_TEST_SSH_SESSION_REQUIRED' || result.code === 'MONGO_TEST_SSH_IP_REQUIRED' ||
+            result.code === 'MONGO_DIRECT_CONNECTION_INVALID') {
           return { success: false, code: result.code };
         }
         return { success: false };

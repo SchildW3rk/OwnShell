@@ -14,6 +14,31 @@ import {
 } from './schemas';
 
 export function registerSFTPTransferHandlers(): void {
+  safeHandle('sftp:transfer:can-retry', transferIdSchema, async (event, { transferId }) => {
+    try {
+      return { success: true, allowed: Boolean(await bulkTransferEngine.getRetryInput(event.sender, transferId)) };
+    } catch (error) {
+      return errorResponse(error);
+    }
+  });
+
+  const retrying = new Set<string>();
+  safeHandle('sftp:transfer:retry', transferIdSchema, async (event, { transferId }) => {
+    if (retrying.has(transferId)) return { success: false };
+    retrying.add(transferId);
+    try {
+      // Use only the original paths from history, even after the confirmation dialog.
+      const input = await bulkTransferEngine.getRetryInput(event.sender, transferId);
+      if (!input) return { success: false };
+      await bulkTransferEngine.addToQueue(event.sender, input);
+      return { success: true };
+    } catch (error) {
+      return errorResponse(error);
+    } finally {
+      retrying.delete(transferId);
+    }
+  });
+
   safeHandle('sftp:transfer:add', transferItemSchema, async (event, params) => {
     try {
       const transferId = await bulkTransferEngine.addToQueue(event.sender, params);

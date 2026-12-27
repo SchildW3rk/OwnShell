@@ -7,6 +7,7 @@ import {
   parseAggregationPipeline,
 } from '../../../../electron/db-explorer/mongo-pipeline';
 import { mongoPipelineWrites } from '../../../../electron/db-explorer/read-only-guard';
+import { MongoPanelHeader } from './MongoPanelHeader';
 
 interface AggregationPanelProps {
   connectionId: string;
@@ -64,9 +65,9 @@ export const AggregationPanel: React.FC<AggregationPanelProps> = ({
 
   return (
     <div className="flex min-w-0 flex-1 flex-col">
-      <div className="flex items-center justify-between border-b border-border bg-surface/50 px-3 py-2">
+      <MongoPanelHeader details={<span className="truncate" title={collection}>{collection}</span>}>
         <span className="truncate text-sm font-medium text-foreground">
-          {t('db.mongoAggregation.title', { collection })}
+          {t('db.mongoAggregation.open')}
         </span>
         <Button
           variant="ghost"
@@ -77,7 +78,7 @@ export const AggregationPanel: React.FC<AggregationPanelProps> = ({
         >
           <X className="h-4 w-4" />
         </Button>
-      </div>
+      </MongoPanelHeader>
 
       <div className="space-y-2 border-b border-border p-3">
         <Textarea

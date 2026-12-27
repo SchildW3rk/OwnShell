@@ -1,3 +1,4 @@
+import { useConfirmation } from '../hooks/useConfirmation';
 /**
  * Tunnel View
  *
@@ -35,6 +36,7 @@ const defaultFormData: TunnelFormData = {
 };
 
 export const TunnelView: React.FC<TunnelViewProps> = ({ sessionId }) => {
+  const { ask, confirmation } = useConfirmation();
   const { t } = useTranslation();
   const sessions = useTerminalStore(useShallow((state) => state.sessions));
   const {
@@ -144,19 +146,20 @@ export const TunnelView: React.FC<TunnelViewProps> = ({ sessionId }) => {
   };
 
   const handleDeleteSaved = async (tunnelId: string) => {
-    if (confirm(t('tunnels.deleteConfirm'))) {
+    if (await ask(t('tunnels.deleteConfirm'))) {
       await deleteSavedTunnel(tunnelId, hostId);
     }
   };
 
   return (
     <div className="flex flex-col h-full bg-background">
+      {confirmation}
       <div className="flex items-center justify-between px-4 py-3 bg-surface border-b border-border">
         <div className="flex items-center gap-2">
           <Cable className="w-5 h-5 text-primary" />
           <h2 className="text-sm font-semibold text-foreground">{t('tunnels.title')}</h2>
           <span className="text-xs text-muted-foreground">
-            ({activeTunnels.filter((tunnel) => tunnel.status === 'active').length} active)
+            ({t('tunnels.activeNumber', { count: activeTunnels.filter((tunnel) => tunnel.status === 'active').length })})
           </span>
         </div>
 
@@ -164,6 +167,7 @@ export const TunnelView: React.FC<TunnelViewProps> = ({ sessionId }) => {
           <Button
             variant="ghost"
             size="sm"
+            title={t('common.refresh')}
             onClick={() => refreshTunnels(sshSessionId)}
             className="no-drag"
           >

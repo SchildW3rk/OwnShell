@@ -9,8 +9,9 @@
 import React, { useCallback, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { ArrowRight, HardDrive, Loader2, Server } from 'lucide-react';
-import { Button } from '@ownshell/ui';
+import { Server } from 'lucide-react';
+import { TransferSelectionBar } from './pane/TransferSelectionBar';
+import type { FileSelection } from './pane/types';
 import type { SFTPFileEntry } from '@ownshell/core';
 import { useShallow } from 'zustand/react/shallow';
 import toast from 'react-hot-toast';
@@ -45,7 +46,8 @@ export const SFTPDualPane: React.FC<SFTPDualPaneProps> = ({ primarySessionId }) 
 
   const [localPath, setLocalPath] = useState('/');
   const [remotePath, setRemotePath] = useState('.');
-  const [selectedLocalFiles, setSelectedLocalFiles] = useState<Set<string>>(new Set());
+  const [selectedLocalFiles, setSelectedLocalFiles] = useState<FileSelection>(new Map());
+  const [selectedRemoteFiles, setSelectedRemoteFiles] = useState<FileSelection>(new Map());
   const [localRefreshKey, setLocalRefreshKey] = useState(0);
 
   const invalidateRemoteFiles = useCallback(() => {
@@ -55,9 +57,7 @@ export const SFTPDualPane: React.FC<SFTPDualPaneProps> = ({ primarySessionId }) 
       predicate: (query) => {
         const key = query.queryKey;
         return (
-          key[0] === queryKeys.sftp.all[0] &&
-          key[1] === 'files' &&
-          key[2] === primarySshSessionId
+          key[0] === queryKeys.sftp.all[0] && key[1] === 'files' && key[2] === primarySshSessionId
         );
       },
     });
@@ -149,80 +149,21 @@ export const SFTPDualPane: React.FC<SFTPDualPaneProps> = ({ primarySessionId }) 
     [addTransfer.addSingle, hostId, localPath, t]
   );
 
-  const uploadSelectedLocalFiles = useCallback(() => {
-    if (!hostId || selectedLocalFiles.size === 0) return;
-
-    const items = Array.from(selectedLocalFiles).map((filePath) => {
-      const fileName = filePath.split('/').pop() || 'file';
-      return {
-        hostId,
-        type: 'upload' as const,
-        localPath: filePath,
-        remotePath: joinPath(remotePath, fileName),
-      };
-    });
-
-    addTransfer.addBulk.mutate(items, {
-      onSuccess: () => {
-        toast.success(
-          t('transfers.bulkQueued', {
-            count: selectedLocalFiles.size,
-            defaultValue: '{{count}} Datei(en) zur Übertragung eingereiht',
-          })
-        );
-        setSelectedLocalFiles(new Set());
-      },
-      onError: (error: Error) => {
-        toast.error(
-          t('transfers.queueFailed', 'Übertragung konnte nicht eingereiht werden') +
-            `: ${error.message}`
-        );
-      },
-    });
-  }, [addTransfer.addBulk, hostId, remotePath, selectedLocalFiles, t]);
-
-  const isQueueing = addTransfer.addSingle.isPending || addTransfer.addBulk.isPending;
-
   return (
     <div className="flex h-full flex-col bg-background">
-      {selectedLocalFiles.size > 0 && (
-        <div className="flex items-center justify-between border-b border-border bg-surface px-3 py-2">
-          <div className="flex min-w-0 items-center gap-2 text-sm text-foreground">
-            <HardDrive className="h-4 w-4 flex-shrink-0 text-primary" />
-            <span className="truncate">
-              {t('files.localSelected', {
-                count: selectedLocalFiles.size,
-                defaultValue: '{{count}} lokale Datei(en) ausgewählt',
-              })}
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={uploadSelectedLocalFiles}
-              disabled={!hostId || isQueueing}
-              className="no-drag"
-            >
-              {isQueueing ? (
-                <Loader2 className="mr-1 h-4 w-4 animate-spin" />
-              ) : (
-                <ArrowRight className="mr-1 h-4 w-4" />
-              )}
-              {t('files.uploadSelected', 'Hochladen')} ({selectedLocalFiles.size})
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setSelectedLocalFiles(new Set())}
-              className="no-drag"
-            >
-              {t('common.clearSelection', 'Auswahl leeren')}
-            </Button>
-          </div>
-        </div>
+      {hostId && primarySshSessionId && (
+        <TransferSelectionBar
+          hostId={hostId}
+          host={serverLabel}
+          connection={{ kind: 'ssh', id: primarySshSessionId }}
+          localPath={localPath}
+          remotePath={remotePath}
+          local={selectedLocalFiles}
+          remote={selectedRemoteFiles}
+          setLocal={setSelectedLocalFiles}
+          setRemote={setSelectedRemoteFiles}
+        />
       )}
-
       <div className="flex min-h-0 flex-1">
         <div className="min-w-0 flex-1 border-r border-border">
           <LocalPane
@@ -230,26 +171,14 @@ export const SFTPDualPane: React.FC<SFTPDualPaneProps> = ({ primarySessionId }) 
             refreshToken={localRefreshKey}
             onPathChange={(path) => {
               setLocalPath(path);
-              setSelectedLocalFiles(new Set());
+              setSelectedLocalFiles(new Map());
             }}
             onFileDragStart={() => {}}
             onDirectoryDragStart={() => {}}
             isDropTarget={!!hostId}
             onDrop={queueRemoteDownload}
             selectedFiles={selectedLocalFiles}
-            onToggleSelect={(path) => {
-              setSelectedLocalFiles((prev) => {
-                const next = new Set(prev);
-                if (next.has(path)) {
-                  next.delete(path);
-                } else {
-                  next.add(path);
-                }
-                return next;
-              });
-            }}
-            onSelectAll={(paths) => setSelectedLocalFiles(new Set(paths))}
-            onClearSelection={() => setSelectedLocalFiles(new Set())}
+            onSelectionChange={setSelectedLocalFiles}
           />
         </div>
 
@@ -262,7 +191,12 @@ export const SFTPDualPane: React.FC<SFTPDualPaneProps> = ({ primarySessionId }) 
               sessionLabel={serverLabel}
               dualPaneMode
               isDropTarget={!!hostId}
-              onPathChange={setRemotePath}
+              onPathChange={(path) => {
+                setRemotePath(path);
+                setSelectedRemoteFiles(new Map());
+              }}
+              selectedFiles={selectedRemoteFiles}
+              onSelectionChange={setSelectedRemoteFiles}
               onFileDrop={(file, _sourcePath, targetPath) => {
                 queueLocalUpload(file, targetPath);
               }}

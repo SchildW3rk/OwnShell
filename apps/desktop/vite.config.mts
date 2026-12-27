@@ -84,9 +84,11 @@ export default defineConfig(() => ({
             outDir: 'dist-electron',
             rollupOptions: {
               external: (id) => {
-                // Always external - native bindings that must be loaded at runtime
+                // Load these dependencies at runtime in the main process.
                 const alwaysExternal = [
                   'better-sqlite3',
+                  // Bundling the ESM wrapper loses the parser's named CommonJS exports.
+                  'mongodb-connection-string-url',
                   'ssh2',
                   'node-pty',
                   'electron-log',

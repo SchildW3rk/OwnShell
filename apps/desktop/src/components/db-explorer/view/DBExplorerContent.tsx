@@ -14,13 +14,17 @@ type SidebarTables = ComponentProps<typeof DBSidebar>['tables'];
 type GridData = ComponentProps<typeof DBDataGrid>['data'];
 type GridSchema = ComponentProps<typeof DBDataGrid>['tableSchema'];
 type StructureSchema = ComponentProps<typeof DBStructureView>['schema'];
-type ExplorerTableSchema = (NonNullable<GridSchema> & NonNullable<StructureSchema>) | null | undefined;
+type ExplorerTableSchema =
+  | (NonNullable<GridSchema> & NonNullable<StructureSchema>)
+  | null
+  | undefined;
 
 export interface DBExplorerContentProps {
   isConnected: boolean;
   isRedisConnection: boolean;
   isMongoDBConnection: boolean;
   isReadOnly: boolean;
+  database?: string | null;
   activeConnectionId: string | null;
   selectedTable: string | null;
   selectedSchema: string | undefined;
@@ -57,6 +61,7 @@ export function DBExplorerContent({
   isRedisConnection,
   isMongoDBConnection,
   isReadOnly,
+  database,
   activeConnectionId,
   selectedTable,
   selectedSchema,
@@ -121,6 +126,7 @@ export function DBExplorerContent({
           <RedisKeyBrowser connectionId={activeConnectionId} readOnly={isReadOnly} />
         ) : isMongoDBConnection && activeConnectionId ? (
           <MongoDBBrowser
+            database={database}
             connectionId={activeConnectionId}
             readOnly={isReadOnly}
             initialSelectedCollection={mongoSelectedCollection}

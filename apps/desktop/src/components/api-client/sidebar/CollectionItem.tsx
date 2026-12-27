@@ -76,7 +76,11 @@ export const CollectionItem: React.FC<CollectionItemProps> = ({
       const result = await window.electronAPI.apiClient.transfer.exportOwnShell(collection.id);
       if (result) toast.success(t('api.transfer.exportedRedacted', { path: result.filePath }));
     } catch (error) {
-      toast.error(t('api.transfer.exportFailed', { error: error instanceof Error ? error.message : String(error) }));
+      toast.error(
+        t('api.transfer.exportFailed', {
+          error: error instanceof Error ? error.message : String(error),
+        })
+      );
     }
   };
 
@@ -252,7 +256,12 @@ export const CollectionItem: React.FC<CollectionItemProps> = ({
       )}
 
       {showRunner && (
-        <RunnerDialog collectionId={collection.id} name={collection.name} onClose={() => setShowRunner(false)} />
+        <RunnerDialog
+          onSelectRequest={onSelectRequest}
+          collectionId={collection.id}
+          name={collection.name}
+          onClose={() => setShowRunner(false)}
+        />
       )}
 
       {showAuthDialog && (

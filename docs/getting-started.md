@@ -37,14 +37,14 @@ There is currently no "change master password" function. To use a new password, 
 ## Lock and auto-lock
 
 - Click **Lock** in the header to lock OwnShell at any time.
-- OwnShell locks itself after a period without keyboard or mouse activity. The default is **5 minutes**; change it (1–60 minutes) under **Settings → General → Security → Auto-Lock Timeout**.
+- OwnShell locks itself after a period without keyboard or mouse activity. The default is **5 minutes**; change it (1–60 minutes) under **Settings → General → Auto-Lock Timeout**.
 - OwnShell always locks when your Mac goes to sleep or the screen locks.
 
 After every restart you unlock with your master password.
 
 ## Updates
 
-OwnShell checks for updates shortly after start and every 30 minutes. Under **Settings → General → Updates** you choose whether updates are downloaded automatically (off by default). A downloaded update installs when you quit, or right away with **Install now**.
+OwnShell checks for updates shortly after start and every 30 minutes. Under **Settings → Updates** you choose whether updates are downloaded automatically (off by default). A downloaded update installs when you quit, or right away with **Install now**.
 
 ## Next steps
 

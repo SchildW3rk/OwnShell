@@ -7,8 +7,7 @@ export type FeatureCountKey =
   | 'sshHosts'
   | 'databases'
   | 'fileTransfers'
-  | 'storage'
-  | 'securityItems';
+  | 'storage';
 
 export type FeaturePlacement = 'primary' | 'secondary';
 

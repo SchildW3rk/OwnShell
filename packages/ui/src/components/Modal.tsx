@@ -5,7 +5,7 @@
  * Design: Dark Mode First, Modern Professional
  */
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef, useLayoutEffect } from 'react';
 import { X } from 'lucide-react';
 import { cn } from '../utils/cn';
 
@@ -32,10 +32,27 @@ export const Modal: React.FC<ModalProps> = ({
   footer,
   closeOnBackdrop = true,
 }) => {
+  const surface = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const dialog = surface.current;
+    if (!isOpen || !dialog) return;
+    const previous = document.activeElement;
+    if (!dialog.contains(previous)) dialog.focus({ preventScroll: true });
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected && !dialog.contains(previous))
+        previous.focus({ preventScroll: true });
+    };
+  }, [isOpen]);
   // Close on Escape key
   useEffect(() => {
     const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
+      if (
+        e.key === 'Escape' &&
+        isOpen &&
+        !e.defaultPrevented &&
+        !document.querySelector('dialog[open], [role="alertdialog"]') &&
+        Array.from(document.querySelectorAll('[aria-modal="true"]')).pop() === surface.current
+      ) {
         onClose();
       }
     };
@@ -78,12 +95,14 @@ export const Modal: React.FC<ModalProps> = ({
       {/* Modal */}
       <div
         className={cn(
-          'relative bg-card border border-border rounded-lg shadow-2xl',
+          'shell-dialog relative bg-card border border-border rounded-lg shadow-2xl',
           'w-full mx-4',
           sizeStyles[size],
           'max-h-[90vh] flex flex-col',
           'transition-colors duration-200'
         )}
+        ref={surface}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={title}
@@ -91,29 +110,31 @@ export const Modal: React.FC<ModalProps> = ({
       >
         {/* Header */}
         {(title || showCloseButton) && (
-          <div className="flex items-center justify-between px-6 py-4 border-b border-border transition-colors duration-200">
+          <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-border transition-colors duration-200">
             {title && (
-              <h2 className="text-lg font-semibold text-foreground transition-colors duration-200">
+              <h2 className="text-base break-words min-w-0 font-semibold text-foreground transition-colors duration-200">
                 {title}
               </h2>
             )}
             {showCloseButton && (
               <button
+                type="button"
+                aria-label={document.documentElement.lang.startsWith('de') ? 'Schließen' : 'Close'}
                 onClick={onClose}
                 className="text-muted-foreground hover:text-foreground transition-colors duration-200 rounded p-1 hover:bg-secondary cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             )}
           </div>
         )}
 
         {/* Content */}
-        <div className="px-6 py-4 overflow-y-auto flex-1">{children}</div>
+        <div className="px-5 py-4 overflow-y-auto flex-1">{children}</div>
 
         {/* Footer */}
         {footer && (
-          <div className="flex items-center justify-end gap-2 border-t border-border px-6 py-4 transition-colors duration-200">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-5 py-3 transition-colors duration-200">
             {footer}
           </div>
         )}

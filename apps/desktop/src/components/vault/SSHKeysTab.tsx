@@ -1,3 +1,4 @@
+import { useConfirmation } from '../../hooks/useConfirmation';
 /**
  * SSH Keys Tab (v1.19.0)
  *
@@ -16,6 +17,7 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { readOnlyErrorText, useTeamAccess } from '../../stores/useTeamAccessStore';
 
 export const SSHKeysTab: React.FC = () => {
+  const { ask, confirmation } = useConfirmation();
   const { t } = useTranslation();
   const teamAccess = useTeamAccess();
 
@@ -111,7 +113,11 @@ export const SSHKeysTab: React.FC = () => {
 
   const handleDeleteKey = useCallback(
     async (id: string) => {
-      if (!confirm(t('settings.deleteKeyConfirm', 'Are you sure you want to delete this SSH key?')))
+      if (
+        !(await ask(
+          t('settings.deleteKeyConfirm', 'Are you sure you want to delete this SSH key?')
+        ))
+      )
         return;
 
       try {
@@ -120,12 +126,14 @@ export const SSHKeysTab: React.FC = () => {
         await window.electronAPI.keys.delete(id);
         await loadKeys();
       } catch (err) {
-        setError(readOnlyErrorText(err) ?? (err instanceof Error ? err.message : 'Failed to delete key'));
+        setError(
+          readOnlyErrorText(err) ?? (err instanceof Error ? err.message : 'Failed to delete key')
+        );
       } finally {
         setIsLoading(false);
       }
     },
-    [t, loadKeys]
+    [t, loadKeys, ask]
   );
 
   const cancelImport = () => {
@@ -211,6 +219,7 @@ export const SSHKeysTab: React.FC = () => {
 
   return (
     <div className="flex h-full flex-col">
+      {confirmation}
       {/* Error Message */}
       {error && (
         <div className="mx-4 mt-4 flex items-center gap-2 p-3 bg-destructive/10 border border-destructive rounded text-sm text-destructive">
@@ -219,43 +228,52 @@ export const SSHKeysTab: React.FC = () => {
         </div>
       )}
 
-      {/* Table with integrated toolbar */}
-      <DataTable
-        data={keys}
-        columns={columns}
-        enableGlobalFilter={true}
-        globalFilter={globalFilter}
-        onGlobalFilterChange={setGlobalFilter}
-        globalFilterPlaceholder={t('settings.searchKeys', 'Search keys...')}
-        enableSorting={true}
-        enableStriped={true}
-        stickyHeader={true}
-        enablePagination={false}
-        emptyMessage={t('settings.noKeys', 'No SSH keys imported yet')}
-        toolbarLeft={
-          <div className="text-sm text-muted-foreground whitespace-nowrap">
-            {keys.length}{' '}
-            {keys.length !== 1
-              ? t('settings.keysPlural', 'keys')
-              : t('settings.keySingular', 'key')}
-          </div>
-        }
-        toolbarRight={
-          <button
-            type="button"
-            onClick={handleImportClick}
-            disabled={isLoading}
-            className="relative group p-2 rounded border border-border bg-secondary hover:bg-primary hover:text-primary-foreground hover:border-primary transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-            title={t('settings.importKey', 'Import Private Key')}
-          >
-            <Upload className="w-4 h-4" />
-            {/* Tooltip */}
-            <div className="absolute right-0 top-full mt-1 px-2 py-1 bg-popover border border-border rounded text-xs text-foreground whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-50 shadow-lg">
-              {t('settings.importKey', 'Import Private Key')}
+      {keys.length === 0 ? (
+        <div className="flex flex-col items-center gap-3 p-8 text-sm text-muted-foreground">
+          <p>{t('settings.noKeys')}</p>
+          <Button size="sm" onClick={handleImportClick} disabled={isLoading}>
+            <Upload className="mr-2 size-4" aria-hidden />
+            {t('settings.importKeyTitle')}
+          </Button>
+        </div>
+      ) : (
+        <DataTable
+          data={keys}
+          columns={columns}
+          enableGlobalFilter={true}
+          globalFilter={globalFilter}
+          onGlobalFilterChange={setGlobalFilter}
+          globalFilterPlaceholder={t('settings.searchKeys', 'Search keys...')}
+          enableSorting={true}
+          enableStriped={true}
+          stickyHeader={true}
+          enablePagination={false}
+          emptyMessage={t('settings.noKeys', 'No SSH keys imported yet')}
+          toolbarLeft={
+            <div className="text-sm text-muted-foreground whitespace-nowrap">
+              {keys.length}{' '}
+              {keys.length !== 1
+                ? t('settings.keysPlural', 'keys')
+                : t('settings.keySingular', 'key')}
             </div>
-          </button>
-        }
-      />
+          }
+          toolbarRight={
+            <button
+              type="button"
+              onClick={handleImportClick}
+              disabled={isLoading}
+              className="relative group p-2 rounded border border-border bg-secondary hover:bg-primary hover:text-primary-foreground hover:border-primary transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              title={t('settings.importKey', 'Import Private Key')}
+            >
+              <Upload className="w-4 h-4" />
+              {/* Tooltip */}
+              <div className="absolute right-0 top-full mt-1 px-2 py-1 bg-popover border border-border rounded text-xs text-foreground whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-50 shadow-lg">
+                {t('settings.importKey', 'Import Private Key')}
+              </div>
+            </button>
+          }
+        />
+      )}
 
       {/* Import Modal */}
       <Modal

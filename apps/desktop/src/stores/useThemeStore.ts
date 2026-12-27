@@ -221,11 +221,11 @@ export const useThemeStore = create<ThemeState>()(
 function applyTheme(state: ThemeState): void {
   const root = document.documentElement;
   const mode = state.getResolvedTheme();
+  const theme = selectAppTheme(state);
   root.dataset.theme = mode;
+  root.dataset.themeId = theme.id;
   root.style.colorScheme = mode;
-  for (const [property, value] of Object.entries(
-    themeCssVariables(selectAppTheme(state).variants[mode].ui)
-  )) {
+  for (const [property, value] of Object.entries(themeCssVariables(theme.variants[mode].ui))) {
     root.style.setProperty(property, value);
   }
   root.style.setProperty('--terminal-background', selectTerminalColors(state).background);

@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DownloadProgress, UpdateInfo, UpdateStatus } from '../../electron/preload/updates';
 
+// The notification listens even while Settings is closed. Keep this session's last result.
+let lastSuccessfulCheck: number | null = null;
+
 /**
  * Hydrates the updater state once and follows live updater events.
  * Once an update was found, background "checking"/"not available" events do not hide it.
  */
 export function useUpdaterState() {
+  const [lastChecked, setLastChecked] = useState(lastSuccessfulCheck);
   const [status, setStatus] = useState<UpdateStatus>('idle');
   const [updateInfo, setUpdateInfo] = useState<Pick<UpdateInfo, 'version'> | null>(null);
   const [progress, setProgress] = useState<DownloadProgress | null>(null);
@@ -14,6 +18,11 @@ export function useUpdaterState() {
   const hasUpdateRef = useRef(false);
 
   useEffect(() => {
+    function recordCheck() {
+      lastSuccessfulCheck = Date.now();
+      setLastChecked(lastSuccessfulCheck);
+      setError(null);
+    }
     const applyUpdateInfo = (info: Pick<UpdateInfo, 'version'>) => {
       setUpdateInfo(info);
       setError(null);
@@ -43,10 +52,12 @@ export function useUpdaterState() {
         }
       }),
       window.electronAPI.updater.onUpdateAvailable((info) => {
+        recordCheck();
         applyUpdateInfo(info);
         setStatus('available');
       }),
       window.electronAPI.updater.onUpdateNotAvailable(() => {
+        recordCheck();
         // A manual check sets 'checking' locally; always resolve that, otherwise keep a found update.
         setStatus((prev) => (hasUpdateRef.current && prev !== 'checking' ? prev : 'idle'));
       }),
@@ -72,6 +83,7 @@ export function useUpdaterState() {
 
   return {
     status,
+    lastChecked,
     setStatus,
     updateInfo,
     progress,
