@@ -2,6 +2,7 @@ import { LightTrail } from '../components/LightTrail';
 import { Header } from '../components/Header';
 import { Hero } from '../components/Hero';
 import { Features } from '../components/Features';
+import { IPhone } from '../components/IPhone';
 import { Security } from '../components/Security';
 import { OpenSource } from '../components/OpenSource';
 import { Faq } from '../components/Faq';
@@ -15,6 +16,7 @@ export function Home() {
         <Hero />
         <LightTrail />
         <Features />
+        <IPhone />
         <Security />
         <OpenSource />
         <Faq />

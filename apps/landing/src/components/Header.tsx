@@ -61,6 +61,7 @@ export function Header() {
         </div>
         <nav id="navigation" data-open={open} onClick={() => setOpen(false)}>
           <a href="#features">{m.nav_features()}</a>
+          <a href="#iphone">iPhone</a>
           <a href="#security">{m.nav_security()}</a>
           <a href="#open-source">{m.nav_opensource()}</a>
           <a href="#faq">{m.nav_faq()}</a>
