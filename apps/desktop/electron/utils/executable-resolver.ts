@@ -1,4 +1,4 @@
-import { accessSync, constants } from 'node:fs';
+import { accessSync, constants, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
@@ -42,7 +42,8 @@ function hasPathSeparator(value: string): boolean {
 function canExecute(filePath: string): boolean {
   try {
     accessSync(filePath, process.platform === 'win32' ? constants.F_OK : constants.X_OK);
-    return true;
+    // On Unix X_OK also succeeds for searchable directories named e.g. "docker".
+    return statSync(filePath).isFile();
   } catch {
     return false;
   }

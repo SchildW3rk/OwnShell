@@ -1,5 +1,5 @@
 import { logger } from '../logger';
-import { runLocalDocker, type LocalDockerCommandResult } from '../docker/local-command';
+import { readLocalDockerLogs, runLocalDocker, type LocalDockerCommandResult } from '../docker/local-command';
 import {
   mergeLocalDockerNetworks,
   parseDockerMemoryValue,
@@ -149,12 +149,7 @@ export function setupLocalDockerHandlers(): void {
   );
 
   safeHandle('local:docker:logs', localDockerLogsSchema, async (_event, params) => {
-    const result = await runLocalDocker([
-      'logs',
-      '--tail',
-      String(params.tail || 100),
-      params.containerId,
-    ]);
+    const result = await readLocalDockerLogs(params.containerId, params.tail ?? 100);
     if (result.exitCode !== 0) {
       logLocalDockerFailure('container-logs', result);
       return { success: false, error: readableDockerError(result, 'Failed to get container logs') };

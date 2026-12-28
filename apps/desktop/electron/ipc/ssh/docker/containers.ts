@@ -1,4 +1,5 @@
 import { logger } from '../../../logger';
+import { dockerLogCommand } from '../../../docker/log-command';
 import { shellQuote } from '../../../utils/shell-quote';
 import { safeHandle } from '../../safe-ipc';
 import { sshSessionSchema } from '../../schemas/ssh';
@@ -152,7 +153,7 @@ export function setupDockerContainerHandlers(ctx: SSHDockerContext) {
         }
   
         const tailLines = params.tail || 100;
-        const command = `docker logs --tail ${shellQuote(tailLines)} ${shellQuote(params.containerId)} 2>&1`;
+        const command = dockerLogCommand(params.containerId, tailLines, false);
   
         logger.info('Getting Docker container logs', {
           sessionId: params.sessionId,
@@ -162,8 +163,10 @@ export function setupDockerContainerHandlers(ctx: SSHDockerContext) {
   
         const result = await execCommand(session, command);
   
-        // Docker logs outputs to stderr for some containers, so we combine stdout and stderr
-        const logs = result.stdout || result.stderr || '';
+        if (result.exitCode !== 0) {
+          return { success: false, error: 'Failed to get container logs' };
+        }
+        const logs = result.stdout;
   
         return {
           success: true,

@@ -74,6 +74,7 @@ export const LogsTab: React.FC<LogsTabProps> = ({
   const visibleRef = useRef(isVisible);
   const [isStreaming, setIsStreaming] = useState(false);
   const [liveBuffer, setLiveBuffer] = useState<string[]>([]);
+  const capacity = Math.max(1000, tail);
   const staticLines = useMemo(() => (logs ? logs.replace(/\n$/, '').split('\n') : []), [logs]);
   const logLines = isStreaming ? liveBuffer : staticLines;
 
@@ -101,9 +102,9 @@ export const LogsTab: React.FC<LogsTabProps> = ({
     displayed.current = completed.current;
     const lines = bufferRef.current;
     setLiveBuffer(
-      partialLineRef.current ? [...lines, partialLineRef.current].slice(-1000) : lines.slice()
+      partialLineRef.current ? [...lines, partialLineRef.current].slice(-capacity) : lines.slice()
     );
-  }, []);
+  }, [capacity]);
 
   const scheduleBuffer = useCallback(() => {
     if (visibleRef.current && frameRef.current === null) {
@@ -174,8 +175,8 @@ export const LogsTab: React.FC<LogsTabProps> = ({
     setLiveBuffer([]);
 
     try {
-      const result = await window.electronAPI.docker.logsStreamStart(sessionId, containerId, 100);
-      // A tab can close while the real SSH shell is still opening.
+      const result = await window.electronAPI.docker.logsStreamStart(sessionId, containerId, tail);
+      // The tab can close while the SSH channel is still opening.
       if (stream.closed) {
         if (result.streamId) {
           await window.electronAPI.docker.logsStreamStop(result.streamId);
@@ -208,8 +209,8 @@ export const LogsTab: React.FC<LogsTabProps> = ({
           newline = data.data.indexOf('\n', offset);
         }
         partialLineRef.current += data.data.slice(offset);
-        if (bufferRef.current.length > 1000) {
-          bufferRef.current.splice(0, bufferRef.current.length - 1000);
+        if (bufferRef.current.length > capacity) {
+          bufferRef.current.splice(0, bufferRef.current.length - capacity);
         }
         scheduleBuffer();
       });
@@ -219,13 +220,13 @@ export const LogsTab: React.FC<LogsTabProps> = ({
         releaseStream(stream, false);
         setIsStreaming(false);
       });
-    } catch (error) {
+    } catch {
       if (stream.closed) return;
       toast.error(t('docker.logError'));
       releaseStream(stream);
       setIsStreaming(false);
     }
-  }, [sessionId, containerId, releaseStream, scheduleBuffer, t]);
+  }, [sessionId, containerId, tail, capacity, releaseStream, scheduleBuffer, t]);
 
   const stopLiveStreaming = useCallback(async () => {
     const stream = streamRef.current;
