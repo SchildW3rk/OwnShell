@@ -1,3 +1,9 @@
+## OwnShell 2.5.2
+
+### Docker logs
+- Closing live logs or switching containers now stops the previous SSH log stream even when the container is silent. This prevents unused streams from keeping the server busy.
+- Local and remote log views now show the selected number of recent lines from the last 24 hours. This avoids a Docker issue that could stall loading and drive up CPU usage.
+
 ## OwnShell 2.5.1
 
 ### Zeile30 colors and app icon

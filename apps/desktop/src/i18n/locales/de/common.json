@@ -909,7 +909,7 @@
     "localPermissionDeniedHint": "OwnShell darf nicht auf den lokalen Docker-Daemon zugreifen. Prüfe, ob Docker Desktop läuft und der aktuelle Benutzer Zugriff hat.",
     "permissionDeniedCommand": "Auf dem Server ausführen:",
     "retry": "Erneut versuchen",
-    "tailLines": "Anzahl Zeilen",
+    "tailLines": "Zeilen aus den letzten 24 Stunden",
     "noLogs": "Keine Logs verfügbar",
     "stopLive": "Live stoppen",
     "goLive": "Live",

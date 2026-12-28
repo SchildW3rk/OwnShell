@@ -146,6 +146,7 @@ export const ContainerDetailView: React.FC<ContainerDetailViewProps> = ({
         {activeTab === 'logs' && (
           <React.Suspense fallback={<ContainerDetailTabLoading />}>
             <LogsTab
+              key={`${sessionId}:${container.id}`}
               sessionId={sessionId}
               containerId={container.id}
               logs={logsQuery.data || ''}

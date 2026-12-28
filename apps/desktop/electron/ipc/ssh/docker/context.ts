@@ -1,34 +1,16 @@
-import { ISSHShell } from '@ownshell/core';
+import type { SSH2Adapter } from '../../../ssh/ssh2-adapter';
 import { sshSessionManager } from '../../../ssh/session-manager';
-
-export interface DockerSftpClient {
-  writeFile(path: string, content: string | Buffer): Promise<void>;
-  readFile(path: string): Promise<Buffer>;
-}
-
-export interface SSHSessionLike {
-  id: string;
-  client: unknown;
-  sftpClient: DockerSftpClient | null;
-  streamHandler?: unknown;
-  hostId: string;
-  hostname: string;
-  username: string;
-  isWorkerSession?: boolean;
-}
+import type { ActiveSSHSessionStore, SSHSession } from '../types';
 
 export interface SSHDockerContext {
-  activeSessions: {
-    get(sessionId: string): SSHSessionLike | undefined;
-    keys(): IterableIterator<string>;
-  };
+  activeSessions: Pick<ActiveSSHSessionStore, 'get' | 'keys'>;
   execCommand: (
-    session: any,
+    session: SSHSession,
     command: string,
     timeout?: number
   ) => Promise<{ stdout: string; stderr: string; exitCode: number }>;
-  requireClient: (session: any) => { shell(options: unknown): Promise<ISSHShell> };
-  ensureSftpClient: (session: any) => Promise<unknown>;
+  requireClient: (session: SSHSession) => Pick<SSH2Adapter, 'shell' | 'getClient'>;
+  ensureSftpClient: (session: SSHSession) => Promise<unknown>;
   createBackgroundSSHSession: (hostId: string) => Promise<string>;
 }
 

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -24,11 +25,12 @@ import { validateSafeIpcPayload } from '../electron/ipc/safe-ipc-validation';
 import { buildContentSecurityPolicy } from '../electron/security/content-security-policy';
 import { safeHandle } from '../electron/ipc/safe-ipc';
 import { parseDockerComposeLabelOutput } from '../electron/projects/compose-discovery';
+import { dockerLogCommand } from '../electron/docker/log-command';
 import {
   parseLocalDockerContainers,
   parseLocalDockerStats,
 } from '../electron/docker/local-parsers';
-import { getExecutableSearchPaths } from '../electron/utils/executable-resolver';
+import { getExecutableSearchPaths, resolveExecutable } from '../electron/utils/executable-resolver';
 import {
   localDockerActionSchema,
   localDockerNetworkCreateSchema,
@@ -817,6 +819,37 @@ async function testSafeHandleValidatesSenderAndPayload() {
 test('ShellQuoting', testShellQuoting);
 test('ComposeProjectDiscoveryParsing', testComposeProjectDiscoveryParsing);
 test('LocalDockerPayloadValidationAndParsing', testLocalDockerPayloadValidationAndParsing);
+
+test('Docker logs limit history and stop an idle follower on SSH EOF', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ownshell-logs-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const first = path.join(dir, 'first');
+  fs.mkdirSync(path.join(first, 'docker'), { recursive: true });
+  const env = { ...process.env, PATH: `${dir}:${process.env.PATH}` };
+  fs.writeFileSync(path.join(dir, 'docker'), `#!/bin/sh
+case " $* " in
+  *' --tail '*) exit 7 ;;
+  *' -- bad '*) exit 2 ;;
+  *' -f '*) echo live; exec sleep 6 ;;
+  *) echo first; echo second >&2; echo third ;;
+esac
+`, { mode: 0o700 });
+  assert.equal(resolveExecutable('docker', [first, dir].join(path.delimiter)), path.join(dir, 'docker'));
+  const snapshot = (id: string) =>
+    execFileSync('/bin/sh', ['-c', dockerLogCommand(id, 2, false)], { env, encoding: 'utf8' });
+  assert.equal(snapshot('app'), 'second\nthird\n');
+  assert.throws(() => snapshot('bad'));
+
+  const stream = spawn('/bin/sh', ['-c', dockerLogCommand('app', 2, true)], { env });
+  const closed = once(stream, 'close', { signal: AbortSignal.timeout(3000) });
+  let output = '';
+  stream.stdout.setEncoding('utf8').on('data', (text: string) => {
+    output += text;
+    if (output.includes('live')) stream.stdin.end();
+  });
+  await closed;
+  assert.equal(output, 'second\nthird\nlive\n');
+});
 test('GitStatusParsing', testGitStatusParsing);
 test('GitDiffCommandSafety', testGitDiffCommandSafety);
 test('GitCommitHistoryCommandsAndParsing', testGitCommitHistoryCommandsAndParsing);
