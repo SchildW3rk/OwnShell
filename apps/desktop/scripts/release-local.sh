@@ -29,6 +29,13 @@ cd "$DESKTOP_DIR"
 VERSION="$(node -p "require('./package.json').version")"
 RELEASE_DIR="$DESKTOP_DIR/release"
 UPLOAD_META_DIR="$RELEASE_DIR/upload-metadata"
+R2_ROOT="${R2_REMOTE}:${R2_BUCKET}"
+MAC_FILES=(
+  "OwnShell-${VERSION}-arm64.dmg"
+  "OwnShell-${VERSION}-arm64.dmg.blockmap"
+  "OwnShell-${VERSION}-arm64-mac.zip"
+  "OwnShell-${VERSION}-arm64-mac.zip.blockmap"
+)
 
 log() {
   printf '\n==> %s\n' "$1"
@@ -41,10 +48,6 @@ fail() {
 
 require_command() {
   command -v "$1" >/dev/null 2>&1 || fail "$1 is required"
-}
-
-require_file() {
-  [ -f "$1" ] || fail "Missing required release artifact: $1"
 }
 
 latest_mac_version() {
@@ -73,6 +76,8 @@ require_command node
 require_command npm
 require_command jq
 require_command rclone
+require_command curl
+require_command cmp
 
 if ! rclone listremotes 2>/dev/null | grep -qx "${R2_REMOTE}:"; then
   fail "rclone remote '${R2_REMOTE}:' is not configured"
@@ -88,11 +93,10 @@ case "$SKIP_BUILD" in
 esac
 
 artifact_set_exists() {
-  [ -f "$RELEASE_DIR/latest-mac.yml" ] &&
-    [ -f "$RELEASE_DIR/OwnShell-${VERSION}-arm64.dmg" ] &&
-    [ -f "$RELEASE_DIR/OwnShell-${VERSION}-arm64.dmg.blockmap" ] &&
-    [ -f "$RELEASE_DIR/OwnShell-${VERSION}-arm64-mac.zip" ] &&
-    [ -f "$RELEASE_DIR/OwnShell-${VERSION}-arm64-mac.zip.blockmap" ]
+  local file
+  for file in latest-mac.yml "${MAC_FILES[@]}"; do
+    [ -s "$RELEASE_DIR/$file" ] || return 1
+  done
 }
 
 if [ "$SKIP_BUILD" = "auto" ]; then
@@ -212,7 +216,7 @@ preflight_r2_upload() {
   fi
 
   log "Checking R2 bucket access"
-  if output="$(rclone lsf "${R2_REMOTE}:${R2_BUCKET}" --s3-no-check-bucket --max-depth 1 2>&1 >/dev/null)"; then
+  if output="$(rclone lsf "$R2_ROOT" --s3-no-check-bucket --max-depth 1 2>&1 >/dev/null)"; then
     return 0
   fi
 
@@ -278,12 +282,8 @@ else
 fi
 
 log "Validating release artifacts"
-require_file "$RELEASE_DIR/latest-mac.yml"
+artifact_set_exists || fail "Release artifacts are missing or empty in $RELEASE_DIR"
 assert_latest_mac_version
-require_file "$RELEASE_DIR/OwnShell-${VERSION}-arm64.dmg"
-require_file "$RELEASE_DIR/OwnShell-${VERSION}-arm64.dmg.blockmap"
-require_file "$RELEASE_DIR/OwnShell-${VERSION}-arm64-mac.zip"
-require_file "$RELEASE_DIR/OwnShell-${VERSION}-arm64-mac.zip.blockmap"
 
 log "Verifying macOS code signature and notarization"
 REQUIRE_RELEASE_ARTIFACTS=yes bash "$SCRIPT_DIR/verify-macos-release.sh" "$RELEASE_DIR/mac-arm64/OwnShell.app"
@@ -338,21 +338,30 @@ EOF
 fi
 
 log "Uploading versioned binaries to R2"
-rclone copy "$RELEASE_DIR" "${R2_REMOTE}:${R2_BUCKET}/v${VERSION}/" \
-  --include "*.dmg" \
-  --include "*.zip" \
-  --include "*.blockmap" \
-  --max-depth 1 \
-  --s3-no-check-bucket \
-  --progress
+printf '%s\n' "${MAC_FILES[@]}" > "$UPLOAD_META_DIR/mac-files.txt"
+rclone copy "$RELEASE_DIR" "$R2_ROOT/v$VERSION/" \
+  --files-from-raw "$UPLOAD_META_DIR/mac-files.txt" --s3-no-check-bucket --progress
+rclone check "$RELEASE_DIR" "$R2_ROOT/v$VERSION/" --one-way \
+  --files-from-raw "$UPLOAD_META_DIR/mac-files.txt" --s3-no-check-bucket
 
 log "Uploading updater metadata to R2 root"
-rclone copyto "$UPLOAD_META_DIR/latest-mac.yml" "${R2_REMOTE}:${R2_BUCKET}/latest-mac.yml" --s3-no-check-bucket
-rclone copyto "$UPLOAD_META_DIR/releases.json" "${R2_REMOTE}:${R2_BUCKET}/releases.json" --s3-no-check-bucket
+rclone copyto "$UPLOAD_META_DIR/latest-mac.yml" "$R2_ROOT/latest-mac.yml" --s3-no-check-bucket
+rclone copyto "$UPLOAD_META_DIR/releases.json" "$R2_ROOT/releases.json" --s3-no-check-bucket
 
 log "Verifying public metadata"
-curl -fsSL "${R2_PUBLIC_URL}/latest-mac.yml" | sed -n '1,20p'
-curl -fsSL "${R2_PUBLIC_URL}/releases.json" | jq '.version, .downloads'
+for manifest in latest-mac.yml releases.json; do
+  curl -fsSL --max-time 30 "${R2_PUBLIC_URL}/$manifest" | cmp - "$UPLOAD_META_DIR/$manifest" \
+    || fail "Public $manifest does not match v$VERSION. R2 cleanup skipped."
+done
+
+log "Keeping the three most recent macOS releases in R2"
+obsolete="$(rclone lsjson "$R2_ROOT" --recursive --max-depth 2 --files-only \
+  --use-server-modtime --s3-no-check-bucket | node "$SCRIPT_DIR/r2-retention.cjs" "$VERSION")"
+if [ -n "$obsolete" ]; then
+  printf 'Removing old macOS artifacts:\n%s\n' "$obsolete"
+  rclone delete "$R2_ROOT" --files-from-raw - --s3-no-check-bucket <<< "$obsolete" \
+    || fail "Release v$VERSION is live, but R2 cleanup failed. Check the remaining files."
+fi
 
 cat <<EOF
 

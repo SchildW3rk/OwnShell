@@ -13,7 +13,7 @@ GitHub Actions are not used for desktop builds, updater metadata, or landing dep
   `APPLE_KEYCHAIN`/`APPLE_KEYCHAIN_PROFILE`.
 - `npm`
 - `jq`
-- `rclone` with an `r2:` remote configured for the Cloudflare R2 account
+- `rclone` with an `r2:` remote that can list, read, write and delete objects in the release bucket
 
 Default target:
 
@@ -112,6 +112,30 @@ page reads it at runtime through `https://ownshell.app/releases.json`, which is
 proxied to `https://release.ownshell.app/releases.json`, so a new desktop
 release does not require a landing redeploy just to update the displayed version
 or download URL.
+
+## Automatic retention
+
+After each upload, the release script keeps the three most recently uploaded
+complete macOS releases, including betas. It orders versions by the R2 upload
+time of the last file in each set. Only the matching arm64 DMG, updater ZIP and
+their two blockmaps are eligible for deletion. Incomplete sets, Windows files,
+root manifests and unrelated objects are left alone.
+
+The script checks the four uploaded artifacts before publishing metadata.
+Cleanup runs only when both public manifests match the local copies. A skipped
+upload, failed check, ambiguous cutoff or missing current release prevents
+deletion. Old direct download URLs stop working. Deploy the landing page with
+the retry button before retiring the version used by an older static fallback.
+
+To preview the exact keys without deleting anything, run this from the repository
+root with the release environment loaded and the published version checked out.
+
+```bash
+set -o pipefail
+rclone lsjson "${R2_REMOTE:-r2}:${R2_BUCKET:?}" --recursive --max-depth 2 --files-only \
+  --use-server-modtime --s3-no-check-bucket |
+  node apps/desktop/scripts/r2-retention.cjs "$(node -p "require('./apps/desktop/package.json').version")"
+```
 
 ## Landing Deploy
 

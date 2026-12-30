@@ -1,10 +1,8 @@
-import { Apple, ChevronDown, Download, Github } from 'lucide-react';
+import { Apple, ChevronDown, Download, Github, RotateCw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import * as m from '../paraglide/messages';
 import { GITHUB_URL } from '../links';
 import { WorkspaceDemo } from './WorkspaceDemo';
-
-declare const __OWNSHELL_DESKTOP_VERSION__: string;
 
 interface ReleaseInfo {
   version: string;
@@ -14,15 +12,7 @@ interface ReleaseInfo {
   };
 }
 
-const DESKTOP_VERSION = __OWNSHELL_DESKTOP_VERSION__;
 const RELEASE_MANIFEST_URL = '/releases.json';
-
-const FALLBACK: ReleaseInfo = {
-  version: DESKTOP_VERSION,
-  downloads: {
-    'mac-arm64': `https://release.ownshell.app/v${DESKTOP_VERSION}/OwnShell-${DESKTOP_VERSION}-arm64.dmg`,
-  },
-};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -57,28 +47,30 @@ export function Hero() {
   const [beforeName, afterName] = m.hero_title_2().split('OwnShell');
   const trigger = useRef<HTMLButtonElement>(null);
   const [showMacDropdown, setShowMacDropdown] = useState(false);
-  const [release, setRelease] = useState<ReleaseInfo>(FALLBACK);
+  const [release, setRelease] = useState<ReleaseInfo | 'loading' | 'error'>('loading');
+  const ready = typeof release === 'object';
 
   useEffect(() => {
+    if (release !== 'loading') return;
     let mounted = true;
 
     fetch(RELEASE_MANIFEST_URL, {
       cache: 'no-store',
       headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(10_000),
     })
       .then((response) => (response.ok ? response.json() : null))
       .then((payload: unknown) => {
-        const nextRelease = normalizeReleaseInfo(payload);
-        if (mounted && nextRelease) {
-          setRelease(nextRelease);
-        }
+        if (mounted) setRelease(normalizeReleaseInfo(payload) ?? 'error');
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (mounted) setRelease('error');
+      });
 
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [release]);
 
   return (
     <section id="download" className="hero">
@@ -109,15 +101,28 @@ export function Hero() {
               <button
                 type="button"
                 className="action primary"
-                aria-expanded={showMacDropdown}
+                aria-expanded={ready ? showMacDropdown : undefined}
+                disabled={release === 'loading'}
                 ref={trigger}
-                onClick={() => setShowMacDropdown(!showMacDropdown)}
+                onClick={() => {
+                  if (release === 'error') setRelease('loading');
+                  else setShowMacDropdown(!showMacDropdown);
+                }}
               >
-                <Apple size={19} aria-hidden />
-                {m.hero_cta_download()}
-                <ChevronDown size={16} />
+                {release === 'error' ? (
+                  <>
+                    <RotateCw size={18} aria-hidden />
+                    {m.hero_download_retry()}
+                  </>
+                ) : (
+                  <>
+                    <Apple size={19} aria-hidden />
+                    {m.hero_cta_download()}
+                    <ChevronDown size={16} aria-hidden />
+                  </>
+                )}
               </button>
-              {showMacDropdown && (
+              {ready && showMacDropdown && (
                 <div className="downloads">
                   <a href={release.downloads['mac-arm64']}>
                     <Download size={16} /> Apple Silicon
@@ -135,9 +140,15 @@ export function Hero() {
               {m.nav_github()}
             </a>
           </div>
-          <p className="release">
-            v{release.version} Beta · {m.hero_platform()}
-            {release.downloads['mac-x64'] ? ' & Intel' : ''}
+          <p className="release" role="status">
+            {release === 'loading' && m.hero_download_loading()}
+            {release === 'error' && m.hero_download_error()}
+            {ready && (
+              <>
+                v{release.version} Beta · {m.hero_platform()}
+                {release.downloads['mac-x64'] ? ' & Intel' : ''}
+              </>
+            )}
           </p>
         </div>
         <WorkspaceDemo />
