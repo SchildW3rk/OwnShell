@@ -20,6 +20,7 @@ public final class TerminalSession: NSObject, TerminalViewDelegate {
     public private(set) var state: State = .connecting
     public private(set) var title = ""
     public private(set) var error: Error?
+    public private(set) var tmuxName: String?
     @ObservationIgnored public let view = TerminalView(frame: .zero)
     @ObservationIgnored private var connection: SSHConnection?
     @ObservationIgnored private var task: Task<Void, Never>?
@@ -36,15 +37,19 @@ public final class TerminalSession: NSObject, TerminalViewDelegate {
     }
 
     /// Connects with `connect` (which checks and stores host keys) and runs the shell until it ends.
-    public func start(container: Container? = nil, tmux: String? = nil, resume: Bool = false,
-                      moshHost: String? = nil, _ connect: @escaping @MainActor () async throws -> SSHConnection) {
+    public func start(container: Container? = nil, tmux: Tmux.Request? = nil,
+                      moshHost: String? = nil, onAttached: @escaping @MainActor (String) -> Void = { _ in },
+                      _ connect: @escaping @MainActor () async throws -> SSHConnection) {
         guard task == nil || state != .connecting else { return }
         task?.cancel()
         error = nil
         title = ""
         state = .connecting
+        // A reconnect must never replace a lost session with a fresh prompt.
+        let request = tmuxName.map(Tmux.Request.resume) ?? tmux
         task = Task {
             var receivedEOF = false
+            var name = request?.name
             do {
                 let connection = try await connect()
                 guard !Task.isCancelled else { await connection.close(); return }
@@ -54,22 +59,27 @@ public final class TerminalSession: NSObject, TerminalViewDelegate {
                     state = .closed
                     return
                 }
+                if container == nil, request == .automatic {
+                    name = await automaticSession(on: connection)
+                    try Task.checkCancellation()
+                }
                 // Cancelling the previous pump ends its stream. Each shell needs a fresh input queue.
                 let (input, sink) = AsyncStream.makeStream(of: [UInt8].self)
                 let terminal = view.getTerminal()
-                let request = SSHChannelRequestEvent.PseudoTerminalRequest(
+                let pty = SSHChannelRequestEvent.PseudoTerminalRequest(
                     wantReply: true, term: "xterm-256color",
                     terminalCharacterWidth: terminal.cols, terminalRowHeight: terminal.rows,
                     terminalPixelWidth: 0, terminalPixelHeight: 0, terminalModes: SSHTerminalModes([:])
                 )
-                try await connection.client.withPTY(request) { inbound, outbound in
+                try await connection.client.withPTY(pty) { inbound, outbound in
                     self.writer = outbound
-                    var ready = container == nil && tmux == nil
+                    var ready = container == nil && name == nil
                     var preamble = Data()
                     if let container {
                         try await outbound.write(ByteBuffer(string: try Docker.shellCommand(container)))
-                    } else if let tmux {
-                        try await outbound.write(ByteBuffer(string: try Tmux.command(tmux, resume: resume)))
+                    } else if let name {
+                        let command = try Tmux.command(name, resume: request == .resume(name), automatic: request == .automatic)
+                        try await outbound.write(ByteBuffer(string: command))
                     } else {
                         self.inputSink = sink
                         self.state = .connected
@@ -93,11 +103,14 @@ public final class TerminalSession: NSObject, TerminalViewDelegate {
                             } else {
                                 // Never forward keystrokes to a host prompt when Docker fails to start.
                                 preamble.append(contentsOf: buffer.readableBytesView)
-                                if let marker = preamble.range(of: tmux == nil ? Docker.shellReady : Tmux.ready) {
+                                if name != nil, preamble.range(of: Tmux.missingSession) != nil { throw Tmux.missing }
+                                if let marker = preamble.range(of: name == nil ? Docker.shellReady : Tmux.ready) {
                                     ready = true
                                     timeout?.cancel()
                                     self.inputSink = sink
+                                    self.tmuxName = name
                                     self.state = .connected
+                                    if let name { onAttached(name) }
                                     self.view.feed(byteArray: ArraySlice(preamble[marker.upperBound...]))
                                     preamble = Data()
                                 } else if preamble.count > 65_536 { throw DockerFailure.shellUnavailable }
@@ -116,7 +129,8 @@ public final class TerminalSession: NSObject, TerminalViewDelegate {
             } catch {
                 // Citadel may report alreadyClosed before the failed docker exec returns.
                 let failure: Error
-                if connection != nil && state == .connecting && tmux != nil { failure = Tmux.unavailable }
+                if let tmuxError = error as? Tmux { failure = tmuxError }
+                else if connection != nil && state == .connecting && name != nil { failure = Tmux.unavailable }
                 else if connection != nil && state == .connecting && container != nil { failure = DockerFailure.shellUnavailable }
                 else { failure = error }
                 self.error = failure
@@ -128,6 +142,22 @@ public final class TerminalSession: NSObject, TerminalViewDelegate {
             let finished = connection
             connection = nil
             await finished?.close()
+        }
+    }
+
+    private func automaticSession(on connection: SSHConnection) async -> String? {
+        // Some servers only allow a PTY. Never type a probe into an unknown interactive prompt.
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(8))
+            await connection.close()
+        }
+        defer { timeout.cancel() }
+        do {
+            let output = try await SSH.run(connection.client, Tmux.probe, maxBytes: 1024)
+            return Tmux.automaticName(probeOutput: output)
+        } catch {
+            // The UI flags the plain SSH fallback before the first command.
+            return nil
         }
     }
 

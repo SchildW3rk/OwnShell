@@ -9,6 +9,19 @@ hosts), files (SFTP: browse, upload, create, delete) and Docker (live logs). Not
   - `OwnShellSSH`: SSH, SFTP and Docker over SSH (Citadel), terminal view (SwiftTerm)
 - `OwnShell/` the app, `OwnShellUITests/` UI tests against a running hub
 
+## TestFlight 1.0.0 (13)
+
+- Pausing or closing Docker live logs now stops the remote log reader even when
+  the container is silent. The reader also exits when the SSH channel closes.
+- The initial log request times out after 20 seconds on hosts with `timeout`.
+
+## TestFlight 1.0.0 (12)
+
+- Save SSH tunnels per host in the device Keychain. Find active or interrupted tunnels
+  under Hosts and reconnect on demand.
+- Try a web service inside OwnShell or open it briefly in your browser. For persistent
+  access, use Tailscale Serve on a host where the SSH user has permission to manage it.
+
 ## TestFlight 1.0.0 (11)
 
 - DB Explorer and Query Builder now open the first result and show a compact preview of the other records.
@@ -18,18 +31,44 @@ hosts), files (SFTP: browse, upload, create, delete) and Docker (live logs). Not
 
 ## On the go
 
-- Open a host's terminal and use **+** for another tab. Locking OwnShell closes SSH connections.
-  With tmux installed on the host, open a named session to resume it later under the same SSH user.
-  Closing a tab detaches from tmux. Exiting its last shell ends that session.
-  **Resume session** on Hosts reattaches to the exact saved session after an app restart.
-  The bookmark stays in the device Keychain. Long-press to hide it.
+- **Open terminal** and **+ → New terminal** check for tmux after SSH authentication.
+  When available, each new terminal starts its own server session. Check for **Continues when locked**
+  before starting a long job. Without tmux, the app warns that locking can interrupt commands.
+  Use **+** for plain SSH, Mosh or a custom session name.
+- Locking closes the connections. After unlocking or restarting the app, tap **Resume session**
+  or expand **More sessions** on Hosts to reconnect to a specific tmux session.
+  Only host references, session names and dates are saved in the device Keychain.
+  No command is replayed. Long-press to hide a shortcut. Closing a tab detaches from tmux.
+  Exiting the last shell or restarting the server can end the session.
 - **+ → Mosh** starts `mosh-server` over verified SSH and switches to direct UDP
   (server ports 60000–61000). Jump hosts are unsupported. Locking OwnShell closes the
   connection. Use a named tmux session for work that needs to survive locking.
-- Use **SSH tunnels** on a host to forward a local TCP port on `127.0.0.1` to an address
-  reachable from that host. Other apps on the phone can use the port until you stop the
-  tunnel, the SSH connection closes or OwnShell locks. **Choose service** lists local TCP
-  listeners and published Docker ports over SSH on demand. Check the target before starting.
+- Use **SSH tunnels** to forward a port on `127.0.0.1` to a service reachable from the selected host.
+  **Choose service** lists TCP listeners and published Docker ports on demand. Check the
+  target, then open it once or save the name, destination and ports in this device’s Keychain.
+  Tap a saved profile to connect. Other apps on this device can use the local port.
+- **Hosts** shows active and interrupted tunnels. Switching apps normally closes the
+  connection. Tap **Reconnect** to request the same local port after unlocking. Interrupted
+  sessions are held in memory. Saved profiles survive a restart and never connect automatically.
+- For a web service, use **Open web page** and choose HTTP or HTTPS. **Open in OwnShell**
+  keeps the app in the foreground. **Open in browser** opens the default browser and requests
+  up to 20 seconds to load the page through that tunnel. OwnShell locks and closes all other
+  tunnels. iOS can cut the time short. Return to OwnShell for longer sessions. Locking
+  manually or quitting the app ends forwarding.
+- **SSH tunnels → Persistent access with Tailscale** manages a server-side HTTPS share.
+  The iPhone needs tailnet access. The SSH host needs a running Tailscale client, HTTPS
+  certificates enabled and permission for the SSH user to manage Serve. OwnShell never
+  enables Funnel, uses sudo or changes tailnet policy.
+  1. Pick a web service (including a published Docker port) or enter its port on
+     `127.0.0.1`. Select the backend protocol. HTTPS backends need a valid certificate.
+  2. Choose a free HTTPS port, review the addresses and confirm. Tailnet rules control
+     who can connect. Certificate issuance makes the DNS name public. The port stays
+     shared across app and server restarts, including if its backend is replaced.
+  3. Open the private HTTPS address in your browser. To end access, return to **Tailscale
+     Serve** and confirm **Stop**. Stop shares before deleting the host or leaving a team.
+     The device-only Keychain holds the association. Removing it does not stop the server.
+     If the association is lost, check `tailscale serve status` on the host. After verifying
+     the exact port and root route, use `tailscale serve --https=<port> --set-path=/ off`.
 - In **Quick actions**, select additional hosts and review every destination and the full
   command before running it. Results are per host. If a connection drops, check the
   server before running the action again. OwnShell never retries it automatically.

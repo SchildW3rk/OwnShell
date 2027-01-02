@@ -4883,19 +4883,138 @@
         }
       }
     },
+    "tabs.auto" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neues Terminal"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New terminal"
+          }
+        }
+      }
+    },
+    "tabs.autoHint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit tmux läuft die Sitzung bei gesperrtem iPhone auf dem Server weiter."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With tmux, your session keeps running on the server while your iPhone is locked."
+          }
+        }
+      }
+    },
+    "tabs.temporary" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ohne tmux kann die Sperre Befehle abbrechen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Without tmux, locking can interrupt commands."
+          }
+        }
+      }
+    },
+    "tabs.setup" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installiere tmux auf dem Server über dessen Paketverwaltung (Debian oder Ubuntu z. B. mit apt install tmux). Öffne danach über + ein neues Terminal. Laufende Befehle werden nicht übertragen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install tmux on the server using its package manager (e.g. apt install tmux on Debian or Ubuntu). Open a new terminal with + afterwards. Running commands stay in this shell."
+          }
+        }
+      }
+    },
+    "tabs.persistent" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Läuft bei Sperre weiter"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continues when locked"
+          }
+        }
+      }
+    },
+    "tabs.missing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Sitzung ist auf dem Server nicht mehr erreichbar. Über + kannst du ein neues Terminal öffnen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This session is no longer available on the server. Tap + to open a new terminal."
+          }
+        }
+      }
+    },
+    "resume.more %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weitere Sitzungen (%lld)"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More sessions (%lld)"
+          }
+        }
+      }
+    },
     "tabs.plain" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Neues SSH-Terminal"
+            "value" : "SSH ohne tmux"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "New SSH terminal"
+            "value" : "SSH without tmux"
           }
         }
       }
@@ -9677,6 +9796,737 @@
         }
       }
     },
+    "tunnel.add" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neuer Tunnel"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New tunnel"
+          }
+        }
+      }
+    },
+    "tunnel.connecting" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tunnel wird geöffnet …"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opening tunnel…"
+          }
+        }
+      }
+    },
+    "tunnel.pausedCount %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld unterbrochen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld interrupted"
+          }
+        }
+      }
+    },
+    "tunnel.interrupted" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unterbrochen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Interrupted"
+          }
+        }
+      }
+    },
+    "tunnel.saved" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gespeicherte Tunnel"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved tunnels"
+          }
+        }
+      }
+    },
+    "tunnel.delete" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tunnel löschen?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete tunnel?"
+          }
+        }
+      }
+    },
+    "tunnel.forget" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aus Liste entfernen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dismiss interruption"
+          }
+        }
+      }
+    },
+    "tunnel.web" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Web öffnen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open web page"
+          }
+        }
+      }
+    },
+    "tunnel.name" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name zum Speichern"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name for saving"
+          }
+        }
+      }
+    },
+    "tunnel.save" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tunnel sichern"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save tunnel"
+          }
+        }
+      }
+    },
+    "tunnel.once" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einmalig öffnen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open once"
+          }
+        }
+      }
+    },
+    "tunnel.scheme" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Protokoll"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Protocol"
+          }
+        }
+      }
+    },
+    "tunnel.inside" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In OwnShell öffnen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open in OwnShell"
+          }
+        }
+      }
+    },
+    "tunnel.browser" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Im Browser öffnen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open in browser"
+          }
+        }
+      }
+    },
+    "tunnel.browserHint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für längere Sitzungen bleib in OwnShell. Beim Browserwechsel bleibt nur dieser Tunnel bis zu 20 Sekunden offen. iOS kann ihn früher beenden. Andere Apps auf diesem Gerät können den Port nutzen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stay in OwnShell for longer sessions. When switching to your browser, only this tunnel stays open for up to 20 seconds. iOS may end it sooner. Other apps on this device can use the port."
+          }
+        }
+      }
+    },
+    "tunnel.browserFailed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Browser konnte nicht geöffnet werden. Öffne die Seite in OwnShell."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t open the browser. Open the page in OwnShell instead."
+          }
+        }
+      }
+    },
+    "tunnel.temporary" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einmaliger Tunnel"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One-time tunnel"
+          }
+        }
+      }
+    },
+    "tunnel.done" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fertig"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        }
+      }
+    },
+    "serve.link" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dauerhaft über Tailscale"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Persistent access with Tailscale"
+          }
+        }
+      }
+    },
+    "serve.subtitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Webdienste auch bei geschlossener App nutzen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use web services even when the app is closed"
+          }
+        }
+      }
+    },
+    "serve.checking" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serverstatus wird geprüft …"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking server status…"
+          }
+        }
+      }
+    },
+    "serve.failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freigabe nicht bestätigt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sharing status not confirmed"
+          }
+        }
+      }
+    },
+    "serve.certificates" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für neue Freigaben muss HTTPS im Tailnet aktiviert sein. Prüfe die DNS-Einstellungen in Tailscale."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New shares require HTTPS in your tailnet. Check DNS settings in Tailscale."
+          }
+        }
+      }
+    },
+    "serve.hint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serve läuft auf dem Server weiter, auch wenn du OwnShell schließt. Dein iPhone braucht Tailscale und die passende Zugriffsberechtigung."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serve keeps running on the server when you close OwnShell. Your iPhone needs Tailscale and permission to access the service."
+          }
+        }
+      }
+    },
+    "serve.review" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Webdienst freigeben?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share web service?"
+          }
+        }
+      }
+    },
+    "serve.endTitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freigabe beenden?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop sharing?"
+          }
+        }
+      }
+    },
+    "serve.start" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freigeben"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share"
+          }
+        }
+      }
+    },
+    "serve.stop" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beenden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop"
+          }
+        }
+      }
+    },
+    "serve.notice" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle Geräte, die laut Tailnet-Regeln auf diesen Port zugreifen dürfen, erreichen den Dienst. Die Freigabe bleibt bis zum Beenden bestehen, auch nach einem Neustart."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All devices allowed by your tailnet rules can reach this port. Sharing continues until stopped, even after a restart."
+          }
+        }
+      }
+    },
+    "serve.disclosure" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur für den angezeigten Webdienst. Wechselt der Dienst auf diesem Port, wird auch sein Nachfolger erreichbar. Das HTTPS-Zertifikat macht den DNS-Namen öffentlich sichtbar."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only share the web service shown. A replacement service on the same port would also be reachable. The HTTPS certificate makes the DNS name public."
+          }
+        }
+      }
+    },
+    "serve.endHint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Freigabe endet für alle Nutzer dieses Ports. Der Webdienst selbst läuft weiter."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Access through this port ends for everyone. The web service keeps running."
+          }
+        }
+      }
+    },
+    "serve.active" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Im Tailnet freigegeben"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared on your tailnet"
+          }
+        }
+      }
+    },
+    "serve.mismatch" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server meldet eine andere Konfiguration. Prüfe die Freigabe direkt auf dem Server."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server configuration has changed. Check this share on the server."
+          }
+        }
+      }
+    },
+    "serve.new" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Webdienst freigeben"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share a web service"
+          }
+        }
+      }
+    },
+    "serve.target" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Webdienst auf dem Server · 127.0.0.1"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server web service · 127.0.0.1"
+          }
+        }
+      }
+    },
+    "serve.port" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTPS-Port im Tailnet"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTPS port on the tailnet"
+          }
+        }
+      }
+    },
+    "serve.busy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Port ist bereits belegt oder reserviert. Wähle einen anderen HTTPS-Port."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This port is in use or reserved. Choose another HTTPS port."
+          }
+        }
+      }
+    },
+    "serve.preview" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freigabe prüfen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review share"
+          }
+        }
+      }
+    },
+    "serve.offline" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale ist auf dem Server offline oder es fehlt ein gültiger Tailscale-DNS-Name."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale is offline on this server or a valid Tailscale DNS name is missing."
+          }
+        }
+      }
+    },
+    "serve.changed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server, Ziel oder Port hat sich geändert. Lade den Status neu und prüfe das Ziel."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server, destination or port has changed. Reload the status and review the destination."
+          }
+        }
+      }
+    },
+    "serve.unknown" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Änderung konnte nicht bestätigt werden. Lade den Status neu. Prüfe bei Bedarf die Serve-Berechtigung des SSH-Benutzers."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The change could not be verified. Reload the status. Check the SSH user’s Serve permissions if needed."
+          }
+        }
+      }
+    },
+    "serve.unavailable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prüfe, ob Tailscale auf dem Server läuft und der SSH-Benutzer den Serve-Status lesen darf."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check that Tailscale is running on the server and the SSH user can read the Serve configuration."
+          }
+        }
+      }
+    },
+    "serve.removal" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktive Tailscale-Freigaben laufen auf dem Server weiter. Beende sie zuerst, sonst geht die Zuordnung auf diesem iPhone verloren."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Active Tailscale shares keep running on the server. Stop them first or this iPhone will lose their associations."
+          }
+        }
+      }
+    },
     "tunnel.title" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9836,13 +10686,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apps auf diesem Gerät können den Tunnel nutzen. Er endet beim Sperren von OwnShell oder bei Verbindungsabbruch."
+            "value" : "Andere Apps auf diesem Gerät können offene Ports nutzen. Beim App-Wechsel werden Tunnel unterbrochen. Für einen kurzen Wechsel nutze „Web öffnen“. Gesicherte Tunnel bleiben im Schlüsselbund dieses Geräts."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apps on this device can use the tunnel. It stops when OwnShell locks or the connection closes."
+            "value" : "Other apps on this device can use open ports. Switching apps interrupts tunnels. Use “Open web page” for a brief browser visit. Saved tunnels stay in this device’s Keychain."
           }
         }
       }

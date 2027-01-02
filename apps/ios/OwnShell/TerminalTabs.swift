@@ -2,41 +2,18 @@ import OwnShellKit
 import OwnShellSSH
 import SwiftUI
 
-struct TmuxBookmark: Codable, Hashable {
-    let host: String
-    let revision: Int64
-    let name: String
-    let saved: Date
-
-    static func record(personal: Bool) -> LocalRecord<Self> {
-        LocalRecord("lastTmux", service: personal ? PersonalItems.service : Store.service)
-    }
-
-    func matches(_ item: TeamProtocol.Item) -> Bool {
-        item.kind == "host" && !item.filesOnly && item.key == host && revision == item.updatedAt && Tmux.valid(name)
-    }
-
-    static func latest(in items: [TeamProtocol.Item]) throws -> Self? {
-        try [true, false].compactMap { personal -> Self? in
-            guard let saved = try record(personal: personal).load(),
-                  items.contains(where: { $0.isPersonal == personal && saved.matches($0) }) else { return nil }
-            return saved
-        }.max { $0.saved < $1.saved }
-    }
-}
-
 @MainActor
 struct ShellTab: Identifiable {
     let id = UUID()
     let host: String
     let revision: Int64
     let number: Int
-    let tmux: String?
-    let resume: Bool
+    let tmux: Tmux.Request?
     let mosh: Bool
     let session = TerminalSession()
 
-    var label: String { tmux.map { "tmux · " + $0 } ?? (mosh ? "Mosh \(number)" : "SSH \(number)") }
+    var sessionName: String? { session.tmuxName ?? tmux?.name }
+    var label: String { sessionName.map { "tmux · " + $0 } ?? (mosh ? "Mosh \(number)" : "SSH \(number)") }
 }
 
 struct TerminalScreen: View {
@@ -59,10 +36,10 @@ struct TerminalScreen: View {
                 if let tab = model.terminals.first(where: { $0.id == active }),
                    let host = model.items.first(where: { $0.key == tab.host && $0.updatedAt == tab.revision }) {
                     tabBar
-                    TerminalPane(item: host, tmux: tab.tmux, resume: tab.resume, mosh: tab.mosh, session: tab.session).id(tab.id)
+                    TerminalPane(item: host, tmux: tab.tmux, mosh: tab.mosh, session: tab.session).id(tab.id)
                         .sheet(isPresented: $adding) {
-                            NewTerminal(host: host, session: tab.session) { name, resume, mosh in
-                                open(host, tmux: name, resume: resume, mosh: mosh)
+                            NewTerminal(host: host, session: tab.session) { request, mosh in
+                                open(host, tmux: request, mosh: mosh)
                             }
                         }
                 }
@@ -71,11 +48,11 @@ struct TerminalScreen: View {
             .onAppear {
                 if active == nil {
                     if let bookmark, bookmark.matches(item) {
-                        open(item, tmux: bookmark.name, resume: true)
+                        open(item, tmux: .resume(bookmark.name))
                     } else if let last = model.terminals.first(where: { $0.id == model.lastTabID && $0.host == item.key }) {
                         active = last.id
                     } else if let tab = model.terminals.last(where: { $0.host == item.key }) { active = tab.id }
-                    else { open(item) }
+                    else { open(item, tmux: .automatic) }
                 }
             }
             .onChange(of: active) { _, id in model.lastTabID = id }
@@ -90,7 +67,7 @@ struct TerminalScreen: View {
                     model.terminals.removeAll { $0.id == tab.id }
                 }) {
                     Text(verbatim: title(tab)).font(.headline)
-                    Text(tab.tmux == nil ? "tabs.endHint" : "tabs.detachHint").foregroundStyle(Shell.muted)
+                    Text(tab.session.tmuxName == nil ? "tabs.endHint" : "tabs.detachHint").foregroundStyle(Shell.muted)
                 }
             }
         }
@@ -135,9 +112,9 @@ struct TerminalScreen: View {
         }.padding(.horizontal, 12).padding(.bottom, 6)
     }
 
-    private func open(_ host: TeamProtocol.Item, tmux: String? = nil, resume: Bool = false, mosh: Bool = false) {
+    private func open(_ host: TeamProtocol.Item, tmux: Tmux.Request?, mosh: Bool = false) {
         guard !host.filesOnly, model.items.contains(host), !model.locked else { return }
-        if let tmux, let existing = model.terminals.first(where: { $0.host == host.key && $0.tmux == tmux }) {
+        if let name = tmux?.name, let existing = model.terminals.first(where: { $0.host == host.key && $0.sessionName == name }) {
             if existing.session.state == .connected || existing.session.state == .connecting {
                 active = existing.id
                 return
@@ -145,7 +122,7 @@ struct TerminalScreen: View {
             model.terminals.removeAll { $0.id == existing.id }
         }
         let number = (model.terminals.map(\.number).max() ?? 0) + 1
-        let tab = ShellTab(host: host.key, revision: host.updatedAt, number: number, tmux: tmux, resume: resume, mosh: mosh)
+        let tab = ShellTab(host: host.key, revision: host.updatedAt, number: number, tmux: tmux, mosh: mosh)
         model.terminals.append(tab)
         active = tab.id
     }
@@ -155,7 +132,7 @@ private struct NewTerminal: View {
     @Environment(\.dismiss) private var dismiss
     let host: TeamProtocol.Item
     let session: TerminalSession
-    let open: (String?, Bool, Bool) -> Void
+    let open: (Tmux.Request?, Bool) -> Void
     @State private var name = ""
     @State private var existing: [String] = []
     @State private var failed = false
@@ -165,10 +142,13 @@ private struct NewTerminal: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     Text(verbatim: host.subtitle).font(.footnote.monospaced()).foregroundStyle(Shell.muted)
-                    Button("tabs.plain", systemImage: "terminal") { dismiss(); open(nil, false, false) }
+                    Button("tabs.auto", systemImage: "terminal") { dismiss(); open(.automatic, false) }
+                        .buttonStyle(ShellAction()).accessibilityIdentifier("autoTerminal")
+                    Text("tabs.autoHint").font(.footnote).foregroundStyle(Shell.muted)
+                    Button("tabs.plain", systemImage: "bolt.horizontal") { dismiss(); open(nil, false) }
                         .buttonStyle(ShellAction(primary: false)).accessibilityIdentifier("plainTerminal")
                     let direct = host.fields["jump_host_id"]?.string == nil
-                    Button("mosh.open", systemImage: "antenna.radiowaves.left.and.right") { dismiss(); open(nil, false, true) }
+                    Button("mosh.open", systemImage: "antenna.radiowaves.left.and.right") { dismiss(); open(nil, true) }
                         .buttonStyle(ShellAction(primary: false)).disabled(!direct).accessibilityIdentifier("moshTerminal")
                     Text(direct ? "mosh.hint" : "mosh.direct").font(.footnote).foregroundStyle(Shell.muted)
                     Text(verbatim: "tmux").shellSection()
@@ -177,10 +157,10 @@ private struct NewTerminal: View {
                         .textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("tmuxName")
                         .padding(14).background(Shell.control, in: .rect(cornerRadius: 10))
                     if !name.isEmpty && !Tmux.valid(name) { Text("tabs.invalid").font(.caption).foregroundStyle(Shell.warning) }
-                    Button("tabs.attach", systemImage: "rectangle.on.rectangle") { dismiss(); open(name, false, false) }
+                    Button("tabs.attach", systemImage: "rectangle.on.rectangle") { dismiss(); open(.named(name), false) }
                         .disabled(!Tmux.valid(name)).buttonStyle(ShellAction()).accessibilityIdentifier("tmuxAttach")
                     ForEach(existing, id: \.self) { value in
-                        Button { dismiss(); open(value, true, false) } label: {
+                        Button { dismiss(); open(.resume(value), false) } label: {
                             Label(value, systemImage: "arrow.turn.down.right").frame(maxWidth: .infinity, alignment: .leading)
                         }.shellRow()
                     }
