@@ -1,4 +1,6 @@
+import { ArrowUpRight } from 'lucide-react';
 import { useState } from 'react';
+import { APP_STORE_URL } from '../links';
 import * as m from '../paraglide/messages';
 import { getLocale } from '../paraglide/runtime';
 import dashboard from '../assets/iphone/Dashboard.webp';
@@ -31,9 +33,15 @@ export function IPhone() {
     <section id="iphone" aria-labelledby="iphone-title">
       <div className="frame chapter phone-layout">
         <div>
-          <p className="eyebrow">{m.iphone_soon()}</p>
+          <p className="eyebrow">{m.iphone_availability()}</p>
           <h2 id="iphone-title">{m.iphone_title()}</h2>
           <p className="intro">{m.iphone_intro()}</p>
+          <div className="actions">
+            <a className="action primary" href={APP_STORE_URL}>
+              {m.iphone_download()}
+              <ArrowUpRight size={18} aria-hidden />
+            </a>
+          </div>
           <div className="phone-picker" role="group" aria-label={m.iphone_preview()}>
             {screens.map(({ label }, i) => (
               <button
