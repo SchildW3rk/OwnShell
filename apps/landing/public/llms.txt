@@ -1,12 +1,14 @@
 # OwnShell
 
-OwnShell is a free, open-source (GPL-3.0), local-first macOS workspace for your servers, databases and APIs. It is built for freelancers and small teams who run their own servers and manage several client environments.
+OwnShell is a free, open-source (GPL-3.0), local-first workspace for your servers, databases and APIs on macOS and iPhone.
 
 ## Product Summary
 
 OwnShell reduces context switches: open a project or environment, SSH into the server, call an internal API through that server, then check the result in the database or in Docker, all in one desktop app. Workspace data stays on your device.
 
-## Key Capabilities
+On iPhone, connect over SSH, transfer files over SFTP, inspect Docker logs, run read-only database queries and test APIs. With tmux on the server, terminal sessions keep running while the phone is locked.
+
+## Mac Capabilities
 
 - Native OpenSSH terminals with panes, SSH keys, jump hosts and SSH tunnels.
 - Dual-pane SFTP file browser for remote server files.
@@ -37,6 +39,7 @@ OwnShell reduces context switches: open a project or environment, SSH into the s
 ## Canonical URLs
 
 - Homepage: https://ownshell.app/
+- iPhone: https://apps.apple.com/app/id6852641519
 - Features: https://ownshell.app/#features
 - Security: https://ownshell.app/#security
 - Open source: https://ownshell.app/#open-source

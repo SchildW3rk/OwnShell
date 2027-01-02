@@ -1,7 +1,7 @@
-import { Apple, ChevronDown, Download, Github, RotateCw } from 'lucide-react';
+import { Apple, ChevronDown, Download, RotateCw, Smartphone } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import * as m from '../paraglide/messages';
-import { GITHUB_URL } from '../links';
+import { APP_STORE_URL } from '../links';
 import { WorkspaceDemo } from './WorkspaceDemo';
 
 interface ReleaseInfo {
@@ -135,9 +135,9 @@ export function Hero() {
                 </div>
               )}
             </div>
-            <a className="action" href={GITHUB_URL} target="_blank" rel="noopener noreferrer">
-              <Github size={18} />
-              {m.nav_github()}
+            <a className="action" href={APP_STORE_URL}>
+              <Smartphone size={18} aria-hidden />
+              {m.hero_cta_iphone()}
             </a>
           </div>
           <p className="release" role="status">
@@ -145,8 +145,8 @@ export function Hero() {
             {release === 'error' && m.hero_download_error()}
             {ready && (
               <>
-                v{release.version} Beta · {m.hero_platform()}
-                {release.downloads['mac-x64'] ? ' & Intel' : ''}
+                {m.hero_platform()}
+                {release.downloads['mac-x64'] ? ' & Intel' : ''} · v{release.version}
               </>
             )}
           </p>
