@@ -15,6 +15,9 @@ struct OwnShellApp: App {
                 .environment(tips)
                 .task { await tips.listen() }
                 .environmentObject(notifications)
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataWillBecomeUnavailableNotification)) { _ in
+                    model.lock()
+                }
                 .task(id: model.locked) {
                     if !model.locked && !notifications.registered { await notifications.register() }
                 }
@@ -37,7 +40,7 @@ struct OwnShellApp: App {
                 }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { model.lock() }
+            if phase == .background { model.lock(enteringBackground: true) }
         }
     }
 }
@@ -61,6 +64,7 @@ struct RootView: View {
 /// Covers the team's secrets until Face ID or the device code confirms the person.
 struct LockView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         VStack(spacing: 20) {
@@ -69,7 +73,9 @@ struct LockView: View {
             Button("lock.unlock") { Task { await model.unlock() } }.buttonStyle(ShellAction()).frame(maxWidth: 300)
         }
         .padding(24)
-        .task { if !model.manualLock { await model.unlock() } }
+        .task(id: phase == .background) {
+            if phase != .background && !model.manualLock { await model.unlock() }
+        }
     }
 }
 

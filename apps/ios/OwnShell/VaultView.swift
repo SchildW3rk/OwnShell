@@ -224,7 +224,12 @@ struct ItemDetailView: View {
                 if let deleted { deleted() } else { dismiss() }
             }) {
                 Text(verbatim: item.title).font(.headline)
-                if item.kind == "host" { Text("detail.deleteLocalData").font(.footnote).foregroundStyle(Shell.muted) }
+                if item.kind == "host" {
+                    if ServeShare.record(item).exists {
+                        Text("serve.removal").font(.footnote).foregroundStyle(Shell.warning)
+                    }
+                    Text("detail.deleteLocalData").font(.footnote).foregroundStyle(Shell.muted)
+                }
                 if item.isDeviceKey { Text("enclave.delete").font(.footnote).foregroundStyle(Shell.warning) }
             }
         }

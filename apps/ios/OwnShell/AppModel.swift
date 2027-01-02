@@ -28,6 +28,10 @@ final class AppModel {
     var terminals: [ShellTab] = []
     var lastTabID: UUID?
     var tunnels: [ActiveTunnel] = []
+    var interruptedTunnels: [InterruptedTunnel] = []
+    @ObservationIgnored var browserTunnel: UUID?
+    @ObservationIgnored var browserTask = UIBackgroundTaskIdentifier.invalid
+    @ObservationIgnored var browserTimeout: Task<Void, Never>?
     var config: TeamConfig?
     var snapshot: TeamSnapshot?
     var message: LocalizedStringResource?
@@ -94,29 +98,31 @@ final class AppModel {
         lock()
     }
 
-    func lock() {
+    func lock(enteringBackground: Bool = false) {
         if hasSecrets && !skipLock {
+            locked = true
             terminals.forEach { $0.session.stop() }
             terminals.removeAll()
             lastTabID = nil
-            tunnels.forEach { $0.tunnel.stop() }
-            tunnels.removeAll()
-            locked = true
+            if !enteringBackground { endBrowserAccess() }
+            for entry in tunnels where entry.id != browserTunnel {
+                stopTunnel(entry.id, interrupted: true)
+            }
         }
     }
 
     func unlock() async {
+        guard UIApplication.shared.applicationState != .background else { return }
         manualLock = false
         let context = LAContext()
         var error: NSError?
         // Without a passcode on the device there is nothing to check against.
-        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
-            locked = false
-            return
+        if context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) {
+            guard (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: String(localized: "lock.reason"))) == true else { return }
         }
-        if (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: String(localized: "lock.reason"))) == true {
-            locked = false
-        }
+        guard !Task.isCancelled, !manualLock, UIApplication.shared.applicationState != .background else { return }
+        endBrowserAccess()
+        locked = false
     }
 
     // MARK: Team
@@ -188,10 +194,9 @@ final class AppModel {
 
     private func pruneTerminals() {
         let current = items
-        tunnels.removeAll { entry in
-            guard !current.contains(entry.item) else { return false }
-            entry.tunnel.stop()
-            return true
+        for entry in tunnels where !current.contains(entry.item) { stopTunnel(entry.id) }
+        interruptedTunnels.removeAll { entry in
+            !current.contains { $0.key == entry.host && $0.updatedAt == entry.revision && !$0.filesOnly }
         }
         terminals.removeAll { tab in
             if current.contains(where: { $0.key == tab.host && $0.updatedAt == tab.revision && !$0.filesOnly }) { return false }
@@ -211,8 +216,7 @@ final class AppModel {
 
     func deletePersonal(_ item: TeamProtocol.Item) throws {
         if item.kind == "host" {
-            let bookmark = TmuxBookmark.record(personal: true)
-            if try bookmark.load()?.host == item.key { try bookmark.save(nil) }
+            try TmuxBookmark.forget(on: item)
             try LocalRecord<String>("notes", host: item).save(nil)
             try LocalRecord<[FileFavorite]>("paths", host: item).save(nil)
             try ContainerLogin.record(item).save(nil)
@@ -221,6 +225,8 @@ final class AppModel {
                 try SavedQuery<SQLQuery>.record(item, engine: engine).save(nil)
             }
             try QuickAction.save([], for: item)
+            try TunnelProfile.record(item).save(nil)
+            try ServeShare.record(item).save(nil)
         }
         let next = personal.filter { $0.id != item.id }
         try PersonalItems.save(next)

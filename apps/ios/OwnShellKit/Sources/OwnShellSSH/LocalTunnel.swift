@@ -29,6 +29,8 @@ public final class LocalTunnel {
         else { throw Failure.invalidAddress }
         let bound = NIOLoopBound(sending: client, eventLoop: client.eventLoop)
         let listener = try await ServerBootstrap(group: client.eventLoop)
+            // Reconnect on the same port while a previous browser connection is in TIME_WAIT.
+            .serverChannelOption(.socketOption(.so_reuseaddr), value: 1)
             .childChannelOption(ChannelOptions.autoRead, value: false)
             .childChannelOption(ChannelOptions.allowRemoteHalfClosure, value: true)
             .childChannelInitializer { local in

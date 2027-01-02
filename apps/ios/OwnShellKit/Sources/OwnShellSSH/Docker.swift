@@ -82,16 +82,38 @@ public enum Docker {
         guard ok else { throw DockerFailure.unavailable(body.trimmingCharacters(in: .whitespacesAndNewlines)) }
     }
 
+    static func logCommand(_ container: Container, lines: Int) -> String {
+        // Avoid Docker's --tail scanner. Pass the history exit code separately from
+        // the log bytes, even on shells without pipefail. SSH EOF ends a quiet follow.
+        let script = """
+        cutoff=$(date +%s) || exit 1
+        history_logs() {
+          if command -v timeout >/dev/null 2>&1; then
+            timeout 20 docker logs --since 24h --until "$cutoff" -- "$1"
+          else
+            docker logs --since 24h --until "$cutoff" -- "$1"
+          fi
+        }
+        exec 3>&1
+        status=$({ { history_logs "$1" 2>&1; echo $? >&4; } | tail -n "$2" >&3; } 4>&1) || exit 1
+        [ "$status" = 0 ] || exit 1
+        exec 3<&0
+        docker logs -f --since "$cutoff" -- "$1" </dev/null 2>&1 &
+        logs=$!
+        trap 'kill "$logs" 2>/dev/null; exit 1' HUP INT TERM
+        (read -r _ <&3; kill "$logs" 2>/dev/null) &
+        watcher=$!
+        wait "$logs"
+        status=$?
+        kill "$watcher" 2>/dev/null
+        exit "$status"
+        """
+        return "exec sh -c \(SSH.quote(script)) sh \(SSH.quote(container.id)) \(max(0, lines))"
+    }
+
     /// Start with the last lines from the past day, then follow new output on the same SSH channel.
     public static func followLogs(_ container: Container, lines: Int = 300, on client: SSHClient, receive: @escaping @MainActor (String) -> Void) async throws {
-        // Docker's --tail can stall on json-file logs. Limit the history on the host instead.
-        // Use the host clock for both reads so messages written during the first read are included.
-        let id = SSH.quote(container.id)
-        let command = """
-        cutoff=$(date +%s) || exit 1
-        docker logs --since 24h --until "$cutoff" \(id) 2>&1 | tail -n \(max(0, lines)) || exit 1
-        exec docker logs -f --since "$cutoff" \(id) 2>&1
-        """
+        let command = logCommand(container, lines: lines)
         var receivedEOF = false
         do {
             try await client.withExec(command) { inbound, _ in

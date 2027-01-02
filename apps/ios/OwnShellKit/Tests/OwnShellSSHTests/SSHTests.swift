@@ -143,19 +143,20 @@ final class SSHTests: XCTestCase {
     @MainActor func testFollowLogs() async throws {
         guard ProcessInfo.processInfo.environment["OWNSHELL_SSH_TEST"] != nil else { throw XCTSkip("no test sshd") }
         let connection = try await approved(SSHTarget(host: "127.0.0.1", port: 2222, username: "tester", auth: .password("test-password")))
-        defer { Task { _ = try? await SSH.run(connection.client, "docker rm -f ownshell-log-test"); await connection.close() } }
-        let started = try await SSH.run(connection.client, "docker rm -f ownshell-log-test >/dev/null 2>&1; docker run -d --name ownshell-log-test alpine sh -c 'i=0; while true; do echo tick $i; i=$((i+1)); sleep 0.2; done' >/dev/null && echo ok")
+        addTeardownBlock { await connection.close() }
+        // Stay silent after the marker. Another write would hide a leaked follower by causing SIGPIPE.
+        let started = try await SSH.run(connection.client, "docker run --rm --network none -d --name ownshell-log-test alpine sh -c 'sleep 2; echo live-marker; sleep 60' >/dev/null && echo ok")
         guard started.hasSuffix("ok\n") else { throw XCTSkip("docker not usable: \(started)") }
+        addTeardownBlock { _ = try await SSH.run(connection.client, "docker rm -f ownshell-log-test") }
         let container = Container(id: "ownshell-log-test", name: "ownshell-log-test", image: "alpine", state: "running", status: "", project: "", ports: "")
         let seen = Seen()
         let follow = Task { try await Docker.followLogs(container, on: connection.client) { seen.text += $0 } }
-        for _ in 0..<50 where !(await seen.text.contains("tick 5")) { try await Task.sleep(for: .milliseconds(200)) }
-        let text = await seen.text
-        XCTAssertTrue(text.contains("tick 5"))
+        for _ in 0..<50 where !seen.text.contains("live-marker") { try await Task.sleep(for: .milliseconds(200)) }
+        XCTAssertTrue(seen.text.contains("live-marker"))
         follow.cancel()
         try await Task.sleep(for: .seconds(1))
         // Leaving the screen ends `docker logs -f` on the server.
-        let got = try await SSH.run(connection.client, "pgrep -f 'docker logs -[f]' || echo none")
+        let got = try await SSH.run(connection.client, "pgrep -f 'docker logs -[f].*ownshell-log-test' || echo none")
         XCTAssertEqual(got, "none\n")
     }
 
@@ -209,6 +210,13 @@ final class SSHTests: XCTestCase {
         try await tunnel.waitForClose()
         XCTAssertFalse(connection.client.isConnected)
         await forwarded.close()
+
+        let next = try await approved(target)
+        let reopened = try await LocalTunnel.open(next, localPort: tunnel.port, host: "127.0.0.1", port: 22)
+        XCTAssertEqual(reopened.port, tunnel.port)
+        reopened.stop()
+        try await reopened.waitForClose()
+        XCTAssertFalse(next.client.isConnected)
     }
 
     func testMoshOverSSH() async throws {
@@ -266,11 +274,24 @@ final class SSHTests: XCTestCase {
         let resume = try Tmux.command("dev", resume: true)
         XCTAssertTrue(resume.contains("has-session -t '=dev'"))
         XCTAssertTrue(resume.contains("attach-session -t '=dev'"))
+        XCTAssertTrue(resume.contains("OWN_MISSING"))
         XCTAssertFalse(resume.contains("new-session"))
         for name in ["", "-new", "a.b", "a:b", "a\nb", "';", String(repeating: "a", count: 65)] {
             XCTAssertThrowsError(try Tmux.command(name))
             XCTAssertThrowsError(try Tmux.command(name, resume: true))
         }
+    }
+
+    func testAutomaticTerminalOnlyCreatesFreshSessions() throws {
+        XCTAssertNil(Tmux.automaticName(probeOutput: ""))
+        XCTAssertNil(Tmux.automaticName(probeOutput: "command denied"))
+        let name = try XCTUnwrap(Tmux.automaticName(probeOutput: "OWN_TMUX\n"))
+        XCTAssertTrue(Tmux.valid(name))
+        XCTAssertNotEqual(name, Tmux.automaticName(probeOutput: "OWN_TMUX"))
+        let start = try Tmux.command(name, automatic: true)
+        XCTAssertTrue(start.contains("new-session -s '\(name)'"))
+        XCTAssertFalse(start.contains("-A"))
+        XCTAssertFalse(start.contains("attach-session"))
     }
 
     func testDockerDatabaseReadTargetsAndServices() throws {

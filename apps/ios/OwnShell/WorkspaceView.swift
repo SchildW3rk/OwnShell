@@ -31,7 +31,7 @@ enum WorkspaceSheet: String, Identifiable {
 enum WorkspaceRoute: Hashable {
     case resume(TmuxBookmark)
     case tool(WorkspaceTool)
-    case detail(String), terminal(String), files(String), group(VaultGroup)
+    case detail(String), terminal(String), files(String), tunnels(String), group(VaultGroup)
 }
 
 struct MainView: View {
@@ -78,6 +78,9 @@ struct MainView: View {
                     model.leave()
                 }) {
                     Text(verbatim: model.config?.teamName ?? "").font(.headline)
+                    if model.snapshot?.items.contains(where: { $0.kind == "host" && ServeShare.record($0).exists }) == true {
+                        Text("serve.removal").font(.footnote).foregroundStyle(Shell.warning)
+                    }
                     Text("vault.leaveMessage").foregroundStyle(Shell.muted)
                 }
             }
@@ -143,11 +146,12 @@ struct MainView: View {
             } else {
                 ContentUnavailableView("item.missing", systemImage: "questionmark.folder")
             }
-        case .detail(let id), .terminal(let id), .files(let id):
+        case .detail(let id), .terminal(let id), .files(let id), .tunnels(let id):
             if let item = model.items.first(where: { $0.key == id }) {
                 switch route {
                 case .terminal where item.kind == "host" && !item.filesOnly: TerminalScreen(item: item)
                 case .files where item.kind == "host": FilesScreen(item: item)
+                case .tunnels where item.kind == "host" && !item.filesOnly: TunnelView(item: item)
                 default: ItemDetailView(item: item) { path.removeAll() }
                 }
             } else {
@@ -215,18 +219,72 @@ struct HostsView: View {
     @Binding var sheet: WorkspaceSheet?
     let show: (WorkspaceRoute) -> Void
     @State private var search = ""
-    @State private var bookmark: TmuxBookmark?
+    @State private var bookmarks: [TmuxBookmark] = []
     @State private var storageError = false
 
-    private var recent: (host: TeamProtocol.Item, label: String, route: WorkspaceRoute)? {
-        if let tab = model.terminals.first(where: { $0.id == model.lastTabID }),
-           tab.session.state == .connected, let host = hosts.first(where: { $0.key == tab.host }) {
-            return (host, tab.label, .terminal(host.key))
+    private struct RecentTerminal {
+        let host: TeamProtocol.Item
+        let label: String
+        let route: WorkspaceRoute
+    }
+
+    private var recent: [RecentTerminal] {
+        let active = model.terminals.first { $0.id == model.lastTabID && $0.session.state == .connected }
+        var result: [RecentTerminal] = []
+        let available = hosts
+        if let active, let host = available.first(where: { $0.key == active.host }) {
+            result.append(RecentTerminal(host: host, label: active.label, route: .terminal(host.key)))
         }
-        if let bookmark, let host = hosts.first(where: bookmark.matches) {
-            return (host, "tmux · " + bookmark.name, .resume(bookmark))
+        for entry in bookmarks {
+            if active?.host == entry.host && active?.sessionName == entry.name { continue }
+            guard let host = available.first(where: entry.matches) else { continue }
+            result.append(RecentTerminal(host: host, label: "tmux · " + entry.name, route: .resume(entry)))
         }
-        return nil
+        return result
+    }
+
+    @ViewBuilder private var resumeSection: some View {
+        let sessions = recent
+        if let latest = sessions.first {
+            VStack(spacing: 0) {
+                resumeButton(latest).accessibilityIdentifier("resumeTerminal")
+                if sessions.count > 1 {
+                    DisclosureGroup("resume.more \(sessions.count - 1)") {
+                        ForEach(sessions.dropFirst(), id: \.route) { entry in
+                            resumeButton(entry)
+                        }
+                    }
+                    .font(.subheadline).padding(.horizontal, 16).padding(.bottom, 12)
+                    .accessibilityIdentifier("moreTerminals")
+                }
+            }.background(Shell.orange.opacity(0.09), in: .rect(cornerRadius: 12)).padding(.top, 16)
+        }
+    }
+
+    private func resumeButton(_ entry: RecentTerminal) -> some View {
+        Button { show(entry.route) } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "play.fill").foregroundStyle(Shell.accent)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("resume.title").font(.headline)
+                    Text(verbatim: entry.host.title + " · " + entry.label)
+                        .font(.caption.monospaced()).foregroundStyle(Shell.muted)
+                        .lineLimit(1).truncationMode(.middle)
+                }
+                Spacer()
+                Image(systemName: "arrow.up.right").foregroundStyle(Shell.accent)
+            }.padding(16).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+        .contextMenu {
+            if case .resume(let bookmark) = entry.route {
+                Button("resume.hide", systemImage: "eye.slash") {
+                    do {
+                        try TmuxBookmark.forget(on: entry.host, name: bookmark.name)
+                        bookmarks.removeAll { $0 == bookmark }
+                    } catch { storageError = true }
+                }
+            }
+        }
     }
 
     private var hosts: [TeamProtocol.Item] {
@@ -247,29 +305,30 @@ struct HostsView: View {
                 ShellSearch(title: "hosts.search", text: $search)
                 TeamNotice()
                 let all = hosts
-                if search.isEmpty, let recent {
-                    Button { show(recent.route) } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "play.fill").foregroundStyle(Shell.accent)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("resume.title").font(.headline)
-                                Text(verbatim: recent.host.title + " · " + recent.label)
-                                    .font(.caption.monospaced()).foregroundStyle(Shell.muted)
-                                    .lineLimit(1).truncationMode(.middle)
-                            }
-                            Spacer()
-                            Image(systemName: "arrow.up.right").foregroundStyle(Shell.accent)
-                        }.padding(16).background(Shell.orange.opacity(0.09), in: .rect(cornerRadius: 12))
-                    }.buttonStyle(.plain).padding(.top, 16).accessibilityIdentifier("resumeTerminal")
-                    .contextMenu {
-                        if case .resume = recent.route {
-                            Button("resume.hide", systemImage: "eye.slash") {
-                                do { try TmuxBookmark.record(personal: recent.host.isPersonal).save(nil); bookmark = nil }
-                                catch { storageError = true }
-                            }
+                if !model.tunnels.isEmpty || !model.interruptedTunnels.isEmpty {
+                    ForEach(all, id: \.key) { host in
+                        let active = model.tunnels.filter { $0.item == host }.count
+                        let interrupted = model.interruptedTunnels.filter { $0.host == host.key }.count
+                        if active + interrupted > 0 {
+                            Button { show(.tunnels(host.key)) } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "link").foregroundStyle(active > 0 ? Shell.success : Shell.warning)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text("tunnel.title").font(.headline)
+                                        Text(verbatim: host.title).font(.footnote).foregroundStyle(Shell.muted)
+                                    }
+                                    Spacer()
+                                    VStack(alignment: .trailing, spacing: 4) {
+                                        if active > 0 { Text("tunnel.count \(active)").foregroundStyle(Shell.success) }
+                                        if interrupted > 0 { Text("tunnel.pausedCount \(interrupted)").foregroundStyle(Shell.warning) }
+                                    }.font(.caption.monospaced())
+                                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(Shell.muted)
+                                }.padding(.vertical, 12).shellRow(height: 72)
+                            }.buttonStyle(.plain).accessibilityIdentifier("hostTunnels")
                         }
                     }
                 }
+                if search.isEmpty { resumeSection }
                 let other = all.filter { !model.favorites.contains($0.id) }
                 group(String(localized: "hosts.favorites"), all.filter { model.favorites.contains($0.id) })
                 group(String(localized: "section.myHosts"), other.filter(\.isPersonal))
@@ -289,7 +348,7 @@ struct HostsView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .onAppear {
-            do { bookmark = try TmuxBookmark.latest(in: model.items) }
+            do { bookmarks = try TmuxBookmark.all(in: model.items) }
             catch { storageError = true }
         }
         .alert("record.error", isPresented: $storageError) { Button("common.cancel", role: .cancel) {} }

@@ -207,6 +207,7 @@ struct ConnectionErrorView: View {
         case SSHFailure.loginFailed?: "terminal.loginFailed"
         case DockerFailure.unavailable(let output)?: "docker.unavailable \(output)"
         case Tmux.unavailable?: "tabs.unavailable"
+        case Tmux.missing?: "tabs.missing"
         case MoshFailure.unavailable?: "mosh.unavailable"
         case MoshFailure.unreachable?: "mosh.unreachable"
         case DockerFailure.shellUnavailable?: "docker.shellUnavailable"
@@ -219,12 +220,12 @@ struct TerminalPane: View {
     @Environment(AppModel.self) private var model
     let item: TeamProtocol.Item
     var container: Container? = nil
-    var tmux: String? = nil
-    var resume = false
+    var tmux: Tmux.Request?
     var mosh = false
     let session: TerminalSession
     @State private var bookmarkFailed = false
     @State private var suggesting = false
+    @State private var showSetup = false
 
     private var snippets: [TeamProtocol.Item] {
         model.items.filter { $0.kind == "snippet" }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
@@ -235,6 +236,18 @@ struct TerminalPane: View {
             .padding(.horizontal, 12).padding(.top, 12)
             .ignoresSafeArea(.container, edges: .bottom)
             .overlay { overlay }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if session.state == .connected, tmux == .automatic, session.tmuxName == nil {
+                    DisclosureGroup(isExpanded: $showSetup) {
+                        Text("tabs.setup").frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
+                    } label: {
+                        Label("tabs.temporary", systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(Shell.warning)
+                    }
+                    .font(.footnote).padding(.horizontal, 16).padding(.vertical, 8)
+                    .background(Shell.panel).accessibilityIdentifier("temporarySSH")
+                }
+            }
             .shellPage()
             .shellTitle(container?.name ?? item.title, subtitle: subtitle)
             .alert("record.error", isPresented: $bookmarkFailed) { Button("common.cancel", role: .cancel) {} }
@@ -267,11 +280,6 @@ struct TerminalPane: View {
             }
             .onChange(of: session.state, initial: true) { _, state in
                 if state == .connected {
-                    if let tmux, !model.locked, model.items.contains(item) {
-                        let bookmark = TmuxBookmark(host: item.key, revision: item.updatedAt, name: tmux, saved: Date())
-                        do { try TmuxBookmark.record(personal: item.isPersonal).save(bookmark) }
-                        catch { bookmarkFailed = true }
-                    }
                     _ = session.view.becomeFirstResponder()
                 }
                 else if state != .connecting { _ = session.view.resignFirstResponder() }
@@ -302,6 +310,9 @@ struct TerminalPane: View {
 
     private var subtitle: String {
         if container != nil { return item.title + " · Docker" }
+        if session.tmuxName != nil, session.state == .connected {
+            return String(localized: "tabs.persistent")
+        }
         let transport = mosh ? "Mosh" : "SSH"
         return item.field("username") + " · " + transport + (session.title.isEmpty ? "" : " · " + session.title)
     }
@@ -309,7 +320,11 @@ struct TerminalPane: View {
     private func connect() {
         let items = model.items
         guard !model.locked, !item.filesOnly, items.contains(item) else { return }
-        session.start(container: container, tmux: tmux, resume: resume, moshHost: mosh ? item.field("hostname") : nil) { [item] in
+        session.start(container: container, tmux: tmux, moshHost: mosh ? item.field("hostname") : nil, onAttached: { name in
+            guard !model.locked, model.items.contains(item) else { return }
+            do { try TmuxBookmark.remember(name, on: item) }
+            catch { bookmarkFailed = true }
+        }) { [item] in
             try await HostConnection.open(item, items: items)
         }
     }
